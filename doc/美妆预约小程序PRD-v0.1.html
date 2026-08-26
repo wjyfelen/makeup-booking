@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="docx-page-size" content="A4">
+<title>美妆预约小程序 · 产品需求文档（PRD）</title>
+<style>
+/* --- CSS @page 页面模型：封面无页脚，正文页脚居中页码 --- */
+@page {
+  @bottom-center { content: counter(page); }
+}
+@page cover {
+  @bottom-center { content: none; }
+}
+section[role="cover"] { page: cover; }
+
+:root {
+  /* ===== Design Tokens（business-modern）===== */
+  --typography-fontFamily-heading: 微软雅黑, Microsoft YaHei, PingFang SC;
+  --typography-fontFamily-body: 微软雅黑, Microsoft YaHei, PingFang SC;
+  --typography-fontFamily-bodyLatin: Calibri, Helvetica Neue, sans-serif;
+  --typography-fontSize-title: 28pt;
+  --typography-fontSize-subtitle: 18pt;
+  --typography-fontSize-h1: 20pt;
+  --typography-fontSize-coverTitle: 22pt;
+  --typography-fontSize-coverCategory: 14pt;
+  --typography-fontSize-h2: 11pt;
+  --typography-fontSize-h3: 10pt;
+  --typography-fontSize-body: 9pt;
+  --typography-fontSize-small: 8pt;
+  --typography-fontSize-tiny: 7pt;
+  --typography-fontSize-dataLabel: 10pt;
+  --typography-lineHeight-title: 1.3;
+  --typography-lineHeight-body: 1.6;
+  --typography-lineHeight-compact: 1.2;
+  --typography-fontWeight-heading: 600;
+  --typography-fontWeight-body: 400;
+  --typography-fontWeight-emphasis: 500;
+  --color-primary: #1565C0;
+  --color-secondary: #0288D1;
+  --color-accent: #00897B;
+  --color-text: #212121;
+  --color-textSecondary: #616161;
+  --color-heading: #1A237E;
+  --color-divider: #E0E0E0;
+  --color-background: #FFFFFF;
+  --color-surface: #F5F7FA;
+  --spacing-paragraph: 0.75em;
+  --spacing-paragraphAfter: 0.75em;
+  --spacing-indent: 0em;
+  --spacing-sectionGap: 2.5em;
+  --spacing-cardPadding: 1.5em;
+  --layout-marginTop: 2.5cm;
+  --layout-marginBottom: 2.0cm;
+  --layout-marginLeft: 2.5cm;
+  --layout-marginRight: 2.5cm;
+  --layout-pageSize: A4;
+  --layout-maxContentWidth: 160mm;
+
+  /* ===== 细粒度间距变量（间距令牌扩展）===== */
+  --spacing-xxs: 0.2em;
+  --spacing-xs: 0.25em;
+  --spacing-sm: 0.3em;
+  --spacing-md: 0.4em;
+  --spacing-lg: 0.5em;
+  --spacing-xl: 0.6em;
+  --spacing-2xl: 0.8em;
+  --spacing-3xl: 1.1em;
+  --spacing-4xl: 1.2em;
+  --spacing-5xl: 1.5em;
+  --spacing-6xl: 1.6em;
+  --spacing-cover: 4em;
+  --spacing-cover2: 2em;
+
+  /* ===== 模板别名层 ===== */
+  --fs-h1: var(--typography-fontSize-h1, 20pt);
+  --fs-h2: var(--typography-fontSize-h2, 11pt);
+  --fs-h3: var(--typography-fontSize-h3, 10pt);
+  --fs-body: var(--typography-fontSize-body, 9pt);
+  --fs-small: var(--typography-fontSize-small, 8pt);
+  --fs-tiny: var(--typography-fontSize-tiny, 7pt);
+  --ff-heading: var(--typography-fontFamily-heading, "微软雅黑", sans-serif);
+  --ff-body: var(--typography-fontFamily-body, "微软雅黑", sans-serif);
+  --lh-body: var(--typography-lineHeight-body, 1.6);
+  --fw-bold: var(--typography-fontWeight-heading, 600);
+  --color-muted: var(--color-textSecondary, #616161);
+  --color-border: var(--color-divider, #e0e0e0);
+  --color-bg: var(--color-background, #ffffff);
+  --color-highlight: var(--color-surface, #f5f7fa);
+  --color-summary-bg: var(--color-highlight, #f5f7fa);
+  --color-summary-border: var(--color-primary, #1565C0);
+  --summary-border-width: 4px;
+  --radius-card: 8px;
+  --shadow-card: 0 2px 8px rgba(0,0,0,0.08);
+  --spacing-section: var(--spacing-sectionGap, 2.5em);
+  --spacing-block: var(--spacing-cardPadding, 1.5em);
+  --margin-page: var(--layout-marginLeft, 2.5cm);
+  --page-content-width: var(--layout-maxContentWidth, 160mm);
+  --color-emphasis: #C62828;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--color-text);
+  background: var(--color-bg);
+  max-width: var(--page-content-width);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* ===== 封面 ===== */
+.report-cover {
+  padding: var(--spacing-cover) var(--margin-page) var(--spacing-cover2) var(--margin-page);
+  background: var(--color-highlight);
+}
+.cover-category {
+  font-size: var(--typography-fontSize-coverCategory, 14pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-accent);
+  letter-spacing: 0.2em;
+  margin-bottom: var(--spacing-2xl);
+  text-align: left;
+}
+.cover-title {
+  font-size: var(--typography-fontSize-coverTitle, 22pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-heading);
+  margin-bottom: var(--spacing-md);
+  text-align: left;
+}
+.cover-subtitle {
+  font-size: var(--typography-fontSize-subtitle, 18pt);
+  font-family: var(--ff-heading);
+  color: var(--color-primary);
+  margin-bottom: var(--spacing-4xl);
+  text-align: left;
+}
+.cover-meta {
+  font-size: var(--fs-small);
+  color: var(--color-muted);
+  text-align: left;
+}
+.cover-meta p { margin-bottom: var(--spacing-xs); text-align: left; }
+
+/* ===== 目录 ===== */
+.doc-toc {
+  padding: var(--spacing-block) var(--margin-page);
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+}
+.toc-title {
+  font-weight: var(--fw-bold);
+  font-size: var(--typography-fontSize-h3, 10pt);
+  margin-bottom: var(--spacing-lg);
+  color: var(--color-heading);
+}
+.toc-list { padding-left: var(--spacing-5xl); font-size: var(--fs-body); }
+.toc-list li { margin-bottom: var(--spacing-xxs); }
+.toc-list a { color: var(--color-primary); text-decoration: none; }
+
+/* ===== 执行摘要 ===== */
+.executive-summary {
+  margin: var(--spacing-section) var(--margin-page);
+  padding: var(--spacing-cardPadding);
+  border-left: var(--summary-border-width) solid var(--color-summary-border);
+  background: var(--color-summary-bg);
+  border-radius: 0 var(--radius-card) var(--radius-card) 0;
+}
+.summary-header h2 {
+  font-size: var(--typography-fontSize-h2, 11pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-heading);
+  margin-bottom: var(--spacing-xl);
+}
+.summary-badge {
+  font-size: var(--fs-tiny);
+  color: var(--color-muted);
+  font-style: italic;
+}
+.kpi-table { width: 100%; border-collapse: collapse; margin-bottom: var(--spacing-block); }
+.kpi-table td {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  padding: var(--spacing-xl) var(--spacing-2xl);
+  text-align: center;
+}
+.kpi-value {
+  font-size: var(--typography-fontSize-dataLabel, 10pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+}
+.kpi-label { font-size: var(--fs-tiny); color: var(--color-muted); }
+.summary-body { font-size: var(--fs-body); color: var(--color-text); }
+
+/* ===== 正文 ===== */
+.report-body { padding: var(--spacing-section) var(--margin-page); }
+.report-body h2 {
+  font-size: var(--typography-fontSize-h2, 11pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-heading);
+  border-left: 4px solid var(--color-primary);
+  padding-left: var(--spacing-lg);
+  margin-top: var(--spacing-6xl);
+  margin-bottom: var(--spacing-xl);
+}
+.report-body h3 {
+  font-size: var(--typography-fontSize-h3, 10pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-text);
+  margin-top: var(--spacing-3xl);
+  margin-bottom: var(--spacing-md);
+}
+.report-body p { margin-bottom: var(--spacing-paragraph); text-align: justify; }
+.report-body ul, .report-body ol { margin: 0 0 var(--spacing-paragraph) var(--spacing-5xl); }
+.report-body li { margin-bottom: var(--spacing-xxs); }
+
+/* ===== 表格 ===== */
+.report-body table { width: 100%; border-collapse: collapse; margin-bottom: var(--spacing-block); }
+.report-body th, .report-body td {
+  border: 1px solid var(--color-border);
+  padding: var(--spacing-md) var(--spacing-xl);
+  font-size: var(--fs-small);
+  text-align: left;
+  vertical-align: top;
+}
+.report-body th { background: var(--color-highlight); font-weight: var(--fw-bold); }
+.report-body caption { font-size: var(--fs-small); color: var(--color-muted); margin-bottom: var(--spacing-sm); text-align: left; }
+
+/* ===== 强调块（单段落）===== */
+.tip-block {
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-highlight);
+  padding: var(--spacing-xl) var(--spacing-2xl);
+  margin-bottom: var(--spacing-block);
+  font-size: var(--fs-small);
+  color: var(--color-muted);
+}
+.warn-block {
+  border-left: 3px solid var(--color-emphasis);
+  background: var(--color-highlight);
+  padding: var(--spacing-xl) var(--spacing-2xl);
+  margin-bottom: var(--spacing-block);
+  font-size: var(--fs-small);
+  color: var(--color-muted);
+}
+.data-emphasis { color: var(--color-emphasis); font-weight: var(--fw-bold); }
+
+/* ===== 附录 ===== */
+.appendix {
+  padding: var(--spacing-section) var(--margin-page);
+  border-top: 1px solid var(--color-border);
+}
+.appendix h2 {
+  font-size: var(--typography-fontSize-h2, 11pt);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-heading);
+  margin-bottom: var(--spacing-xl);
+}
+.appendix p { font-size: var(--fs-small); color: var(--color-muted); margin-bottom: var(--spacing-paragraph); }
+.appendix table { width: 100%; border-collapse: collapse; margin-bottom: var(--spacing-block); }
+.appendix th, .appendix td {
+  border: 1px solid var(--color-border);
+  padding: var(--spacing-md) var(--spacing-xl);
+  font-size: var(--fs-small);
+  text-align: left;
+  vertical-align: top;
+}
+.appendix th { background: var(--color-highlight); font-weight: var(--fw-bold); }
+.report-body h4 {
+  font-size: var(--fs-body);
+  font-family: var(--ff-heading);
+  font-weight: var(--fw-bold);
+  color: var(--color-text);
+  margin-top: var(--spacing-2xl);
+  margin-bottom: var(--spacing-xs);
+}
+</style>
+</head>
+<body>
+
+<!-- ================= 封面 ================= -->
+<section role="cover" class="report-cover">
+  <p class="cover-category">产品需求文档 · PRD</p>
+  <h1 class="cover-title">美妆预约小程序</h1>
+  <p class="cover-subtitle">产品需求文档（PRD）</p>
+  <div class="cover-meta">
+    <p>编写：产品技术协作（WorkBuddy）</p>
+    <p>日期：2026-08-24 ｜ 版本：v0.1 ｜ 状态：待评审</p>
+  </div>
+</section>
+
+<!-- ================= 目录 ================= -->
+<nav class="doc-toc" aria-label="文档目录">
+  <p class="toc-title">目录</p>
+  <ol class="toc-list">
+    <li><a href="#section-1">一、产品概述</a></li>
+    <li><a href="#section-2">二、功能架构与角色视图</a></li>
+    <li><a href="#section-3">三、功能需求详述</a></li>
+    <li><a href="#section-4">四、核心业务流程</a></li>
+    <li><a href="#section-5">五、业务规则</a></li>
+    <li><a href="#section-6">六、数据与存储</a></li>
+    <li><a href="#section-7">七、非功能需求</a></li>
+    <li><a href="#section-8">八、本期范围与实现口径</a></li>
+    <li><a href="#section-9">九、后续规划</a></li>
+    <li><a href="#section-10">十、上线前置清单</a></li>
+    <li><a href="#section-11">附录：文档信息</a></li>
+  </ol>
+</nav>
+
+<!-- ================= 执行摘要 ================= -->
+<section class="executive-summary">
+  <div class="summary-header">
+    <h2>执行摘要</h2>
+    <span class="summary-badge">Executive Summary</span>
+  </div>
+  <table class="kpi-table">
+    <thead></thead>
+    <tbody>
+      <tr>
+        <td><div class="kpi-value">15</div><div class="kpi-label">功能页面</div></td>
+        <td><div class="kpi-value">¥50</div><div class="kpi-label">预约定金（固定）</div></td>
+        <td><div class="kpi-value">4</div><div class="kpi-label">化妆师（1 位老板）</div></td>
+        <td><div class="kpi-value">2h</div><div class="kpi-label">取消退定金截止</div></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="summary-body">
+    <p>面向美妆工作室的微信预约服务小程序。顾客自助挑选项目（妆容、睫毛、美发可一次多选）、选择化妆师、按排班选时间、支付定金完成预约；老板在同一个小程序内切换到老板视图，查看当日全店行程、接单与拒单、维护排班与项目、处理退款，也可为电话来客代客下单；化妆师登录后可查看自己的排班与接单行程。</p>
+    <p>收款为<b>定金制</b>：预约时收固定定金 ¥50，该定金抵扣服务尾款，尾款到店支付。取消按规则处理定金：距预约开始 2 小时以上取消全额退还，临期取消不退；老板可不受规则限制手动退还。</p>
+  </div>
+</section>
+
+<!-- ================= 正文 ================= -->
+<main class="report-body">
+
+<h2 id="section-1">一、产品概述</h2>
+<p>本章说明产品的来龙去脉、市场痛点、产品定位、核心目标与目标用户，帮助评审者快速建立对产品的整体认知。</p>
+
+<h3>1.1 产品背景</h3>
+<p>美容化妆行业客户主要通过微信私聊、电话等方式预约，存在以下痛点：</p>
+<ul>
+  <li>预约信息散落在微信聊天记录里，容易漏单、撞单；</li>
+  <li>顾客看不到化妆师的空闲时间，反复询问、来回确认，沟通成本高；</li>
+  <li>一次到店常常同时做妆容、睫毛、美发多个项目，耗时多久、要占几个档期，全靠人工估算；</li>
+  <li>排班靠口头或手记，老板难以及时掌握每位化妆师的接单安排；</li>
+  <li>收款靠线下转账，订单状态不透明；临期爽约无约束，档期被白白占用。</li>
+</ul>
+
+<h3>1.2 产品定位</h3>
+<p>面向美妆工作室与化妆团队的微信预约服务小程序。顾客可以自助挑选项目、选择化妆师、按排班选时间、支付定金预约；老板可以随时掌握当日行程、管理团队排班与项目报价、处理订单与退款。</p>
+
+<h3>1.3 产品目标</h3>
+<ul>
+  <li><b>顾客</b>：4 步内完成预约下单（选项目 → 选化妆师 → 选日期时间 → 付定金），所见时段即真实可约时段；</li>
+  <li><b>老板</b>：一屏看清今天谁几点接谁；改排班、改报价、退定金均在手机上完成，改完立即生效；</li>
+  <li><b>全链路</b>：提交预约 → 支付定金 → 商家接单 → 完成服务 → 尾款到店结清，订单与定金状态全程可见；</li>
+  <li><b>杜绝撞单与爽约</b>：同一化妆师同一时段只能被一个订单占用；定金对临期取消形成约束。</li>
+</ul>
+
+<h3>1.4 目标用户</h3>
+<table>
+  <thead><tr><th>角色</th><th>说明</th><th>核心诉求</th></tr></thead>
+  <tbody>
+    <tr><td>顾客</td><td>需要化妆服务的用户</td><td>快速了解项目与价格、看到真实空闲时间、支付定金、订单可查、取消按规则退定金</td></tr>
+    <tr><td>老板（涵涵）</td><td>店铺负责人，兼任首席化妆师</td><td>掌握当日行程、接单拒单、管理团队排班与项目报价、代客下单、手动退定金</td></tr>
+    <tr><td>化妆师</td><td>小敏、小伟、小 A</td><td>随时查看自己的排班与接单行程（排班由老板统一维护，化妆师不可修改）</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-2">二、功能架构与角色视图</h2>
+<p>本章说明小程序的整体结构：一个小程序内按角色切分两个视图，以及两个视图各自的定位、页面与数据边界。</p>
+
+<h3>2.1 端与视图</h3>
+<p>本产品只有<b>一端</b>——一个微信小程序。小程序内部按角色分出三个视图，不存在独立的老板端 App 或 Web 后台。各视图<b>共用同一批页面</b>，由服务端按角色返回不同数据与操作权限，不为不同角色重复建页。</p>
+<table>
+  <thead><tr><th>视图</th><th>定位</th><th>核心动作</th></tr></thead>
+  <tbody>
+    <tr><td>顾客视图</td><td><b>自助下单机</b></td><td>找项目 → 选人选时间 → 付定金 → 管自己的单</td></tr>
+    <tr><td>化妆师视图</td><td><b>行程本（只读）</b></td><td>看自己的排班、看指派给自己的订单</td></tr>
+    <tr><td>老板视图</td><td><b>经营台</b></td><td>看今日全店行程 → 接单拒单 → 维护排班与项目 → 代客下单与退款 → 看经营看板</td></tr>
+  </tbody>
+</table>
+
+<h3>2.2 页面结构与 TabBar</h3>
+<p>小程序共 15 个页面，三个视图各有一套 TabBar（4 个主入口）。多个视图复用同一批页面，仅数据范围与可操作项不同。</p>
+<table>
+  <thead><tr><th>视图</th><th>TabBar</th><th>可进入的页面</th></tr></thead>
+  <tbody>
+    <tr><td>顾客视图</td><td>首页 / 项目 / 订单 / 我的</td><td>首页、项目列表、项目详情、化妆师列表、化妆师详情、预约下单、订单管理、个人中心</td></tr>
+    <tr><td>化妆师视图</td><td>行程 / 订单 / 排班 / 我的</td><td>今日行程（仅自己）、订单管理与详情（仅指派给自己）、排班管理（仅自己，可提交请假）、化妆师详情（自己的主页，只读）、我的工作量与收入、个人中心</td></tr>
+    <tr><td>老板视图</td><td>今日 / 订单 / 排班 / 我的</td><td>今日行程（全店）、订单管理与详情（全店）、排班管理（全员可编辑、批量、休店、请假审批）、店铺管理、代客下单、经营看板、顾客管理、个人中心</td></tr>
+  </tbody>
+</table>
+
+<h3>2.3 页面级功能矩阵</h3>
+<table>
+  <thead><tr><th>页面</th><th>顾客</th><th>化妆师</th><th>老板</th></tr></thead>
+  <tbody>
+    <tr><td>首页（营销）</td><td>✅ 首屏</td><td>❌</td><td>❌</td></tr>
+    <tr><td>今日行程</td><td>❌</td><td>✅ 首屏，仅自己</td><td>✅ 首屏，全店</td></tr>
+    <tr><td>项目列表 / 项目详情</td><td>✅</td><td>✅</td><td>✅</td></tr>
+    <tr><td>化妆师列表</td><td>✅</td><td>❌</td><td>✅</td></tr>
+    <tr><td>化妆师详情</td><td>✅</td><td>✅ 仅自己，只读</td><td>✅</td></tr>
+    <tr><td>预约下单</td><td>✅ 本人下单</td><td>❌</td><td>✅ 代客下单</td></tr>
+    <tr><td>订单管理 / 订单详情</td><td>✅ 仅本人</td><td>✅ 仅指派给自己</td><td>✅ 全店</td></tr>
+    <tr><td>排班管理</td><td>❌</td><td>✅ 仅自己，可请假</td><td>✅ 全员可编辑</td></tr>
+    <tr><td>店铺管理</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>经营看板</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>顾客管理</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>我的工作量与收入</td><td>❌</td><td>✅ 仅自己</td><td>✅ 查看全员</td></tr>
+    <tr><td>个人中心</td><td>✅</td><td>✅</td><td>✅</td></tr>
+  </tbody>
+</table>
+<h3>2.4 数据可见范围</h3>
+<table>
+  <thead><tr><th>数据</th><th>顾客视图</th><th>化妆师视图</th><th>老板视图</th></tr></thead>
+  <tbody>
+    <tr><td>订单</td><td>仅本人（按 openid 过滤）</td><td>仅指派给自己的订单（按 artist_id 过滤）</td><td>全店所有订单，可按化妆师 / 日期 / 状态筛选</td></tr>
+    <tr><td>顾客联系人与手机号</td><td>仅本人填写的</td><td>仅自己订单的顾客（履约必需）</td><td>全部可见</td></tr>
+    <tr><td>排班</td><td>只读，且只体现为「可约 / 不可约」</td><td><b>仅自己的排班，只读</b>；看不到其他化妆师的排班</td><td>全部化妆师可编辑</td></tr>
+    <tr><td>项目库</td><td>仅已上架项目</td><td>仅已上架项目</td><td>含已下架，可编辑</td></tr>
+    <tr><td>金额</td><td>仅本人订单金额</td><td>仅自己订单的金额，<b>不可见全店营收</b></td><td>全店营收汇总</td></tr>
+  </tbody>
+</table>
+<div class="tip-block">可见范围必须由<b>服务端按 openid + 角色过滤后返回</b>，不能靠前端隐藏字段。</div>
+
+<h3>2.5 视图切换与鉴权</h3>
+<ul>
+  <li>角色由<b>服务端按 openid 判定</b>：老板 openid 白名单；化妆师 openid 与 artist_id 一对一绑定；其余一律为顾客。绑定关系均由老板在店铺管理页维护；</li>
+  <li>化妆师视图的<b>数据隔离在服务端完成</b>：接口按 openid 映射出 artist_id 后过滤，只返回该 artist_id 的排班与订单，不是前端只显示自己那一列；</li>
+  <li>化妆师视图<b>写权限仅限三项</b>：提交请假申请、标记顾客已到店、标记服务完成；不可改排班、不可接单拒单、不可退款、不可下单，服务端对这些接口按角色拒绝；</li>
+  <li>个人中心顶部的身份胶囊只负责<b>切换视图</b>，不负责授予权限；化妆师无胶囊，登录后固定进入化妆师视图；</li>
+  <li>非授权 openid 即使自行构造请求调用排班、店铺管理、退款接口，服务端一律拒绝；</li>
+  <li>视图选择本地记住，但每次进入仍以服务端返回的角色为准；</li>
+  <li>老板可切到顾客视图为自己或亲友下单，规则与普通顾客一致，但可免定金（见 5.4）。</li>
+</ul>
+<h2 id="section-3">三、功能需求详述</h2>
+<p>本章按页面逐一说明功能需求。3.1~3.8 为顾客视图页面，3.9~3.13 为老板视图页面，3.14~3.15 为跨视图的支付与通知能力。</p>
+
+<h3>3.1 首页（顾客视图首屏）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>轮播 Banner</td><td>展示活动位（新娘妆、新人首单、派对季），点击跳转对应项目详情。Banner 为展示与跳转入口，不参与金额计算</td></tr>
+    <tr><td>项目分类入口</td><td>7 个分类：全部 / 化妆 / 套餐 / 发型 / 睫毛 / 修眉 / 教学</td></tr>
+    <tr><td>热门项目推荐</td><td>展示 4 个热门项目卡片（含价格、时长、销量、标签），点击进详情</td></tr>
+    <tr><td>化妆师推荐</td><td>横向滚动展示化妆师卡片（含「老板」标识），点击进化妆师列表</td></tr>
+  </tbody>
+</table>
+
+<h3>3.2 项目列表页</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>分类筛选</td><td>顶部 Tab 切换 7 个分类，实时过滤项目</td></tr>
+    <tr><td>排序</td><td>综合排序 / 价格从低到高 / 价格从高到低 / 评分最高</td></tr>
+    <tr><td>项目卡片</td><td>项目名、<b>价格</b>、<b>时长</b>、评分、销量、标签</td></tr>
+    <tr><td>可见性</td><td>仅展示已上架项目；已下架项目不出现在任何顾客侧列表</td></tr>
+  </tbody>
+</table>
+
+<h4>3.2.1 项目库初始数据</h4>
+<p>项目库初始数据按门店现行价目表录入，共 18 个项目。价目表中的组合项（如「淡妆+睫毛+半披/盘发」）本身即为一个项目，按整行报价出售，顾客无需自行拼组合。</p>
+<table>
+  <caption>项目库（时长为本期统一口径，价格取门店现行价目表）</caption>
+  <thead><tr><th>分类</th><th>项目</th><th>价格</th><th>时长</th><th>占格数</th></tr></thead>
+  <tbody>
+    <tr><td>发型</td><td>吹干发</td><td>¥10</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>睫毛</td><td>自带睫毛（1 对）</td><td>¥10</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>修眉</td><td>修眉</td><td>¥15</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>发型</td><td>直发 / 男生发型</td><td>¥30</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>发型</td><td>卷发</td><td>¥38</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>发型</td><td>编发 / 盘发</td><td>¥50</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>化妆</td><td>男士简妆</td><td>¥68</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>化妆</td><td>男生精致妆</td><td>¥88</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>化妆</td><td>日常淡妆</td><td>¥88</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>化妆</td><td>精致妆（亚裔妆 / 千金妆 / 领证妆 / 网感上镜妆 / 烟熏妆 / 应援妆）</td><td>¥108</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>淡妆 + 睫毛</td><td>¥108</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>淡妆 + 拉直 / 卷发</td><td>¥118</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>淡妆 + 睫毛 + 半披 / 盘发</td><td>¥138</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>精致妆 + 睫毛</td><td>¥138</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>精致妆 + 睫毛 + 拉直 / 卷发</td><td>¥158</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>套餐</td><td>精致妆 + 睫毛 + 半披 / 盘发</td><td>¥168</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>化妆</td><td>私人定制妆</td><td>¥188</td><td>30 分钟</td><td>1</td></tr>
+    <tr><td>教学</td><td>个人美妆教学</td><td>¥200 / 小时</td><td>60 分钟</td><td>2</td></tr>
+  </tbody>
+</table>
+<div class="tip-block">「个人美妆教学」按小时计价，时长取 60 分钟（占 2 格），是本期唯一不按 30 分钟计的项目。</div>
+<div class="warn-block"><b>时长为配置项，上表 30 分钟是初始占位值。</b>老板给出各项目真实耗时后，在店铺管理页逐项修改即可生效，无需发版改代码。<br>
+⚠️ <b>真实耗时必须在正式接单前填入</b>：时长直接决定占用几个 30 分钟格，填得比实际短会导致后续时段被别人约上——顾客到店时化妆师还在做上一单。价格填错只是金额不对、可事后补收；<b>时长填错会真的撞单</b>。<br>
+建议优先核对 108~168 元这 6 个组合项目（淡妆 / 精致妆 + 睫毛 + 发型），它们的实际耗时最可能超过 1 小时，即需要占用 3 格以上。</div>
+
+<h4>3.2.2 价目表中的加收项</h4>
+<p>门店价目表载明的以下加收项，本期<b>不在小程序内计算</b>，由老板在门店线下收取，小程序只展示项目原价：</p>
+<table>
+  <thead><tr><th>加收项</th><th>门店规则</th></tr></thead>
+  <tbody>
+    <tr><td>复杂发型</td><td>发型以日常发型定价，复杂发型另外收费</td></tr>
+    <tr><td>下睫毛</td><td>套餐睫毛仅含 1 对，如需下睫毛加收 ¥20</td></tr>
+    <tr><td>早间时段</td><td>09:00~10:00 加收 ¥20；08:00~09:00 化妆套餐外加 ¥50；07:00~08:00 套餐外加 ¥100</td></tr>
+    <tr><td>夜间时段</td><td>23:00 之后加收 ¥20</td></tr>
+  </tbody>
+</table>
+<div class="warn-block">项目详情页与预约下单页须以文字明示上述加收规则，避免顾客到店后对金额产生争议。加收金额不计入订单金额，也不影响定金。</div>
+
+<h3>3.3 项目详情页</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>项目信息</td><td>名称、<b>价格</b>、<b>时长</b>、评分与评价条数、销量、标签</td></tr>
+    <tr><td>项目内容</td><td>明细列表（如新娘妆：含试妆、全程跟妆、提供配饰、补妆）</td></tr>
+    <tr><td>温馨提示</td><td>预约须知、取消与改约规则、退定金规则说明</td></tr>
+    <tr><td>到店准备</td><td>该项目的到店前准备事项，如「请素颜到店」「请提前洗头吹干」「自带睫毛请带来」；由老板在店铺管理中按项目维护，下单页与服务前提醒中同步展示</td></tr>
+    <tr><td>推荐化妆师</td><td>可承接该项目的化妆师卡片，点击进入化妆师详情页</td></tr>
+    <tr><td>顾客评价</td><td>展示该项目的评价列表（星级 + 留言 + 时间），按时间倒序，最多展示 10 条并可查看全部</td></tr>
+    <tr><td>预约入口</td><td>底部固定「立即预约」，带入该项目直达预约页</td></tr>
+  </tbody>
+</table>
+
+<h3>3.4 化妆师列表页</h3>
+<ul>
+  <li>卡片字段：头像、姓名、职称、擅长风格标签（最多 3 个）、从业年限、累计接单量、<b>点赞数</b>、<b>评分与评价条数</b>、认证标识；</li>
+  <li>排序：综合 / 点赞最多 / 评分最高 / 接单量最多 / 从业年限最长；</li>
+  <li>点击卡片进入化妆师详情页；</li>
+  <li>涵涵卡片显示金色「老板」标签（全站所有化妆师卡片通用）。</li>
+</ul>
+
+<h3>3.5 化妆师详情页</h3>
+<p>化妆师的个人主页，是顾客「选人」的主要依据。</p>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>基本信息</td><td>头像、姓名、职称、从业年限、累计接单量、认证标识；老板显示金色「老板」标签</td></tr>
+    <tr><td>个人介绍</td><td>一段自述文字（不超过 300 字），如从业经历、获奖、服务理念</td></tr>
+    <tr><td>擅长风格</td><td>标签形式展示，如 新娘 / 日系 / 欧美 / 男妆 / 盘发 / 烟熏；由老板维护</td></tr>
+    <tr><td>擅长项目</td><td>关联项目库中该化妆师可承接的项目，展示项目名与价格，点击可直接带入预约</td></tr>
+    <tr><td>作品图</td><td>相册 3~9 张，可点击放大查看</td></tr>
+    <tr><td>点赞</td><td>显示点赞总数与点赞按钮；已赞状态高亮，可取消（规则见 5.8）</td></tr>
+    <tr><td>顾客评价</td><td>显示评分（评价条数不足 3 条时只显示条数、不显示分数）与评价列表，按时间倒序分页；每条含顾客昵称或匿名、星级、留言、时间、所做项目；有商家回复时一并展示</td></tr>
+    <tr><td>预约入口</td><td>底部固定「预约 TA」，带入该化妆师直达预约页</td></tr>
+  </tbody>
+</table>
+<div class="tip-block">化妆师本人可在自己的视图中查看本页（含评价与点赞数），但不可编辑；资料由老板在店铺管理页维护。</div>
+
+<h3>3.6 预约下单页（核心）</h3>
+<p>支持<b>两条入口路径</b>，最终写入同一份订单数据，档期展示复用同一个组件：</p>
+<table>
+  <thead><tr><th>路径</th><th>入口</th><th>适用场景</th></tr></thead>
+  <tbody>
+    <tr><td><b>A. 时间优先</b>（默认）</td><td>首页 / 项目列表 / 项目详情「立即预约」</td><td>「我只有周六下午两点有空，谁能做都行」——顾客先定时间，再从当时有空的化妆师里挑</td></tr>
+    <tr><td><b>B. 化妆师优先</b></td><td>化妆师列表 / 化妆师详情「预约 TA」</td><td>「我就要找小敏」——顾客认人，只看这一位的档期</td></tr>
+  </tbody>
+</table>
+
+<h4>3.6.1 下单步骤</h4>
+<table>
+  <thead><tr><th>步骤</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>1. 选择项目</td><td><b>可多选</b>；每项展示时长与价格；底部固定汇总条：已选 N 项 ｜ 共 X 小时 ｜ 合计 ¥Y ｜ 定金 ¥50。<b>项目必须先选</b>——占用几格由总时长决定，不先选项目就无法判断某个时间点能不能接单</td></tr>
+    <tr><td>2. 选择日期</td><td>未来 14 天可选（含星期几）</td></tr>
+    <tr><td>3. <b>档期网格</b>（时间 + 化妆师一步选定）</td><td>见 3.6.2。路径 A 展示全部化妆师列；路径 B 只展示带入的那一位</td></tr>
+    <tr><td>4. 填写联系信息</td><td><b>必填</b>：联系人姓名、手机号；可选备注</td></tr>
+    <tr><td>5. 提交支付</td><td>生成「待支付」订单并弹起定金支付（¥50，抵扣尾款）；展示「起始时间 ~ 预计结束时间」</td></tr>
+  </tbody>
+</table>
+
+<h4>3.6.2 档期网格</h4>
+<p>纵轴时间、横轴化妆师，一屏看清谁在什么时间有空；点格子即同时选定时间与化妆师。</p>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>表头</td><td>每位化妆师一列，显示<b>头像 + 姓名</b>；老板列带金色「老板」标识；列可横向滚动（超过 4 位时）</td></tr>
+    <tr><td>行</td><td>时间行按 30 分钟一格；按上午（07:00~11:30）/ 下午（12:00~17:30）/ 晚间（18:00~23:30）三段分组，可折叠，默认展开当前时段所在的那一段</td></tr>
+    <tr><td>格子状态</td><td><b>可约</b>（粉色，可点）/ <b>已约</b>（划线灰）/ <b>休息</b>（浅灰，该化妆师当天该时段未排班）/ <b>已过</b>（今天已过去的时段，不可点）/ <b>容纳不下</b>（该起始点后续连续格不足，划线灰并提示）</td></tr>
+    <tr><td>可约判定</td><td>某格可点 ⇔ 该化妆师从该格起<b>连续 N 格</b>（N = 总时长 ÷ 30 分钟向上取整）均在排班内、未被占用、且未过时。判定逻辑与 5.2 完全一致，前端置灰 + 服务端复核</td></tr>
+    <tr><td>行尾提示</td><td>每个时间行右侧显示「<b>N 位可约</b>」；该行无人可约时整行置灰</td></tr>
+    <tr><td>「谁都行」</td><td>时间行左侧可直接点「<b>该时间任意化妆师</b>」：由服务端在该时间有空的人中分配，<b>优先分配当日已接单量最少的一位</b>（均衡工作量）；分配结果在确认页明示，顾客可退回改选</td></tr>
+    <tr><td>空态</td><td>当天全体化妆师都无法容纳所选项目时，提示「当天排不下所选项目，请换一天或减少项目」，并给出最近可约日期</td></tr>
+    <tr><td>路径 B 单列</td><td>从「预约 TA」进入时只渲染该化妆师一列，其余交互一致；顶部提供「查看其他化妆师」切回全列</td></tr>
+  </tbody>
+</table>
+<div class="tip-block">两条路径、两种列数共用同一个档期组件与同一套可约判定，不允许各写一份逻辑——否则规则改动必然漏改其中一处。</div>
+
+<h3>3.7 订单管理页</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>状态筛选</td><td>Tab：全部 / 待支付 / 待确认 / 已确认 / 已完成 / 已取消</td></tr>
+    <tr><td>老板视图筛选</td><td>额外支持按化妆师、按日期筛选；默认展示全店近期订单</td></tr>
+    <tr><td>订单卡片</td><td>项目清单（N 项）、化妆师、日期与起止时间、<b>已付定金 ¥50</b>、<b>尾款 ¥X 到店付</b>、状态、来源标识（线上 / 代客）、备注；老板与化妆师视图额外显示顾客姓名与手机号，支持<b>一键拨号</b></td></tr>
+    <tr><td>定金状态行</td><td>每单显示：¥50 · 未支付 / 已支付 / 已抵扣 / 已退还 / 未退还</td></tr>
+    <tr><td>顾客操作</td><td>待支付：「去支付」（15 分钟内）/ 取消；待确认、已确认：<b>改约</b> / 取消（按规则退定金）；已确认：确认完成；已完成：去评价（未评价时展示）、<b>再来一单</b>（带入原项目与化妆师直达预约页）</td></tr>
+    <tr><td>老板操作</td><td>待确认：确认接单 / 拒单；已确认：商家取消 / 更换化妆师 / 标记顾客已到店 / 标记未到店 / 标记服务完成；已完成：<b>登记实收金额</b>、回复评价；已取消且定金未退：退定金</td></tr>
+    <tr><td>化妆师操作</td><td>已确认：<b>标记顾客已到店</b>、<b>标记服务完成</b>（干完活即可标记，不必等顾客点确认）；其余操作无权限</td></tr>
+    <tr><td>取消提示</td><td>取消前弹窗明确告知：规则内取消→「将全额退还定金」；临期取消→「定金不退」；顾客确认后才执行</td></tr>
+    <tr><td>已取消订单</td><td>显示退款说明：✅ 定金已退还（注明自动 / 老板操作）/ ⚠️ 定金未退还（临期取消不退）/ ℹ️ 未涉及退款</td></tr>
+  </tbody>
+</table>
+
+<h4>3.7.1 订单详情页</h4>
+<p>订单的完整信息与全部可执行操作集中在此页，三个视图共用同一页面，按角色显示不同内容与按钮。</p>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>状态条</td><td>当前状态 + 下一步提示（如「等商家接单」「距服务开始 3 小时」）</td></tr>
+    <tr><td>服务信息</td><td>项目清单（逐项显示名称、时长、价格）、化妆师、日期与起止时间、门店地址与导航入口</td></tr>
+    <tr><td>金额明细</td><td>订单金额、已付定金、应付尾款；已完成订单显示<b>实收金额</b>（老板登记后可见）</td></tr>
+    <tr><td>联系信息</td><td>联系人、手机号、备注；顾客视图显示自己填写的内容，老板与化妆师视图可一键拨号</td></tr>
+    <tr><td>到店准备</td><td>所含项目的到店前准备事项汇总</td></tr>
+    <tr><td>操作记录</td><td>按时间倒序展示：下单、支付、接单、改约（原时间→新时间）、改派（原化妆师→新化妆师）、到店、完成、取消、退款，每条含操作人与时间</td></tr>
+    <tr><td>退款进度</td><td>涉及退款时显示：退款金额、状态（退款中 / 已退还 / 退款异常）、发起时间</td></tr>
+    <tr><td>操作区</td><td>按角色展示对应按钮，与 3.7 的操作列一致</td></tr>
+  </tbody>
+</table>
+
+<h4>3.7.2 改约（顾客发起）</h4>
+<p>顾客临时有变可自行改时间，不必取消重下、不必重新支付定金。</p>
+<table>
+  <thead><tr><th>项目</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>入口</td><td>订单卡片与订单详情页「改约」；状态为待确认、已确认时可见</td></tr>
+    <tr><td>时限</td><td>距原预约开始 <b>≥ 2 小时</b>可改（与取消同一口径，共用同一配置项）；不足 2 小时不可改，提示「临期无法改约，如需取消定金将不退还」</td></tr>
+    <tr><td>可改内容</td><td><b>日期、起始时段、化妆师三者可任意组合修改</b>，不限于只改时间。典型场景：原订单是 A 化妆师周六 10:00~11:00，可改为 B 化妆师周日 15:00~16:00。<b>项目不可改</b>——改项目会变动金额，需补款或退款，本期不做</td></tr>
+    <tr><td>可选化妆师</td><td>改约时可选择<b>任意一位</b>能承接该单全部项目的化妆师（不限于原化妆师），按所选新时段的空闲情况过滤；换人后订单归属、提成归属均转到新化妆师</td></tr>
+    <tr><td>可选时段</td><td>与首次预约一致：只显示能容纳连续 N 格空闲的起始时段</td></tr>
+    <tr><td>金额与定金</td><td>项目清单、价格快照、订单金额、已付定金全部不变；<b>定金不需重新支付，也不产生退款</b></td></tr>
+    <tr><td>时段转移</td><td>同一事务内释放<b>原化妆师原时段</b>、占用<b>新化妆师新时段</b>（跨化妆师转移同样在一个事务内完成）；受时段唯一索引保护，冲突则整笔失败并提示重选</td></tr>
+    <tr><td>改约后状态</td><td><b>状态保持不变</b>：已确认订单改约后仍是已确认，<b>不需老板重新接单</b>。顾客在 2 小时以外可自行改约，改完即生效</td></tr>
+    <tr><td>次数限制</td><td>每单最多改约 <b>2 次</b>，超出后只能取消重下（防止反复占用档期）</td></tr>
+    <tr><td>留痕</td><td>记录每次改约的原时间、新时间、原化妆师、新化妆师、操作人、时间戳，订单详情可查</td></tr>
+    <tr><td>通知三方</td><td><b>必须全部送达</b>：顾客（改约成功，含新时间）；老板（订单已改约，含原时间→新时间、化妆师）；化妆师——未换人时通知本人「服务时间已变更」，换人时通知原化妆师「原时段已释放」+ 新化妆师「新订单指派给我」</td></tr>
+  </tbody>
+</table>
+
+<h3>3.8 个人中心</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>登录</td><td>微信登录，获取头像昵称与 openid</td></tr>
+    <tr><td>身份切换</td><td>顶部胶囊：👑 老板视图（涵涵）/ 🙋 顾客视图，切换后记住选择；仅老板 openid 可见该胶囊。化妆师登录后固定进入化妆师视图，无切换胶囊</td></tr>
+    <tr><td>订单概览</td><td>显示各类订单数量，点击进订单页</td></tr>
+    <tr><td>我的档案</td><td>常用联系人姓名与手机号（下单时自动填充）、过敏史与皮肤情况、偏好妆容风格、忌讳事项；老板与承接化妆师在订单详情中可见，用于履约</td></tr>
+    <tr><td>我的工作量</td><td>仅化妆师视图：入口进「我的工作量与收入」（见 3.16）</td></tr>
+    <tr><td>菜单</td><td>我的订单 / 我的排班（仅化妆师）/ 排班管理（仅老板）/ 店铺管理（仅老板）/ 联系客服 / 门店地址 / 设置。「我的收藏」「优惠券」本期不做，入口不展示</td></tr>
+    <tr><td>联系客服</td><td>展示门店联系电话（可一键拨号）与老板微信二维码</td></tr>
+    <tr><td>门店地址</td><td>展示门店名称、详细地址、营业时间（07:00~24:00），支持一键复制地址与跳转地图导航</td></tr>
+    <tr><td>设置</td><td>通知授权管理（跳转微信设置）、清除本地缓存、关于（版本号、隐私政策、用户协议入口）、账号注销入口</td></tr>
+  </tbody>
+</table>
+
+<h3>3.9 今日行程页（老板与化妆师视图首屏）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>行程时间轴</td><td>当日订单按时间排列：时间段、化妆师、顾客、项目清单、订单状态。<b>老板视图</b>显示全店；<b>化妆师视图</b>只显示指派给自己的订单，并同时显示自己当天的排班（哪些时段可接单、哪些已被约、哪些休息）</td></tr>
+    <tr><td>待接单提醒</td><td>仅老板视图：待确认订单数量红点，点击直达订单页对应筛选</td></tr>
+    <tr><td>金额概览</td><td>仅老板视图：今日已收定金、预计到店尾款。化妆师视图不显示营收</td></tr>
+    <tr><td>日期切换</td><td>支持前后翻页与跳转任意指定日期，可查看历史与未来行程</td></tr>
+    <tr><td>快捷入口</td><td>老板视图：排班管理、店铺管理、代客下单。化妆师视图：我的排班</td></tr>
+  </tbody>
+</table>
+
+<h3>3.10 排班管理页（老板可编辑 / 化妆师只读）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>入口控制</td><td>老板视图：可查看并编辑全部化妆师的排班。化妆师视图：只能查看<b>自己</b>的排班，不可直接编辑，但可提交<b>请假申请</b>。顾客访问被拦截提示「无权访问」</td></tr>
+    <tr><td>化妆师切换</td><td>仅老板视图：顶部横向切换 4 位化妆师，每人独立排班。化妆师视图无切换，固定为本人</td></tr>
+    <tr><td>周视图</td><td>周一~周日 7 天，每天显示状态：休息 / N 个时段 / 全天。化妆师视图同样可看，用于安排自己的工作</td></tr>
+    <tr><td>时段编辑</td><td>仅老板视图：进入某天后，<b>34 个半小时时段（07:00~24:00，每格 30 分钟）</b>格子逐个点击切换「可接单 / 休息」。格子按上午（07:00~12:00）/ 下午（12:00~18:00）/ 晚间（18:00~24:00）三段分组展示，避免一屏过密。化妆师视图只展示格子状态（可接单 / 已约 / 休息），点击无效</td></tr>
+    <tr><td>快捷操作</td><td>仅老板视图：「设为全天可约」「清空当天（休息）」一键设置</td></tr>
+    <tr><td>批量排班</td><td>仅老板视图：「复制上周排班」「把本周排班应用到未来 N 周」（N ≤ 8）；应用时跳过已有预约的时段并提示跳过数量</td></tr>
+    <tr><td>临时休店</td><td>仅老板视图：按日期区间一键全店停业（全部化妆师全部时段置休息），用于春节、临时闭店；区间内已有预约时先列出清单，确认后统一转「商家取消」并全额退定金、通知顾客</td></tr>
+    <tr><td>请假审批</td><td>仅老板视图：化妆师提交的请假申请在此处理，通过则对应时段置休息（已有预约同「临时休店」逻辑处理），驳回需填原因</td></tr>
+    <tr><td>已约保护</td><td>已有预约的时段显示红色「已约」角标；关闭已约时段需弹窗二次确认，确认后系统将该订单转为「商家取消」并全额退定金、通知顾客</td></tr>
+    <tr><td>保存</td><td>仅老板视图：底部「保存排班」，保存后立即生效（顾客预约页与化妆师视图实时同步）</td></tr>
+    <tr><td>请假申请</td><td>仅化妆师视图：选择日期或时段区间 + 填写事由 → 提交申请（状态：待审批）；老板审批通过后该时段置休息，驳回则原样保留。申请与审批结果双向通知，记录留痕</td></tr>
+  </tbody>
+</table>
+
+<h3>3.11 店铺管理页（老板专属）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>入口控制</td><td>仅老板视图可见；非老板访问被拦截</td></tr>
+    <tr><td>页面结构</td><td>三个 Tab：项目 / 化妆师 / 店铺设置</td></tr>
+    <tr><td>项目列表</td><td>展示全部项目（含已下架），显示名称、分类、时长、价格、上架状态</td></tr>
+    <tr><td>新增 / 编辑</td><td>可编辑：名称、分类、<b>时长（30 分钟为一档，可设 1~8 档）</b>、<b>价格</b>、可承接化妆师、明细说明、<b>到店准备事项</b>、排序；保存后顾客端立即生效，改时长只影响新订单</td></tr>
+    <tr><td>上下架</td><td>下架后顾客不可再选，已存在订单不受影响；下架为软删除，历史订单仍可读到项目信息</td></tr>
+    <tr><td>校验</td><td>价格为空或为 0、时长为 0 或非正整数小时的项目禁止上架</td></tr>
+    <tr><td>定金设置</td><td>定金金额、取消截止时长（默认 2 小时）在此维护</td></tr>
+    <tr><td>支出科目</td><td>维护固定支出科目列表（预置 6 项，可增删改名）；科目被使用后不可删除，只可停用</td></tr>
+    <tr><td>化妆师资料</td><td>维护每位化妆师的头像、姓名、职称、从业年限、个人介绍、擅长风格标签、可承接项目、作品图（3~9 张）；保存后顾客端立即生效</td></tr>
+    <tr><td>化妆师账号绑定</td><td>维护化妆师与微信 openid 的绑定关系，绑定后该微信登录即进入化妆师视图；可解绑</td></tr>
+    <tr><td>提成比例</td><td><b>按人单独配置</b>提成百分比（0~100%，支持一位小数），初始值统一 40%，可逐人调整。<b>敏感数据</b>：仅本人与老板可见，化妆师之间互不可见，约束见 5.11；每次修改留痕</td></tr>
+    <tr><td>评价管理</td><td>查看全部评价，可对每条评价<b>回复一次</b>；不提供删除或隐藏评价的能力</td></tr>
+  </tbody>
+</table>
+
+<h3>3.12 代客下单（老板专属）</h3>
+<p>场景：顾客通过电话或微信直接找老板，老板替其下单。</p>
+<ul>
+  <li>入口：「今日」页与订单页右上角「代客下单」；</li>
+  <li>下单流程与顾客一致（选项目 → 选化妆师 → 选日期 → 选起始时段），同样执行连续空闲校验与并发占用校验；</li>
+  <li><b>必填顾客姓名 + 手机号</b>。该顾客没有 openid，订单不归属任何微信账号，顾客在小程序里查不到此单，也不接收订阅消息，由老板电话联系；</li>
+  <li>代客下单一律为<b>免定金线下单</b>：下单后订单直接进入「已确认」，全款到店支付；</li>
+  <li>订单列表与详情标注「代客」来源标识，便于区分线上单与线下单；</li>
+  <li>手机号与该顾客日后自行注册的 openid 不做自动关联。</li>
+</ul>
+
+<h3>3.13 更换化妆师（老板专属）</h3>
+<p>场景：化妆师临时请假或需要调配人力时，老板将订单改派给另一位化妆师，顾客的时间与金额均不变，无需取消重下。</p>
+<table>
+  <thead><tr><th>项目</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>入口</td><td>老板视图订单详情页「更换化妆师」；仅老板可见</td></tr>
+    <tr><td>适用状态</td><td>待支付、待确认、已确认；已完成、已取消、未到店为终态，不可改派</td></tr>
+    <tr><td>可选人员</td><td>只显示在<b>同一日期、同一起止时段有连续 N 格空闲</b>的化妆师（复用预约的空闲校验）；无人可选时提示「该时段无其他化妆师有空，请与顾客协商改时间」</td></tr>
+    <tr><td>时段转移</td><td>在同一事务内释放原化妆师的占用、写入新化妆师的占用；受时段唯一索引保护，冲突则整笔失败并提示重试</td></tr>
+    <tr><td>金额不变</td><td>项目清单、价格快照、已付定金、尾款金额全部不变；<b>不重新发起支付，不产生退款</b></td></tr>
+    <tr><td>必填原因</td><td>改派须选择原因（化妆师请假 / 人力调配 / 顾客指定 / 其他 + 备注）</td></tr>
+    <tr><td>留痕</td><td>记录原化妆师、新化妆师、操作人、时间、原因，订单详情可查看改派记录</td></tr>
+    <tr><td>通知</td><td>通知顾客「化妆师已调整」、原化妆师「该单已改派，不必到场」、新化妆师「新订单指派给我」</td></tr>
+  </tbody>
+</table>
+<div class="warn-block">公平性条款：顾客收到改派通知后如不接受，可直接取消订单，此时<b>一律全额退还定金，不受 2 小时规则限制</b>（按商家原因处理）。改派不得成为让顾客承担违约成本的手段。</div>
+
+<h3>3.14 微信支付与退款</h3>
+<table>
+  <thead><tr><th>项目</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>收款模式</td><td>定金制：预约时收固定定金 ¥50，该定金抵扣服务尾款；尾款到店支付</td></tr>
+    <tr><td>支付方式</td><td>微信支付（小程序支付），通过微信官方「云开发」方案免服务器接入</td></tr>
+    <tr><td>支付流程</td><td>小程序端 → 云函数「统一下单」→ 微信收银台 → 支付结果回调云函数 → 订单变「待确认」、定金「已支付」</td></tr>
+    <tr><td>退款流程</td><td>取消或老板退定金 → 云函数 refund（微信支付 API v3 原路退回）→ 定金变「已退还」</td></tr>
+    <tr><td>安全设计</td><td>金额、订单号由云函数生成，回调校验签名，前端不可篡改；退款资格在服务端二次校验</td></tr>
+    <tr><td>退款失败处理</td><td>接口异常、超退款期限、支付渠道失效时，定金状态置「退款中」，云函数按 1 / 5 / 30 分钟重试 3 次；仍失败转「退款异常」并通知老板人工处理</td></tr>
+    <tr><td>掉单补偿</td><td>支付回调 5 分钟未到，定时云函数主动查单（微信 orderquery）补齐订单状态</td></tr>
+  </tbody>
+</table>
+
+<h3>3.15 消息通知</h3>
+<p>通知分两个渠道：<b>订阅消息</b>（微信推送，能触达未打开小程序的用户，但需授权且有次数限制）与<b>站内消息</b>（小程序内消息列表 + 未读红点，无授权限制，登录即可见）。</p>
+
+<h4>3.15.1 通知范围</h4>
+<p>订阅消息只覆盖「不发就会出事」的 7 个场景，其余场景一律只写站内消息。</p>
+<table>
+  <caption>订阅消息（本期共 9 条模板）</caption>
+  <thead><tr><th>接收方</th><th>场景</th><th>内容要点</th><th>不发的后果</th></tr></thead>
+  <tbody>
+    <tr><td>顾客</td><td>商家已接单 / 已拒单</td><td>接单结果、到店时间与门店地址；拒单时说明定金全额退还</td><td>顾客不知道是否约上</td></tr>
+    <tr><td>顾客</td><td>支付超时取消</td><td>15 分钟未付定金，订单已取消，档期已释放</td><td>顾客误以为已约上，到店无人接待</td></tr>
+    <tr><td>顾客</td><td>取消与退款结果</td><td>取消结论 + 定金处理（全额退还 / 按规则不退）+ 退款金额</td><td>涉及资金，顾客无凭据</td></tr>
+    <tr><td>顾客</td><td>服务前 24 小时提醒</td><td>到店时间、化妆师、项目清单、尾款金额</td><td>爽约率上升，定金制失去配套</td></tr>
+    <tr><td>顾客</td><td>化妆师已调整</td><td>原化妆师、新化妆师、时间与金额均不变、不接受可全额退定金取消</td><td>顾客到店发现换人，产生纠纷</td></tr>
+    <tr><td>老板</td><td>新订单待接单</td><td>定金已付、顾客与联系方式、化妆师、起止时间、项目清单</td><td>「待确认」无人推进，整条流程停住</td></tr>
+    <tr><td>老板</td><td>订单已改约</td><td>原时间 → 新时间、化妆师、顾客；改约无需老板确认，但必须让老板知情</td><td>老板按旧时间安排人力，到当天才发现时间变了</td></tr>
+    <tr><td>化妆师</td><td>新订单指派给我</td><td>日期与起止时间、顾客与联系方式、项目清单</td><td>化妆师不知道要上班</td></tr>
+    <tr><td>化妆师</td><td>我的订单有变动（取消 / 拒单 / 改派 / 改约）</td><td>变动类型、受影响的时段；改约未换人时告知新的服务时间</td><td>化妆师按旧时段到场或白跑一趟</td></tr>
+  </tbody>
+</table>
+<table>
+  <caption>仅站内消息（不发订阅消息）</caption>
+  <thead><tr><th>接收方</th><th>场景</th><th>不发订阅消息的理由</th></tr></thead>
+  <tbody>
+    <tr><td>顾客</td><td>定金支付成功</td><td>微信支付会向付款人推送支付凭证，重复推送无收益（开发前核实平台当前行为）</td></tr>
+    <tr><td>顾客</td><td>退款到账</td><td>同上，微信支付有退款通知；本产品在「取消与退款结果」中已告知退款结论</td></tr>
+    <tr><td>顾客</td><td>退款处理中</td><td>低频异常态，站内可见即可</td></tr>
+    <tr><td>老板</td><td>顾客取消订单 / 顾客未到店</td><td>老板每日进「今日」页，站内红点足够</td></tr>
+    <tr><td>老板</td><td>退款异常 / 支付异常</td><td>运维类，需人工到商户平台处理，站内列表更便于逐条跟进</td></tr>
+    <tr><td>化妆师</td><td>我的排班被改动</td><td>排班仅老板可改，改动后化妆师下次进「我的排班」即可见</td></tr>
+    <tr><td>化妆师</td><td>服务前 24 小时提醒</td><td>化妆师每日查看「今日行程」，不额外推送</td></tr>
+    <tr><td>老板 + 化妆师</td><td>收到新评价</td><td>非时效性内容，进店内消息列表即可</td></tr>
+    <tr><td>老板</td><td>化妆师提交请假申请</td><td>与待接单同走站内红点</td></tr>
+    <tr><td>化妆师</td><td>请假审批结果</td><td>通过 / 驳回及原因</td></tr>
+    <tr><td>化妆师</td><td>我的排班被批量调整或休店</td><td>批量操作影响到本人时告知</td></tr>
+  </tbody>
+</table>
+
+<h4>3.15.2 授权与兜底</h4>
+<ul>
+  <li><b>顾客授权</b>：在「提交订单」与「支付成功」两处各请求一次订阅授权，用于积累一次性订阅次数；</li>
+  <li><b>老板与化妆师授权</b>：首次登录进入各自视图时引导授权；每次进入行程页若剩余次数不足，再次请求；</li>
+  <li><b>站内消息为兜底主渠道</b>：上表全部场景（含 7 条订阅消息对应的场景）都同时写入站内消息列表。订阅授权被拒或次数耗尽时，登录后仍能看到全部变动；</li>
+  <li><b>资金类必达</b>：取消与退款结果、退款异常、支付异常三类，发送失败时记录原因并重试一次，且必定写入站内消息。</li>
+</ul>
+<div class="warn-block">平台约束：微信订阅消息分「一次性」与「长期性」，长期性订阅仅对特定行业类目开放。开发前须在公众平台核实本小程序类目可申请的模板类型；若无法使用长期订阅，则老板与化妆师侧 3 条改为一次性订阅，并在每次进入行程页时补授权，站内消息为主渠道。</div>
+
+<h3>3.16 我的工作量与收入（化妆师）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>周期切换</td><td>本日 / 本周 / 本月 / 自定义区间</td></tr>
+    <tr><td>工作量</td><td>完成单量、服务总时长、项目分布（各项目做了几单）</td></tr>
+    <tr><td>趋势图</td><td>本人单量与产值的折线图，粒度与区间同 3.17.1；<b>只含本人数据</b>，不含全店口径与他人对比</td></tr>
+    <tr><td>产值与提成</td><td>承接订单的实收金额合计（产值）、本人提成比例与提成金额；比例为 0 时只显示产值，不显示提成模块</td></tr>
+    <tr><td>口碑</td><td>本人累计评分与评价条数、点赞数、被改派走的单量</td></tr>
+    <tr><td>可见范围</td><td>只统计指派给本人的订单；<b>看不到他人的比例、提成、产值，也看不到全店任何口径的数据</b>（见 5.11）</td></tr>
+  </tbody>
+</table>
+
+<h3>3.17 经营看板（老板专属）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>周期切换</td><td>本日 / 本周 / 本月 / 自定义区间，支持与上一周期环比</td></tr>
+    <tr><td>三组核心数字</td><td>并列展示 <b>① 营收 ② 老板毛收入 ③ 净收入</b>，并展示中间扣减项（化妆师提成合计、固定支出合计）与加减关系；口径见 5.10</td></tr>
+    <tr><td>对账参考</td><td>线上收取定金合计、平均客单价、「实收待核对」单量与占比（可点击筛出补填）</td></tr>
+    <tr><td>成本明细</td><td>提成合计（按化妆师展开）、固定支出合计（按科目展开）；按日或按周查看时标注「按月分摊估算」</td></tr>
+    <tr><td>支出登记</td><td>入口进「固定支出」录入页：按月登记保险与社保、房租、水电物业、耗材采购、平台与支付手续费、其他；可修改删除，均留痕</td></tr>
+    <tr><td>订单</td><td>订单量、完成量、取消量、拒单量、未到店量，以及<b>取消率 / 爽约率 / 退款率</b></td></tr>
+    <tr><td>项目排行</td><td>各项目销量与产值排行，可按销量或产值排序</td></tr>
+    <tr><td>化妆师产值</td><td>每位化妆师的完成单量、产值、提成、平均评分</td></tr>
+    <tr><td>时段热度</td><td>34 个时段 × 7 天的热力分布，显示各时段被预约的次数与占用率，用于调整排班</td></tr>
+    <tr><td>图表</td><td>收入趋势曲线、订单量趋势、项目与化妆师排行、时段热力图；规格见 3.17.1</td></tr>
+    <tr><td>导出</td><td>订单明细导出（含项目、金额、实收、状态、化妆师、顾客，<b>不含提成</b>）；提成明细与支出明细单独导出，仅老板可操作</td></tr>
+  </tbody>
+</table>
+
+<h4>3.17.1 图表规格</h4>
+<table>
+  <thead><tr><th>图表</th><th>类型</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td><b>收入趋势</b></td><td>折线图（三条线）</td><td>① 营收 ② 老板毛收入 ③ 净收入 随时间变化；可单独开关任意一条线；点击某点显示该点的三个数字与扣减项</td></tr>
+    <tr><td>订单量趋势</td><td>折线图 / 柱状图</td><td>完成单量与取消单量叠加，用于看营收变化是量的问题还是价的问题</td></tr>
+    <tr><td>项目排行</td><td>横向条形图</td><td>Top 10 项目，按销量或产值排序，可切换</td></tr>
+    <tr><td>化妆师产值</td><td>横向条形图</td><td>各化妆师产值，含提成占比标识</td></tr>
+    <tr><td>时段热度</td><td>热力图</td><td>34 时段 × 7 天，颜色深浅表示被预约次数</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><b>时间粒度</b>：按日（区间 ≤ 31 天）、按周（≤ 26 周）、按月（≤ 24 个月）三档，随所选区间自动切换，也可手动指定；超出上限提示缩小区间；</li>
+  <li><b>净收入的估算标识</b>：固定支出按月登记，按日或按周粒度时净收入含分摊估算，该条曲线以<b>虚线</b>绘制并在图例注明「含按月分摊估算」；按月粒度时为实线；</li>
+  <li><b>环比</b>：可叠加上一周期同长度区间的营收曲线作为浅色对照线；</li>
+  <li><b>空数据</b>：区间内无已完成订单时显示空状态提示，不画空图；当月支出未录齐时净收入曲线末端标注「支出未录齐」；</li>
+  <li><b>实现约束</b>：微信小程序不允许远程加载 JS，图表须使用本地打包的 canvas 图表组件（如 echarts-for-weixin 或 F2-canvas），不得引用 CDN；</li>
+  <li><b>性能</b>：曲线数据由云函数按日预聚合后返回，前端只做渲染；单次返回点数不超过 400 个；</li>
+  <li><b>敏感性</b>：毛收入与净收入曲线、化妆师产值与提成图仅老板可见，接口对其他角色直接拒绝（见 5.11）。</li>
+</ul>
+
+<h3>3.18 顾客管理（老板专属）</h3>
+<table>
+  <thead><tr><th>模块</th><th>需求描述</th></tr></thead>
+  <tbody>
+    <tr><td>顾客列表</td><td>按最近到店时间倒序；显示姓名、手机号、累计完成单量、累计实收、爽约次数、最近到店时间</td></tr>
+    <tr><td>搜索</td><td>按姓名或手机号搜索</td></tr>
+    <tr><td>顾客详情</td><td>历史订单列表、我的档案内容（过敏史、偏好、忌讳）、评价记录</td></tr>
+    <tr><td>爽约标记</td><td>累计爽约（未到店）≥ 3 次的顾客自动标记「高爽约风险」，老板下单与免定金时给出提示</td></tr>
+    <tr><td>黑名单</td><td>可将顾客加入黑名单，加入后该 openid 无法在线下单，仅可由老板代客下单；须填原因并留痕，可解除</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-4">四、核心业务流程</h2>
+<p>本章展示五条核心流程：顾客预约主流程、顾客取消流程、老板接单与取消流程、排班管理流程、订单状态流转。</p>
+
+<h3>4.1 顾客预约主流程</h3>
+<ul>
+  <li>进入小程序 → 浏览项目或化妆师 → 进入预约页；</li>
+  <li>多选项目 → 汇总总时长与总金额 → 选日期 → 在档期网格中点选「时间 + 化妆师」（或选「该时间任意化妆师」）；</li>
+  <li>填联系人与手机号 → 提交订单（状态：待支付，应付定金 ¥50，时段已锁定）；</li>
+  <li>支付定金 → 支付成功（状态：待确认，定金已支付）；</li>
+  <li>老板接单（状态：已确认）；</li>
+  <li>到店服务 → 顾客确认完成，或服务结束 24 小时后自动完成（状态：已完成，尾款到店付清，定金已抵扣）。</li>
+</ul>
+
+<h3>4.2 顾客取消预约流程</h3>
+<ul>
+  <li>订单页 → 点「取消预约」；</li>
+  <li>已付定金 且 距预约开始 ≥ 2 小时：弹窗提示「将全额退还定金 ¥50」→ 确认 → 自动退款 → 订单变已取消（定金已退还）；</li>
+  <li>已付定金 且 距预约开始 &lt; 2 小时（临期）：弹窗提示「定金不退」→ 确认 → 订单变已取消（定金未退还）；老板可手动补救退还；</li>
+  <li>未付定金或免定金订单：直接取消（不涉及退款）；</li>
+  <li>如只是想改时间而非取消：距预约开始 ≥ 2 小时可直接<b>改约</b>，定金不重交（见 3.7.1）；</li>
+  <li>取消即释放该单占用的全部时段。</li>
+</ul>
+
+<h3>4.3 老板接单与取消流程</h3>
+<ul>
+  <li>「今日」页看到待接单红点 → 进订单页 → <b>确认接单</b>（订单变已确认）或 <b>拒单</b>（订单变已拒单，已付定金全额退）；</li>
+  <li>已确认订单如遇化妆师请假等情况 → <b>商家取消</b> → 选择取消原因 → 已付定金全额退，通知顾客；</li>
+  <li>服务开始 2 小时后顾客仍未到店 → <b>标记未到店</b> → 定金不退（违约）；</li>
+  <li>已取消且定金未退的订单 → <b>退定金</b>（不受 2 小时规则限制，用于通融与客诉）；</li>
+  <li>化妆师临时请假或需调配人力 → <b>更换化妆师</b> → 选新化妆师与原因 → 时段转移、金额不变 → 通知三方（见 3.13）。</li>
+</ul>
+
+<h3>4.4 老板排班管理流程</h3>
+<ul>
+  <li>个人中心 → 切换「老板视图」→ 进入排班管理；</li>
+  <li>选择化妆师 → 选择星期 → 点击时段格子开关；</li>
+  <li>关闭已约时段需二次确认，确认后该订单转「商家取消」并全额退定金；</li>
+  <li>保存排班 → 顾客端预约页立即按新排班显示可约时段。</li>
+</ul>
+
+<h3>4.5 订单状态流转</h3>
+<table>
+  <thead><tr><th>状态</th><th>含义</th><th>顾客可操作</th><th>老板可操作</th></tr></thead>
+  <tbody>
+    <tr><td>待支付</td><td>已提交未付定金，时段已锁定，15 分钟有效</td><td>去支付 / 取消</td><td>取消</td></tr>
+    <tr><td>待确认</td><td>定金已付，等商家接单</td><td>取消（按规则退定金）</td><td>确认接单 / 拒单 / 更换化妆师 / 取消</td></tr>
+    <tr><td>已确认</td><td>商家已接单</td><td>取消（按规则退定金）/ 确认完成</td><td>商家取消 / 更换化妆师 / 标记未到店 / 改状态</td></tr>
+    <tr><td>已拒单</td><td>商家未接此单</td><td>查看退款结果</td><td>—</td></tr>
+    <tr><td>已完成</td><td>服务结束，尾款已到店付清</td><td>—</td><td>—</td></tr>
+    <tr><td>未到店</td><td>顾客未到店且未取消</td><td>—</td><td>退定金（通融时）</td></tr>
+    <tr><td>已取消</td><td>双方任一取消，或支付超时</td><td>查看退款结果</td><td>退定金（定金未退还时）</td></tr>
+  </tbody>
+</table>
+<p>定金状态与订单状态联动：</p>
+<ul>
+  <li>未支付 →（支付成功）→ 已支付 →（服务完成）→ <b>已抵扣</b>；</li>
+  <li>已支付 →（规则内取消 / 拒单 / 商家取消 / 老板手动退）→ <b>已退还</b>；</li>
+  <li>已支付 →（临期取消 / 未到店）→ <b>未退还</b> →（老板手动退）→ 已退还；</li>
+  <li>退款异常时中间态为「退款中」，重试三次仍失败转「退款异常」。</li>
+</ul>
+
+<h2 id="section-5">五、业务规则</h2>
+<p>本章定义排班、预约与时段占用、项目与定价、定金、退款、权限、时间基准七类业务规则。</p>
+
+<h3>5.1 排班规则</h3>
+<ul>
+  <li>每位化妆师有独立的周排班（周一~周日 × <b>07:00~24:00 共 34 个时段</b>，每格 30 分钟）；</li>
+  <li>顾客只能预约排班内的时段；未排班时段不显示；</li>
+  <li>已被占用的时段不可重复约（置灰）；</li>
+  <li>排班修改实时生效；关闭已有预约的时段需二次确认，并按 4.4 联动处理该订单；</li>
+  <li>排班<b>只有老板可修改</b>；化妆师可查看自己的排班但不可修改，需调整时线下与老板沟通。</li>
+</ul>
+
+<h3>5.2 预约与时段占用规则</h3>
+<ul>
+  <li>支持预约未来 14 天内的日期；</li>
+  <li>订单总时长 = 所选项目时长之和；<b>占用格数 N = 总时长 ÷ 30 分钟，向上取整</b>；</li>
+  <li>只有能容纳<b>连续 N 格空闲</b>的起始时段可选；不足 N 格的起点不可选（前端置灰 + 服务端复核）；</li>
+  <li>下单成功后一次性占用连续 N 格；取消时一次性释放；</li>
+  <li>同一化妆师、同一时段只能被一个订单占用；</li>
+  <li>同一项目在一个订单中<b>只能选一次</b>，不设数量字段；「自带睫毛」按 1 对计，如需多对由老板线下加收（见 3.2.2）；</li>
+  <li><b>提交即锁定</b>：待支付订单立即锁定时段，锁定有效期 <b>15 分钟</b>，超时自动取消并释放档期；</li>
+  <li><b>并发防护</b>：订单项目行对（化妆师 + 日期 + 时段）建唯一索引，云函数事务内写入；冲突时返回「该时段刚被约走」，不依赖前端置灰；</li>
+  <li>提交订单时校验：必须已选至少一个项目、化妆师、日期与时段，且联系人与手机号已填；</li>
+  <li><b>「任意化妆师」分配</b>：顾客选择不指定人时，服务端在该时段能容纳全部所选项目的化妆师中，选取<b>当日已接单量最少</b>的一位；并列时按化妆师列表顺序取第一位。分配在提交订单时完成并落库，之后与顾客自选无差别（同样可改约、可改派）。</li>
+</ul>
+
+<h3>5.3 项目与定价规则</h3>
+<ul>
+  <li>项目是最小可售单元，每个项目自带<b>时长</b>与<b>价格</b>两个属性；订单可包含多个项目；</li>
+  <li>订单金额 = 所选项目价格之和；</li>
+  <li>项目库、定金金额、取消截止时长全部存云数据库，由老板在店铺管理页随时维护，改完即时生效，不需发版；</li>
+  <li><b>价格快照</b>：订单项目行落库时必须冗余存储项目名称、时长、单价、实收定金额。禁止只存项目 ID 后回查项目库取值——否则调价会改写历史订单金额与退款金额；</li>
+  <li>老板改动的生效范围：</li>
+</ul>
+<table>
+  <thead><tr><th>改动</th><th>对新订单</th><th>对已存在订单</th></tr></thead>
+  <tbody>
+    <tr><td>改项目价格</td><td>按新价计算</td><td><b>不变</b>，沿用下单时快照价</td></tr>
+    <tr><td>改项目时长</td><td>按新时长算占格</td><td><b>不变</b>，已占用时段不调整</td></tr>
+    <tr><td>下架项目</td><td>不可选</td><td><b>不变</b>，正常履约</td></tr>
+    <tr><td>改定金金额</td><td>按新值收取</td><td><b>不变</b>，退款按原实收额退</td></tr>
+  </tbody>
+</table>
+<p>项目库与定金规则的每次变更须记录操作人、时间、字段、改前值、改后值，可追溯。</p>
+
+<h3>5.4 定金规则</h3>
+<ul>
+  <li>预约时收取固定定金 <b>¥50</b>（与门店现行价目表载明的定金一致），该定金<b>抵扣</b>服务尾款：到店应付 = 订单金额 − 50；</li>
+  <li>订单卡展示「已付定金 ¥50 ｜ 尾款 ¥X 到店付」；服务完成后定金状态置「已抵扣」，不退回；</li>
+  <li>定金支付成功后订单才进入「待确认」；待支付订单 15 分钟内可补付，超时自动取消；</li>
+  <li>支付结果以服务端回调为准（防伪造）；</li>
+  <li>对外用词统一为「定金」，下单页展示定金规则并需勾选同意；</li>
+  <li><b>免定金订单</b>：老板为自己或亲友下单、以及代客线下单可免定金，由老板在下单时勾选，服务端按角色校验，顾客视图不可用。免定金订单取消不涉及退款、未到店无定金可罚，仅适用于老板可直接联系的客人；订单须记录「是否免定金」与操作人。</li>
+</ul>
+
+<h3>5.5 退款规则</h3>
+<table>
+  <thead><tr><th>场景</th><th>定金处理</th></tr></thead>
+  <tbody>
+    <tr><td>距预约开始 ≥ 2 小时取消</td><td>全额退还（自动原路退回）</td></tr>
+    <tr><td>距预约开始 &lt; 2 小时取消</td><td>不退（临期取消占用档期，属违约）</td></tr>
+    <tr><td>未到店（服务开始 2 小时后未到且未取消）</td><td>不退</td></tr>
+    <tr><td>商家拒单 / 商家取消 / 关闭已约排班</td><td><b>全额退还</b>，不受 2 小时规则限制</td></tr>
+    <tr><td>因更换化妆师顾客不接受而取消</td><td><b>全额退还</b>，不受 2 小时规则限制</td></tr>
+    <tr><td>老板手动退</td><td>可对「定金未退」的订单手动退还，不受 2 小时规则限制（用于通融、客诉、特殊情况）</td></tr>
+    <tr><td>已退还的订单</td><td>禁止重复退款（服务端拦截，退款幂等）</td></tr>
+    <tr><td>未支付定金或免定金的订单</td><td>取消不涉及退款</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>取消截止时长默认 2 小时，边界含等于（恰好 2 小时视为可退），由老板在店铺管理页配置；</li>
+  <li>取消弹窗必须明示退款结果（全额退 / 不退），顾客确认后才执行；</li>
+  <li>退款资格判断在服务端二次校验，不依赖前端。</li>
+</ul>
+
+<h3>5.6 权限规则</h3>
+<table>
+  <thead><tr><th>功能</th><th>顾客</th><th>化妆师</th><th>老板</th></tr></thead>
+  <tbody>
+    <tr><td>浏览项目</td><td>✅</td><td>✅</td><td>✅</td></tr>
+    <tr><td>预约下单 / 支付定金</td><td>✅</td><td>❌</td><td>✅ 代客下单</td></tr>
+    <tr><td>查看订单</td><td>✅ 仅本人</td><td>✅ 仅指派给自己</td><td>✅ 全店</td></tr>
+    <tr><td>查看排班</td><td>仅可约 / 不可约</td><td>✅ 仅自己</td><td>✅ 全员</td></tr>
+    <tr><td>修改排班 / 批量 / 休店</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>提交请假</td><td>❌</td><td>✅ 仅自己</td><td>—</td></tr>
+    <tr><td>审批请假</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>接单 / 拒单</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>标记已到店 / 服务完成</td><td>确认完成</td><td>✅</td><td>✅</td></tr>
+    <tr><td>标记未到店</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>改约</td><td>✅ 受 2 小时规则，最多 2 次</td><td>❌</td><td>✅ 不受限制</td></tr>
+    <tr><td>更换化妆师（改派）</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>取消订单</td><td>✅ 受 2 小时规则</td><td>❌</td><td>✅ 不受限制</td></tr>
+    <tr><td>登记实收金额</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>项目与定价、到店准备</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>化妆师资料与提成比例</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>退定金 / 免定金</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>评价</td><td>✅ 仅自己已完成的订单</td><td>❌</td><td>❌</td></tr>
+    <tr><td>回复评价</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>点赞化妆师</td><td>✅ 每人每化妆师一次</td><td>❌</td><td>✅</td></tr>
+    <tr><td>经营看板（营收 / 毛收入 / 净收入）</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>固定支出登记与科目维护</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>订单 / 提成 / 支出导出</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>顾客管理 / 黑名单</td><td>❌</td><td>❌</td><td>✅</td></tr>
+    <tr><td>查看提成比例与金额</td><td>❌</td><td>✅ 仅自己，他人绝对不可见</td><td>✅ 全员</td></tr>
+    <tr><td>配置提成比例</td><td>❌</td><td>❌</td><td>✅</td></tr>
+  </tbody>
+</table>
+<p>老板取消任意非终态订单时必须选择原因（化妆师请假 / 顾客改约 / 重复下单 / 其他 + 备注），记入留痕并随通知发给顾客；已完成、已取消为终态，不可再取消，服务端拦截。</p>
+
+<h3>5.7 时间基准</h3>
+<ul>
+  <li>「距预约开始 ≥ 2 小时」等全部时间判断<b>以服务端时间为准</b>，前端时间仅用于展示（手机本地时间可被修改）；</li>
+  <li>服务结束 24 小时后订单自动完成；</li>
+  <li>待支付订单锁定 15 分钟后自动取消。</li>
+</ul>
+<h3>5.8 改约规则</h3>
+<ul>
+  <li>可改约状态：待确认、已确认；待支付订单直接取消重下，已完成 / 已取消 / 未到店不可改；</li>
+  <li>时限与取消同一口径：距预约开始 <b>≥ 2 小时</b>可改，不足 2 小时不可改；配置项与取消截止时长共用；</li>
+  <li>可改<b>日期、时段、化妆师</b>三者的任意组合（如从 A 化妆师周六 10:00 改到 B 化妆师周日 15:00），<b>不可改项目</b>；订单金额与已付定金均不变，不重新支付、不退款；</li>
+  <li>换化妆师时，原化妆师的时段释放、新化妆师的时段占用在同一事务内完成；订单与提成归属转到新化妆师；</li>
+  <li>每单最多改约 2 次；</li>
+  <li>改约后<b>订单状态保持不变</b>，不需老板重新接单；改约结果必须通知顾客、老板与涉及的化妆师三方；</li>
+  <li>改约与取消互斥：改约成功即视为原时段作废，不触发任何退款。</li>
+</ul>
+
+<h3>5.9 评价与点赞规则</h3>
+<ul>
+  <li><b>评价资格</b>：仅「已完成」订单的下单顾客可评价，<b>一单一评</b>；未到店、已取消订单不可评价；</li>
+  <li><b>评价时限</b>：订单完成后 30 天内可评，逾期入口关闭；</li>
+  <li><b>评价内容</b>：星级 1~5 星（必填）+ 文字留言（选填，上限 200 字）+ 是否匿名（勾选后展示为「匿名顾客」）；</li>
+  <li><b>归属</b>：一条评价同时归属到该订单的<b>承接化妆师</b>与<b>所含项目</b>，顾客只需评一次，化妆师评分与项目评分共用同一份数据；</li>
+  <li><b>评分聚合</b>：评分 = 全部评价星级的算术平均，保留一位小数；<b>评价条数不足 3 条时只显示条数、不显示分数</b>，避免单条评价决定口碑；</li>
+  <li><b>提交后不可修改</b>，也不可撤回；</li>
+  <li><b>商家回复</b>：老板可对每条评价回复一次，回复与评价一并公开展示；</li>
+  <li><b>不可删除</b>：老板<b>无删除与隐藏评价的能力</b>，差评同样公开——这是刻意的取舍，否则评价失去参考价值。违规内容由顾客举报后经开发方人工处理；</li>
+  <li><b>点赞</b>：任何已登录顾客均可对化妆师点赞，无需完成订单；<b>每位顾客对同一化妆师只能赞一次</b>，可取消；点赞数公开展示，不参与评分计算。</li>
+</ul>
+
+<h3>5.10 实收金额、成本与利润口径</h3>
+<div class="warn-block">尾款与加收项（早晚时段、复杂发型、下睫毛）均在门店线下收取，小程序无法自动得知真实收款金额。<b>实收登记是全部经营数据的地基</b>，不登记则营收、提成、利润三组数字全部失真。</div>
+
+<h4>5.10.1 实收金额登记（必填）</h4>
+<ul>
+  <li>订单标记「服务完成」时<b>必须登记实收金额</b>，不填不能完成；默认带出订单金额（项目价格之和），可改为实际收到的金额（含加收项、抹零、优惠）；</li>
+  <li>由服务结束 24 小时后<b>自动完成</b>的订单，实收默认取订单金额并打上「系统默认，待核对」标记；</li>
+  <li>看板中单独暴露「待核对」单量与占比，老板可筛出批量补填；占比过高说明流程没被执行；</li>
+  <li>实收金额可修改，每次修改留痕（操作人、时间、改前改后值）。</li>
+</ul>
+
+<h4>5.10.2 三组口径</h4>
+<table>
+  <thead><tr><th>口径</th><th>算法</th><th>含义</th></tr></thead>
+  <tbody>
+    <tr><td><b>① 营收</b></td><td>期间内已完成订单的实收金额合计</td><td>店里一共收了多少钱</td></tr>
+    <tr><td><b>② 老板毛收入</b></td><td>营收 − 期间内化妆师提成合计</td><td>分成之后归老板的钱</td></tr>
+    <tr><td><b>③ 净收入</b></td><td>老板毛收入 − 期间固定支出</td><td>交完保险房租等之后真正剩下的钱</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>三个数字在看板中并列展示，并展示中间扣减项（提成合计、支出合计），使加减关系一眼可核；</li>
+  <li>另单独展示<b>线上收取定金合计</b>作为对账参考，<b>不参与</b>上述三组计算（定金已抵扣在实收里，相加会重复计算）；</li>
+  <li><b>老板本人的提成</b>：老板兼任化妆师，其承接订单若按非 0 比例计提成，这笔提成会从「老板毛收入」中扣除，而该笔钱实际仍归老板本人，导致毛收入被低估。<b>建议把老板本人的比例设为 0</b>；若确要保留非 0 比例（例如为了看清自己作为化妆师的产值贡献），则「老板毛收入」应理解为「扣除全部人力成本后的店面收入」，口径需在使用时保持一致。</li>
+</ul>
+
+<h4>5.10.3 固定支出与分摊</h4>
+<ul>
+  <li>老板按月登记固定支出，科目可自定义，预置：<b>保险与社保、房租、水电物业、耗材采购、平台与支付手续费、其他</b>；</li>
+  <li>每笔支出记录：科目、金额、所属月份、备注、登记人与时间；可修改与删除，均留痕；</li>
+  <li><b>分摊口径</b>：固定支出按月登记，看板按日或按周查看时，按「当月支出合计 ÷ 当月自然日数 × 区间天数」折算，并标注<b>「按月分摊估算」</b>；按月查看时使用实际登记值，不做折算；</li>
+  <li>当月支出尚未登记完时，净收入旁标注「支出未录齐」，避免把偏高的净收入当结论；</li>
+  <li>支出不区分归属到具体化妆师或订单，只按期间参与净收入计算。</li>
+</ul>
+
+<h3>5.11 提成规则</h3>
+<ul>
+  <li>老板在店铺管理中<b>为每位化妆师单独配置</b>提成百分比（0~100%，支持一位小数）；<b>初始值统一为 40%</b>，各人可随时单独调整，互不影响；</li>
+  <li>比例设为 0 表示该人不计提成，其「我的工作量」页不显示提成模块，只显示产值；</li>
+  <li>提成 = 该化妆师承接的已完成订单实收金额之和 × 提成比例；</li>
+  <li>改派过的订单，提成归<b>最终承接人</b>，原化妆师不计；</li>
+  <li>提成为参考计算值，不产生任何资金流转，实际发放走线下；</li>
+  <li>提成比例调整只影响调整后完成的订单，历史订单沿用当时比例（比例快照随订单落库）。</li>
+</ul>
+<div class="warn-block"><b>提成、支出与利润均属敏感数据。</b>各人提成比例不同且属老板与个人之间的私下约定，一旦互相看到会直接引发团队矛盾；固定支出与净收入属老板私有经营信息。以下约束必须在服务端落实。</div>
+<table>
+  <caption>提成与利润数据的可见范围</caption>
+  <thead><tr><th>角色</th><th>自己的比例与提成</th><th>他人的比例与提成</th><th>他人的产值</th></tr></thead>
+  <tbody>
+    <tr><td>顾客</td><td>—</td><td>❌</td><td>❌</td></tr>
+    <tr><td>化妆师</td><td>✅ 可见</td><td><b>❌ 绝对不可见</b></td><td>❌ 不可见</td></tr>
+    <tr><td>老板</td><td>—</td><td>✅ 全员可见</td><td>✅ 全员可见</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><b>字段级下发控制</b>：提成比例与提成金额只在请求方为本人或老板时才出现在接口响应里；其他情况<b>字段不下发</b>，而不是下发后由前端隐藏；</li>
+  <li><b>接口级拒绝</b>：经营看板、固定支出、顾客管理接口对化妆师角色直接拒绝，不返回任何全店口径数据；<b>老板毛收入、净收入、固定支出、提成合计四类数字仅老板可读</b>；</li>
+  <li><b>日志脱敏</b>：结构化日志与埋点<b>不得记录</b>提成比例与提成金额（补充 7.1 的日志要求）；</li>
+  <li><b>导出隔离</b>：订单导出包含实收金额但<b>不含提成</b>；提成需单独导出，仅老板可操作；</li>
+  <li><b>通知不带数字</b>：站内消息与订阅消息一律不包含提成金额，仅提示「本月数据已更新」，避免推送内容泄露；</li>
+  <li><b>变更留痕仅老板可见</b>：提成比例的每次变更记录操作人、时间、改前改后值，该留痕仅老板可查。</li>
+</ul>
+
+<h2 id="section-6">六、数据与存储</h2>
+<p>本章说明数据存放位置与关键结构约束。</p>
+<table>
+  <thead><tr><th>数据类型</th><th>存储位置</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>项目库 / 分类 / 套餐配置</td><td>云数据库</td><td>老板在店铺管理页维护，改完即时生效，不入代码</td></tr>
+    <tr><td>定金金额 / 取消截止时长</td><td>云数据库</td><td>同上，属可配置业务参数</td></tr>
+    <tr><td>化妆师</td><td>云数据库</td><td>含可承接项目、职称、评分等</td></tr>
+    <tr><td>预约订单</td><td>云数据库</td><td>主单 + N 条项目行；项目行含项目名称、时长、单价快照与占用时段</td></tr>
+    <tr><td>排班</td><td>云数据库</td><td>化妆师 × 周一~周日 × 15 时段</td></tr>
+    <tr><td>用户身份</td><td>云数据库</td><td>微信登录（openid）+ 服务端鉴权，老板 openid 白名单</td></tr>
+    <tr><td>化妆师账号绑定</td><td>云数据库</td><td>openid 与 artist_id 一对一绑定，由老板维护；化妆师视图的数据过滤依据</td></tr>
+    <tr><td>提成比例</td><td>云数据库</td><td>按 artist_id 存储各人当前比例（初始 40%）与变更历史。<b>仅本人与老板可读</b></td></tr>
+    <tr><td>评价</td><td>云数据库</td><td>一单一条；含订单号、化妆师、项目清单、星级、留言、是否匿名、商家回复</td></tr>
+    <tr><td>顾客档案</td><td>云数据库</td><td>常用联系人与手机号、过敏史与皮肤情况、偏好、忌讳；累计单量、累计实收、爽约次数、黑名单标记</td></tr>
+    <tr><td>请假申请</td><td>云数据库</td><td>化妆师、时段区间、事由、状态（待审批 / 通过 / 驳回）、审批人与时间</td></tr>
+    <tr><td>实收与提成</td><td>云数据库</td><td>订单实收金额、登记人、是否「系统默认待核对」；订单落库时快照当时的提成比例。<b>提成为敏感字段，读取须经服务端按角色过滤（见 5.11）</b></td></tr>
+    <tr><td>固定支出</td><td>云数据库</td><td>科目、金额、所属月份、备注、登记人与时间。<b>仅老板可读</b></td></tr>
+    <tr><td>支出科目</td><td>云数据库</td><td>科目名称与停用标记，由老板维护</td></tr>
+    <tr><td>站内消息</td><td>云数据库</td><td>接收方、类型、内容、已读状态；为通知的兜底渠道</td></tr>
+    <tr><td>点赞</td><td>云数据库</td><td>顾客 openid × 化妆师 唯一，用于防重复点赞与取消</td></tr>
+    <tr><td>化妆师资料</td><td>云数据库</td><td>介绍、擅长风格、可承接项目、作品图；由老板维护</td></tr>
+    <tr><td>变更留痕</td><td>云数据库</td><td>项目库、定价、定金规则、退款、订单取消、改约、改派的操作人与前后值</td></tr>
+  </tbody>
+</table>
+<div class="warn-block">三条结构约束：① 订单项目行必须冗余价格与时长快照，不得回查项目库；② 项目下架采用软删除，历史订单必须仍能读到项目信息；③ 订单与排班查询必须在服务端按 openid + 角色过滤后返回（化妆师按 artist_id 收敛），不得由前端裁剪。</div>
+
+<h2 id="section-7">七、非功能需求</h2>
+<table>
+  <thead><tr><th>项目</th><th>要求</th></tr></thead>
+  <tbody>
+    <tr><td>设计风格</td><td>玫瑰粉（#D4768E）+ 金色点缀（#C9A96E），圆角卡片、柔和阴影，符合美妆行业调性</td></tr>
+    <tr><td>目标环境</td><td>微信小程序，iOS / Android，主流机型</td></tr>
+    <tr><td>易用性</td><td>预约流程 ≤ 4 步完成，关键操作（取消、退款、关闭已约排班）均有提示与二次确认</td></tr>
+    <tr><td>稳定性</td><td>所有表单有校验，支付 / 退款失败可重试，数据操作有反馈</td></tr>
+    <tr><td>资金安全</td><td>退款幂等（禁止重复退款）、退款资格服务端校验、金额与订单号服务端生成、价格快照、操作留痕（含操作人与时间）</td></tr>
+    <tr><td>并发正确性</td><td>时段占用唯一索引 + 事务写入，撞单在服务端被拒绝而非仅前端拦截</td></tr>
+    <tr><td>扩展性</td><td>分类、项目、化妆师、排班、定金规则均数据化配置，改数据即可扩展</td></tr>
+    <tr><td>通知可达性</td><td>站内消息列表为兜底主渠道，任何通知场景都不得只依赖订阅消息送达</td></tr>
+    <tr><td>可观测性</td><td>见 7.1</td></tr>
+  </tbody>
+</table>
+
+<h3>7.1 可观测性</h3>
+<p>分两层：经营侧数据给老板看，技术侧指标与告警给开发方看。</p>
+<table>
+  <thead><tr><th>层</th><th>内容</th><th>去向</th></tr></thead>
+  <tbody>
+    <tr><td>经营数据</td><td>三组口径（营收 / 老板毛收入 / 净收入）、提成合计、固定支出、订单量、取消率、爽约率、退款率、项目销量、化妆师产值、时段热度、实收待核对占比；均可按日 / 周 / 月出趋势图</td><td>经营看板（3.17）</td></tr>
+    <tr><td>行为埋点</td><td>下单漏斗：进入预约页 → 选完项目 → 选完时段 → 提交订单 → 支付成功；另埋取消、改约、拒单、未到店、评价、点赞事件</td><td>用于定位流失环节</td></tr>
+    <tr><td>错误日志</td><td>全部云函数记录结构化日志：请求入参摘要、耗时、错误堆栈、订单号；保留期不少于 30 天，支持按订单号检索。<b>脱敏要求</b>：不得记录提成比例与提成金额，手机号需打码</td><td>云开发日志</td></tr>
+    <tr><td>关键接口耗时</td><td>可约时段查询（34 格 × 化妆师 × 14 天，热点查询）、订单提交、支付回调、看板聚合查询，各记录 P95 耗时</td><td>云开发监控</td></tr>
+    <tr><td>告警</td><td>支付失败、退款异常、掉单（回调未到且查单失败）、订阅消息发送失败、云函数错误率异常，配置为<b>推送给开发方</b>；老板侧仍走站内消息与红点，两条通道互不替代</td><td>云开发告警</td></tr>
+    <tr><td>资金核对</td><td>已完成订单中「未登记实收」的单量与占比，在看板中单独暴露，占比过高说明流程没被执行</td><td>经营看板</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-8">八、本期范围与实现口径</h2>
+<p>本章明确本期（首个可用版本）的取舍：按什么口径做、哪些明确不做。</p>
+
+<h3>8.1 本期实现口径</h3>
+<p>为尽快跑通完整流程，以下取最简口径，待实际运行后按「确认时机」逐项替换。</p>
+<table>
+  <thead><tr><th>项</th><th>本期口径</th><th>确认时机</th></tr></thead>
+  <tbody>
+    <tr><td>项目价格</td><td>按门店现行价目表录入，共 18 个项目（见 3.2.1）</td><td>价目表调整时在店铺管理页改</td></tr>
+    <tr><td>项目时长</td><td>初始统一 <b>30 分钟</b>（占 1 格）；个人美妆教学 60 分钟。时长为配置项，可随时改</td><td><b>老板给出真实耗时后逐项填入，须在正式接单前完成</b></td></tr>
+    <tr><td>时段与加项加收</td><td>不在小程序内计算，由老板线下收取，页面明示规则；实际收款金额通过「登记实收」进入系统（见 5.10）</td><td>下一期</td></tr>
+    <tr><td>提成比例</td><td>本期做；<b>初始统一 40%</b>，支持按人单独配置；按敏感数据处理（5.11）</td><td>已定；老板本人比例建议设 0，见 5.10.2</td></tr>
+    <tr><td>看板数据实时性</td><td>看板按查询时实时聚合，不做预计算；单店数据量小，性能足够</td><td>数据量增长后改预聚合</td></tr>
+    <tr><td>图表组件</td><td>本地打包 canvas 图表组件，不引用 CDN；曲线由云函数按日预聚合，单次返回 ≤ 400 点</td><td>已定</td></tr>
+    <tr><td>实收登记</td><td>标记完成时必填；自动完成的订单取订单金额并标「待核对」</td><td>已定</td></tr>
+    <tr><td>固定支出</td><td>按月登记，日 / 周视图按自然日均分摊估算</td><td>已定</td></tr>
+    <tr><td>支付手续费</td><td>不自动计算，作为固定支出的一个科目由老板登记</td><td>下一期可按费率自动计提</td></tr>
+    <tr><td>技能矩阵</td><td>4 位化妆师均可承接全部项目（项目库已预留「可承接化妆师」字段）</td><td>老板确认各人可做项目后启用</td></tr>
+    <tr><td>套餐</td><td>价目表中的组合项按整行作为独立项目出售，不做「自行拼组合后算优惠价」的逻辑</td><td>下一期</td></tr>
+    <tr><td>活动优惠</td><td>Banner 仅作展示与跳转，不参与金额计算</td><td>下一期</td></tr>
+    <tr><td>定金</td><td>整单固定 ¥50，抵扣尾款</td><td>运行后评估</td></tr>
+    <tr><td>手机号</td><td>手动输入 + 格式校验，不使用微信手机号快速验证组件（该组件有资质要求）</td><td>取得资质后</td></tr>
+    <tr><td>待支付锁定</td><td>15 分钟</td><td>观测后调整</td></tr>
+    <tr><td>自动完成</td><td>服务结束 24 小时后</td><td>观测后调整</td></tr>
+    <tr><td>埋点指标</td><td>只埋点，不设目标值</td><td>上线满一个月后按实际数据定</td></tr>
+    <tr><td>资金对账</td><td>只做掉单主动查单，不做每日自动对账（由老板在微信商户平台人工核对）</td><td>真实支付上线后评估</td></tr>
+    <tr><td>订单改单</td><td>不支持单项目加减，改单靠取消后重新下单</td><td>运行后评估</td></tr>
+  </tbody>
+</table>
+
+<h3>8.2 实现状态对照（2026-08-26 核实）</h3>
+<div class="warn-block">本节按代码实际状态逐项核实，<b>不是计划表</b>。目的是让读者不会把「PRD 写了」当成「已经能用」。
+核实方法：逐项在代码里 grep 具体实现符号（函数名 / 字段名），而非搜中文词——中文词会命中注释与页面文案，
+本次核实中「改约」「化妆师视图」「实收」三项就是这样先被误判成已实现的。</div>
+<table>
+  <thead><tr><th>功能</th><th>状态</th><th>核实依据</th></tr></thead>
+  <tbody>
+    <tr><td>项目库 18 项（按门店价目表）+ 7 分类</td><td>✅ 已实现</td><td>mock.services 长度 18，无价目表以外项目</td></tr>
+    <tr><td>多项目组合下单 + 汇总</td><td>✅ 已实现</td><td>selectedServiceIds / applySelection</td></tr>
+    <tr><td>定金 ¥50 抵扣尾款</td><td>✅ 已实现</td><td>order.amount / order.balanceDue</td></tr>
+    <tr><td>排班 07:00~24:00，30 分钟 34 格</td><td>✅ 已实现</td><td>SLOT_MINUTES / buildSlots()</td></tr>
+    <tr><td>档期网格（时间 × 化妆师）+ 双入口</td><td>✅ 已实现</td><td>buildDayGrid / entryMode</td></tr>
+    <tr><td>「该时间任意化妆师」按负载分配</td><td>✅ 已实现</td><td>pickLeastLoadedArtist</td></tr>
+    <tr><td>待支付 15 分钟超时释放档期</td><td>✅ 已实现</td><td>expireUnpaidOrders</td></tr>
+    <tr><td>取消与退款规则（2 小时、幂等、退款中）</td><td>✅ 已实现</td><td>utils/refund.js、doRefund 状态映射</td></tr>
+    <tr><td>排班管理（老板可编辑、草稿保护）</td><td>✅ 已实现</td><td>confirmDiscardDraft</td></tr>
+    <tr><td><b>改约（顾客）</b></td><td>🔴 未实现</td><td>全仓只有 detail.wxml 一句文案提到「改约规则」，无任何实现</td></tr>
+    <tr><td><b>更换化妆师（改派）</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>拒单 / 标记未到店 / 自动完成</b></td><td>🔴 未实现</td><td>无对应实现。bossCancelOrder 已定义但<b>页面从不调用</b></td></tr>
+    <tr><td><b>评价与点赞</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>化妆师视图</b>（行程 / 我的排班 / 请假 / 工作量）</td><td>🔴 未实现</td><td>角色只有 customer / boss 两种；代码里的 entryMode='artist' 是档期网格的入口模式，与化妆师角色无关</td></tr>
+    <tr><td><b>实收金额登记 / 提成</b></td><td>🔴 未实现</td><td>无对应实现（app.js 里的「实收」是一句注释）</td></tr>
+    <tr><td><b>经营看板（三组口径 + 曲线图）</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>顾客管理 / 顾客档案 / 黑名单</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>代客下单</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>订阅消息 9 条 + 站内消息兜底</b></td><td>🔴 未实现</td><td>无 requestSubscribeMessage 调用，<b>一条通知都发不出去</b></td></tr>
+    <tr><td><b>临时休店 / 批量排班 / 到店准备事项</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td><b>我的档案 / 再来一单 / 订单详情页</b></td><td>🔴 未实现</td><td>无对应实现</td></tr>
+    <tr><td>页面数</td><td>🔴 8 / 15</td><td>app.json 8 个页面；缺化妆师详情、订单详情、今日行程、店铺管理、经营看板、顾客管理、我的工作量</td></tr>
+  </tbody>
+</table>
+<div class="tip-block">另有四项<b>本地无法实现</b>，须与「数据上云 + 服务端鉴权」同批完成：退款资格判定在前端且用本机时间、订单查询不按角色过滤、订单号客户端生成、支付金额客户端传入。</div>
+
+<h3>8.3 本期不做</h3>
+<table>
+  <thead><tr><th>不做的功能</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>化妆师自助排班</td><td>化妆师可查看自己的排班与行程，但不可修改；调整排班需线下与老板沟通，由老板操作</td></tr>
+    <tr><td>并行服务 / 一单多化妆师</td><td>一单由一位化妆师串行完成全部项目；两人同时服务需拆成两个订单</td></tr>
+    <tr><td>上门服务</td><td>不做上门加价、地址收集与通勤缓冲；备注里写「上门」不影响计价与排期</td></tr>
+    <tr><td>代客下单收定金</td><td>不支持老板下单后转给顾客支付定金（涉及跨微信账号支付与订单认领）；代客下单一律免定金线下单</td></tr>
+    <tr><td>自由组合套餐优惠</td><td>不做「顾客自行多选后自动套用优惠价」；组合项按价目表整行出售</td></tr>
+    <tr><td>时段加价与加项加收</td><td>不做早间 / 夜间时段加价、复杂发型与下睫毛加收的自动计算，由老板线下收取</td></tr>
+    <tr><td>优惠券与营销</td><td>不做券的发放与抵扣</td></tr>
+    <tr><td>评价配图</td><td>评价只支持星级与文字，不支持上传图片</td></tr>
+    <tr><td>评价删除与隐藏</td><td>不提供删除或隐藏评价的能力，仅支持商家回复</td></tr>
+    <tr><td>助理账号</td><td>不设助理角色；接单、代客下单、退款等全部由老板本人操作</td></tr>
+    <tr><td>化妆师自行编辑资料</td><td>化妆师不可自行修改介绍与作品图，由老板维护</td></tr>
+    <tr><td>Web 后台管理</td><td>不做；项目与排班维护全部在手机端完成</td></tr>
+    <tr><td>发票、多门店、多店员权限</td><td>均不做</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-9">九、后续规划</h2>
+<table>
+  <thead><tr><th>优先级</th><th>规划项</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>P0</td><td>真实微信支付</td><td>开通商户号、绑定云开发、部署支付云函数</td></tr>
+    <tr><td>P0</td><td>真实微信退款</td><td>退款云函数配置商户密钥（MCH_ID / API_V3_KEY / MCH_SERIAL_NO / MCH_PRIVATE_KEY），退款资格校验迁服务端</td></tr>
+    <tr><td>P0</td><td>数据上云</td><td>订单、排班、项目库迁至云数据库</td></tr>
+    <tr><td>P0</td><td>真实登录</td><td>微信 openid 登录 + 服务端角色鉴权</td></tr>
+    <tr><td>P1</td><td>真实项目报价与时长</td><td>替换本期统一口径，启用技能矩阵与多格占用</td></tr>
+    <tr><td>P1</td><td>套餐与优惠券</td><td>组合定价、新人券、活动折扣</td></tr>
+    <tr><td>P1</td><td>评价配图与化妆师自主资料</td><td>评价支持晒图；化妆师可自行维护介绍与作品图</td></tr>
+    <tr><td>P1</td><td>我的收藏</td><td>收藏项目，个人中心入口已预留</td></tr>
+    <tr><td>P2</td><td>化妆师自助排班</td><td>化妆师在小程序内申请或直接修改自己的排班，含与老板改动的冲突处理</td></tr>
+    <tr><td>P2</td><td>并行服务与上门服务</td><td>一单多化妆师、上门加价与通勤缓冲</td></tr>
+    <tr><td>P2</td><td>Web 后台管理</td><td>Web 端管理项目、订单、退款、数据统计（手机端已覆盖日常经营，Web 端优先级低）</td></tr>
+    <tr><td>P2</td><td>顾客改项目</td><td>改约时同时增减项目，含补款与退款流程</td></tr>
+  </tbody>
+</table>
+
+<h2 id="section-10">十、上线前置清单</h2>
+<h3>10.1 资质与支付</h3>
+<ul>
+  <li>微信公众平台注册小程序，获取正式 AppID；</li>
+  <li>用营业执照（企业 / 个体户）在 pay.weixin.qq.com 申请微信支付商户号；</li>
+  <li>商户号关联小程序 AppID，云开发控制台绑定商户号；</li>
+  <li>部署支付云函数（pay / payCallback / refund），refund 配置商户环境变量（MCH_ID / API_V3_KEY / MCH_SERIAL_NO / MCH_PRIVATE_KEY）。</li>
+</ul>
+<h3>10.2 数据与鉴权</h3>
+<ul>
+  <li>订单、排班、项目库迁移到云数据库，建立时段占用唯一索引；</li>
+  <li>接入微信登录，配置老板 openid 白名单，退款资格校验迁至服务端。</li>
+</ul>
+<h3>10.3 通知</h3>
+<ul>
+  <li>在公众平台申请 9 条订阅消息模板，回填模板 ID；</li>
+  <li>验证各类通知的触达与授权次数积累逻辑。</li>
+</ul>
+<h3>10.4 开发前须核实的平台行为</h3>
+<table>
+  <thead><tr><th>待核实</th><th>影响</th><th>核实不通过时的处理</th></tr></thead>
+  <tbody>
+    <tr><td>微信支付是否向付款人推送支付凭证与退款通知</td><td>决定「定金支付成功」「退款到账」是否需要自建订阅消息</td><td>补两条订阅消息模板，订阅消息由 9 条增至 11 条</td></tr>
+    <tr><td>本小程序类目可否申请长期性订阅消息</td><td>决定老板与化妆师侧 3 条通知的模板类型</td><td>改为一次性订阅，进入行程页时补授权，站内消息为主渠道</td></tr>
+  </tbody>
+</table>
+<h3>10.5 合规与提审</h3>
+<ul>
+  <li>提供隐私政策与用户协议页，列明个人信息收集清单（微信昵称头像、手机号、联系人姓名）；</li>
+  <li>提供账号注销与数据删除入口；</li>
+  <li>选择正确的小程序类目（生活服务 / 丽人），核实是否存在额外资质要求；</li>
+  <li>确认商户号主体与小程序主体一致；</li>
+  <li>提审发布。</li>
+</ul>
+</main>
+
+<!-- ================= 附录 ================= -->
+<section class="appendix">
+  <h2 id="section-11">附录：文档信息</h2>
+  <table>
+    <thead><tr><th>字段</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td>文档名称</td><td>美妆预约微信小程序 PRD</td></tr>
+      <tr><td>版本</td><td>v0.1</td></tr>
+      <tr><td>编写日期 / 编写人</td><td>2026-08-24 / 产品技术协作（WorkBuddy）</td></tr>
+      <tr><td>状态</td><td>待评审（与涵涵老板对齐）</td></tr>
+      <tr><td>对应代码</td><td>makeup-booking（微信小程序 + 云开发云函数）</td></tr>
+    </tbody>
+  </table>
+  <p>评审意见可直接标注在文档上或回复给开发方。</p>
+</section>
+
+</body>
+</html>

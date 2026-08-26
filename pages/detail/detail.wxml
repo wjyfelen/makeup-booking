@@ -75,7 +75,7 @@
     <view class="bottom-price">
       <text class="price-symbol">¥</text>
       <text class="price-num">{{service.price}}</text>
-      <text class="bottom-deposit">押金 ¥{{deposit}}</text>
+      <text class="bottom-deposit">定金 ¥{{deposit}}</text>
     </view>
     <view class="bottom-btn" bindtap="goBooking">立即预约</view>
   </view>

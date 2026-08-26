@@ -27,7 +27,7 @@
 .meta-row { display: flex; align-items: center; padding: 6rpx 0; font-size: 26rpx; color: #666; }
 .meta-label { width: 100rpx; color: #999; flex-shrink: 0; }
 
-/* 金额：押金为主金额，尾款到店付 */
+/* 金额：定金为主金额，尾款到店付 */
 .order-money { padding: 12rpx 0; border-top: 1rpx solid #f5f5f5; }
 .money-row { display: flex; justify-content: space-between; align-items: center; padding: 6rpx 0; }
 .money-label { font-size: 24rpx; color: #999; }
@@ -57,3 +57,7 @@
 .empty-state { text-align: center; padding: 120rpx 0; }
 .empty-icon { font-size: 80rpx; display: block; }
 .empty-text { font-size: 28rpx; color: #999; margin-top: 16rpx; display: block; }
+
+/* 多项目订单的明细行 */
+.order-items { padding: 4rpx 0 8rpx 52rpx; }
+.order-item-line { display: block; font-size: 22rpx; color: #999; line-height: 1.7; }

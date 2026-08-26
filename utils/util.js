@@ -62,7 +62,7 @@ function getStatusColor(status) {
   return map[status] || '#999999';
 }
 
-// 押金状态文本（PRD 3.6：¥50 · 未支付 / 已支付 / 已退还 / 未退还）
+// 定金状态文本（PRD 3.6：¥50 · 未支付 / 已支付 / 已退还 / 未退还）
 function getDepositText(status, payMode) {
   var map = {
     unpaid: '未支付',
@@ -85,16 +85,49 @@ function getDepositColor(status, payMode) {
   return map[status] || '#999999';
 }
 
-// 退款说明（PRD 3.6 已取消订单：✅押金已退还 / ⚠️押金未退还 / ℹ️未涉及退款）
+// 退款说明（PRD 3.6 已取消订单：✅定金已退还 / ⚠️定金未退还 / ℹ️未涉及退款）
 function getRefundDesc(order) {
   if (!order || order.status !== 'cancelled') return '';
   if (order.depositStatus === 'refunded') {
     var byText = order.refundRecord && order.refundRecord.by === 'boss' ? '（老板操作）' : '（自动）';
-    return '✅ 押金已退还' + byText;
+    return '✅ 定金已退还' + byText;
   }
-  if (order.depositStatus === 'refunding') return '⏳ 押金退款中（微信处理中，请稍后查看）';
-  if (order.depositStatus === 'unrefunded') return '⚠️ 押金未退还（临期取消不退）';
+  if (order.depositStatus === 'refunding') return '⏳ 定金退款中（微信处理中，请稍后查看）';
+  if (order.depositStatus === 'unrefunded') return '⚠️ 定金未退还（临期取消不退）';
   return 'ℹ️ 未涉及退款';
+}
+
+/**
+ * 订单所含项目（统一入口，兼容旧单结构）
+ * 多项目订单存 services 数组；旧的单项目订单存 service 对象。
+ * 所有展示与金额计算都走这里，避免各页面各自判断两种结构。
+ */
+function orderServices(order) {
+  if (!order) return [];
+  if (Array.isArray(order.services) && order.services.length > 0) return order.services;
+  return order.service ? [order.service] : [];
+}
+
+// 项目清单文案：单项目直接给名字，多项目给「首项 等 N 项」
+function orderServicesText(order) {
+  var list = orderServices(order);
+  if (list.length === 0) return '';
+  if (list.length === 1) return list[0].name;
+  return list[0].name + ' 等 ' + list.length + ' 项';
+}
+
+// 订单金额（所选项目之和）；旧单回落到单项目价格
+function orderAmount(order) {
+  if (!order) return 0;
+  if (typeof order.amount === 'number') return order.amount;
+  return orderServices(order).reduce(function (n, s) { return n + (Number(s.price) || 0); }, 0);
+}
+
+// 到店应付尾款 = 订单金额 − 定金（PRD 5.4：定金抵扣尾款）
+function orderBalanceDue(order) {
+  if (!order) return 0;
+  if (typeof order.balanceDue === 'number') return order.balanceDue;
+  return Math.max(0, orderAmount(order) - (Number(order.deposit) || 0));
 }
 
 function showToast(title, icon) {
@@ -110,6 +143,10 @@ function hideLoading() {
 }
 
 module.exports = {
+  orderServices: orderServices,
+  orderServicesText: orderServicesText,
+  orderAmount: orderAmount,
+  orderBalanceDue: orderBalanceDue,
   formatDate: formatDate,
   getFutureDates: getFutureDates,
   getStatusText: getStatusText,

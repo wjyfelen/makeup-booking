@@ -132,3 +132,10 @@
   padding: 20rpx; border-radius: 12rpx; margin-top: 8rpx;
 }
 .picked-auto { font-size: 22rpx; color: #C9A96E; }
+
+/* 步骤1 底部汇总条（PRD 3.6.1 步骤 2）*/
+.sel-summary {
+  position: sticky; bottom: 0;
+  background: #D4768E; color: #fff; font-size: 24rpx;
+  padding: 20rpx 24rpx; border-radius: 12rpx; margin: 16rpx 0; text-align: center;
+}

@@ -22,7 +22,7 @@
     </scroll-view>
 
     <view class="service-list">
-      <view class="service-item {{selectedServiceId == item.id ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="selectService">
+      <view class="service-item {{selectedServiceIds.indexOf(item.id) >= 0 ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
         <view class="svc-icon">{{item.image}}</view>
         <view class="svc-info">
           <view class="svc-name">{{item.name}}</view>
@@ -34,12 +34,16 @@
             <text class="svc-sales">已约{{item.sales}}</text>
           </view>
         </view>
-        <view class="svc-check {{selectedServiceId == item.id ? 'checked' : ''}}">{{selectedServiceId == item.id ? '✓' : ''}}</view>
+        <view class="svc-check {{selectedServiceIds.indexOf(item.id) >= 0 ? 'checked' : ''}}">{{selectedServiceIds.indexOf(item.id) >= 0 ? '✓' : ''}}</view>
       </view>
     </view>
   </view>
 
   <!-- 步骤2：选化妆师 -->
+  <view class="sel-summary" wx:if="{{step === 1 && selectedServiceIds.length > 0}}">
+    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{totalAmount}} ｜ 定金 ¥{{deposit}}
+  </view>
+
   <view class="step-content" wx:if="{{step === 2}}">
     <view class="section-tip">选择预约日期（未来 {{dates.length}} 天内）</view>
     <scroll-view class="date-bar" scroll-x="true">
@@ -55,7 +59,7 @@
     <!-- 档期网格：纵轴时间 × 横轴化妆师，点格子同时定下时间与化妆师（PRD 3.6.2）-->
     <view class="grid-head-info">
       <text class="info-main">{{selectedDateLabel}}</text>
-      <text class="info-sub">{{selectedService.name}} · {{selectedService.duration}}分钟 · 需连续 {{selectedService.slotCount}} 格</text>
+      <text class="info-sub">已选 {{selectedServiceIds.length}} 项 · 共 {{totalDuration}} 分钟 · 需连续 {{totalSlotCount}} 格</text>
     </view>
 
     <!-- 路径 B（预约 TA）：单列 / 全列来回切 -->
@@ -65,7 +69,7 @@
     </view>
 
     <view class="grid-empty" wx:if="{{gridEmpty}}">
-      当天排不下所选项目（需连续 {{selectedService.slotCount}} 格），请换一天或换项目
+      当天排不下所选项目（需连续 {{totalSlotCount}} 格），请换一天或减少项目
     </view>
 
     <block wx:else>
@@ -127,23 +131,27 @@
     </view>
     <view class="summary-card">
       <view class="summary-title">预约信息</view>
-      <view class="summary-row"><text class="sum-label">服务</text><text>{{selectedService.name}}</text></view>
+      <view class="summary-row"><text class="sum-label">项目</text><text>{{selectedServiceIds.length}} 项</text></view>
+      <view class="summary-row" wx:for="{{selectedServices}}" wx:key="id">
+        <text class="sum-label">·</text><text>{{item.name}} ¥{{item.price}}（{{item.duration}}分钟）</text>
+      </view>
       <view class="summary-row"><text class="sum-label">化妆师</text><text>{{selectedArtist.name}}（{{selectedArtist.title}}）</text></view>
       <view class="summary-row"><text class="sum-label">时间</text><text>{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text></view>
-      <view class="summary-row"><text class="sum-label">服务费</text><text>¥{{selectedService.price}}（尾款到店付）</text></view>
-      <view class="summary-row"><text class="sum-label">押金</text><text class="sum-deposit">¥{{deposit}}</text></view>
+      <view class="summary-row"><text class="sum-label">订单金额</text><text>¥{{totalAmount}}</text></view>
+      <view class="summary-row"><text class="sum-label">定金（抵扣尾款）</text><text class="sum-deposit">¥{{deposit}}</text></view>
+      <view class="summary-row"><text class="sum-label">尾款（到店付）</text><text class="sum-deposit">¥{{balanceDue}}</text></view>
       <view class="summary-row" wx:if="{{remark}}"><text class="sum-label">备注</text><text class="sum-remark">{{remark}}</text></view>
     </view>
     <view class="pay-card">
       <view class="pay-icon">💳</view>
-      <view class="pay-title">确认预约并支付押金</view>
+      <view class="pay-title">确认预约并支付定金</view>
       <view class="pay-amount">¥{{deposit}}</view>
-      <view class="pay-note">押金 ¥{{deposit}}，尾款 ¥{{selectedService.price}} 到店支付</view>
+      <view class="pay-note">定金 ¥{{deposit}} 抵扣尾款，到店应付 ¥{{balanceDue}}</view>
     </view>
     <view class="pay-tips">
-      <view class="pay-tip">· 支付押金后订单进入「待确认」，老板确认后生效</view>
-      <view class="pay-tip">· 提前 2 小时以上取消，押金全额自动退还</view>
-      <view class="pay-tip">· 临期（不足 2 小时）取消，押金不退</view>
+      <view class="pay-tip">· 支付定金后订单进入「待确认」，老板确认后生效</view>
+      <view class="pay-tip">· 提前 2 小时以上取消，定金全额自动退还</view>
+      <view class="pay-tip">· 临期（不足 2 小时）取消，定金不退</view>
     </view>
   </view>
 
@@ -151,13 +159,13 @@
   <!-- 底部操作条 -->
   <view class="bottom-bar">
     <view class="deposit-tip" wx:if="{{step >= 4 && step <= 6}}">
-      <text>押金 ¥{{deposit}}（尾款到店付）</text>
+      <text>定金 ¥{{deposit}} 抵扣尾款</text>
     </view>
     <view class="action-bar">
       <view class="btn-back" wx:if="{{step > 1}}" bindtap="prevStep">上一步</view>
       <view class="btn-next" wx:if="{{step < 5}}" bindtap="nextStep">下一步</view>
       <view class="btn-next" wx:if="{{step === 3}}" bindtap="nextStep">下一步</view>
-      <view class="btn-submit" wx:if="{{step === 4}}" bindtap="submitOrder">确认预约 · 支付押金 ¥{{deposit}}</view>
+      <view class="btn-submit" wx:if="{{step === 4}}" bindtap="submitOrder">确认预约 · 支付定金 ¥{{deposit}}</view>
     </view>
   </view>
 

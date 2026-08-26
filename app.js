@@ -1,4 +1,4 @@
-// app.js - 小程序入口（严格按 PRD v1.1 押金制）
+// app.js - 小程序入口（严格按 PRD v1.1 定金制）
 // 双角色：customer 顾客 | boss 老板(涵涵)
 const mock = require('./data/mock.js');
 const config = require('./config.js');
@@ -57,8 +57,8 @@ App({
 
   /**
    * 待支付订单超时自动取消并释放档期（PRD 5.2）
-   * 提交订单即锁定时段，超过 config.booking.unpaidExpireMinutes 分钟未支付押金则自动取消。
-   * 未支付过押金，因此不涉及退款。
+   * 提交订单即锁定时段，超过 config.booking.unpaidExpireMinutes 分钟未支付定金则自动取消。
+   * 未支付过定金，因此不涉及退款。
    */
   expireUnpaidOrders(now) {
     const MS_PER_MINUTE = 60 * 1000;
@@ -72,7 +72,7 @@ App({
       if (!created || (cur - created) < limit) return;
       b.status = 'cancelled';
       b.cancelBy = 'system';
-      b.cancelReason = '超过 ' + minutes + ' 分钟未支付押金，已自动取消并释放档期';
+      b.cancelReason = '超过 ' + minutes + ' 分钟未支付定金，已自动取消并释放档期';
       changed = true;
     });
     if (changed) wx.setStorageSync('bookings', this.globalData.bookings);
@@ -80,8 +80,11 @@ App({
   },
 
   /**
-   * 创建预约订单（PRD 3.5 / 5.2 / 5.3）
-   * @param {Object} booking { service:{id,name,price,duration,slotCount,image}, artistId, artistName, artistTitle, date, dateLabel, startTime, endTime, remark }
+   * 创建预约订单（PRD 3.6 / 5.2 / 5.4）
+   * @param {Object} booking {
+   *   services: [{id,name,price,duration,slotCount,image}]  多选项目，PRD 3.6.1 步骤 1
+   *   totalAmount, totalDuration, totalSlotCount               由所选项目汇总
+   *   artistId, artistName, artistTitle, date, dateLabel, startTime, endTime, remark }
    * @returns {Object} saved order
    */
   saveBooking(booking) {
@@ -91,16 +94,18 @@ App({
     const mode = this.getPayMode();
     booking.payMode = mode;
 
-    // 押金制：固定 ¥50，服务尾款到店付（PRD 5.3）
+    // 定金制（PRD 5.4）：固定 ¥50，且**抵扣**服务尾款 —— 到店应付 = 订单金额 − 定金。
+    // 原实现 serviceFee = 项目原价，等于顾客先付 50 定金、到店再付全款，多付了 50。
     booking.deposit = config.deposit.amount;
-    booking.depositStatus = 'unpaid';      // unpaid未支付 | paid已支付 | refunded已退还 | unrefunded未退还
-    booking.serviceFee = booking.service.price; // 服务费（尾款到店付）
+    booking.depositStatus = 'unpaid';      // unpaid未支付 | paid已支付 | refunding退款中 | refunded已退还 | unrefunded未退还
+    booking.amount = Number(booking.totalAmount) || 0;             // 订单金额 = 所选项目之和
+    booking.balanceDue = Math.max(0, booking.amount - booking.deposit); // 尾款（到店付）
     booking.refundRecord = null;
     booking.cancelBy = null;
     booking.cancelReason = null;
 
     // 状态机：unpaid待支付 | pending待确认 | confirmed已确认 | completed已完成 | cancelled已取消
-    // PRD 3.5 步骤6：提交后生成「待支付」订单并弹起押金支付（模拟/真实支付均为线上收押金）
+    // PRD 3.5 步骤6：提交后生成「待支付」订单并弹起定金支付（模拟/真实支付均为线上收定金）
     booking.status = 'unpaid';
 
     this.globalData.bookings.unshift(booking);
@@ -118,12 +123,12 @@ App({
 
   // ===== 顾客操作 =====
 
-  // 支付押金（PRD 3.6：待支付订单红色「去支付」按钮，付押金 ¥50）
+  // 支付定金（PRD 3.6：待支付订单红色「去支付」按钮，付定金 ¥50）
   payDeposit(id) {
     this.expireUnpaidOrders();
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));
-    if (item.depositStatus === 'paid') return Promise.reject(new Error('押金已支付'));
+    if (item.depositStatus === 'paid') return Promise.reject(new Error('定金已支付'));
     if (item.status === 'cancelled') return Promise.reject(new Error('订单已取消，请重新预约'));
 
     // 两种模式统一走 utils/pay.js：
@@ -135,7 +140,7 @@ App({
       id: item.id,
       deposit: item.deposit,
       payAmount: item.deposit,
-      serviceName: item.service && item.service.name
+      serviceName: require('./utils/util.js').orderServicesText(item)
     }).then((res) => {
       item.depositStatus = 'paid';
       item.status = 'pending';
@@ -146,7 +151,7 @@ App({
 
   /**
    * 取消预约（PRD 4.2 / 5.4 退款规则）
-   * 已付押金 且 ≥2h：全额自动退；<2h：押金不退；未付押金：不涉及退款
+   * 已付定金 且 ≥2h：全额自动退；<2h：定金不退；未付定金：不涉及退款
    */
   cancelOrder(id, opts = {}) {
     const item = this.globalData.bookings.find(b => b.id === id);
@@ -177,9 +182,9 @@ App({
 
     markCancelled();
     if (item.depositStatus === 'paid') {
-      // 临期取消：押金不退
+      // 临期取消：定金不退
       item.depositStatus = 'unrefunded';
-      item.refundRecord = { amount: 0, time: new Date().toISOString(), by: 'none', note: '临期取消，押金不退' };
+      item.refundRecord = { amount: 0, time: new Date().toISOString(), by: 'none', note: '临期取消，定金不退' };
     }
     wx.setStorageSync('bookings', this.globalData.bookings);
     return Promise.resolve(result);
@@ -205,7 +210,7 @@ App({
     wx.setStorageSync('bookings', this.globalData.bookings);
   },
 
-  // 老板取消订单（PRD 5.5：老板亦有取消权限，按规则退押金）
+  // 老板取消订单（PRD 5.5：老板亦有取消权限，按规则退定金）
   bossCancelOrder(id, reason) {
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));
@@ -213,17 +218,17 @@ App({
   },
 
   /**
-   * 老板手动退押金（PRD 5.4：已取消且押金未退，不受 2 小时规则限制）
+   * 老板手动退定金（PRD 5.4：已取消且定金未退，不受 2 小时规则限制）
    * 幂等：已退还禁止重复退款（服务端拦截）
    */
   refundDeposit(id) {
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));
-    if (item.depositStatus === 'refunded') return Promise.reject(new Error('押金已退还，请勿重复操作'));
+    if (item.depositStatus === 'refunded') return Promise.reject(new Error('定金已退还，请勿重复操作'));
     if (item.depositStatus === 'refunding') return Promise.reject(new Error('退款处理中，请勿重复操作'));
-    // 必须同时满足「已取消」且「押金已收但未退」；未支付过的订单不存在可退金额
+    // 必须同时满足「已取消」且「定金已收但未退」；未支付过的订单不存在可退金额
     if (item.status !== 'cancelled' || item.depositStatus !== 'unrefunded') {
-      return Promise.reject(new Error('仅已取消且押金未退的订单可手动退押金'));
+      return Promise.reject(new Error('仅已取消且定金未退的订单可手动退定金'));
     }
     return this.doRefund(item, 'boss');
   },

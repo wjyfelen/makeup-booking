@@ -1,10 +1,10 @@
-// utils/refund.js - 押金退款规则引擎（严格按 PRD v1.1 5.4）
+// utils/refund.js - 定金退款规则引擎（严格按 PRD v1.1 5.4）
 // 规则：
-//   1. 距预约开始 ≥2 小时取消 → 全额退还押金（自动原路退回）
-//   2. 距预约开始 <2 小时取消 → 押金不退（临期取消占用档期，属违约）
-//   3. 老板可在老板模式下对「已取消且押金未退」的订单手动退押金，不受 2 小时规则限制
+//   1. 距预约开始 ≥2 小时取消 → 全额退还定金（自动原路退回）
+//   2. 距预约开始 <2 小时取消 → 定金不退（临期取消占用档期，属违约）
+//   3. 老板可在老板模式下对「已取消且定金未退」的订单手动退定金，不受 2 小时规则限制
 //   4. 已退还的订单禁止重复退款（幂等，服务端拦截）
-//   5. 未支付押金的订单取消不涉及退款
+//   5. 未支付定金的订单取消不涉及退款
 //   6. 取消截止时长可在 config.js → deposit.cancelDeadlineHours 配置（默认 2 小时，边界含等于：恰好 2 小时视为可退）
 const config = require('../config.js');
 
@@ -20,7 +20,7 @@ function hoursToStart(order, now) {
 }
 
 /**
- * 计算取消时的押金处理结果
+ * 计算取消时的定金处理结果
  * @returns {Object} { refundable, amount, reason }
  *   refundable: 是否全额退
  *   amount: 退款金额（元）
@@ -54,14 +54,14 @@ function buildCancelTips(order) {
     if (canAutoRefund(order)) {
       return {
         title: '取消预约',
-        content: remainText + '，未超过 ' + deadlineHours + ' 小时，取消后将全额退还押金 ¥' + deposit + '。确定取消吗？',
-        actionText: '确认取消并退押金',
+        content: remainText + '，未超过 ' + deadlineHours + ' 小时，取消后将全额退还定金 ¥' + deposit + '。确定取消吗？',
+        actionText: '确认取消并退定金',
         danger: false
       };
     }
     return {
       title: '取消预约',
-      content: remainText + '，已不足 ' + deadlineHours + ' 小时，取消后押金 ¥' + deposit + ' 不退。确定仍要取消吗？',
+      content: remainText + '，已不足 ' + deadlineHours + ' 小时，取消后定金 ¥' + deposit + ' 不退。确定仍要取消吗？',
       actionText: '仍要取消',
       danger: true
     };
@@ -69,7 +69,7 @@ function buildCancelTips(order) {
   if (order.depositStatus === 'unpaid') {
     return {
       title: '取消预约',
-      content: '该订单押金尚未支付，取消后不涉及退款。确定取消吗？',
+      content: '该订单定金尚未支付，取消后不涉及退款。确定取消吗？',
       actionText: '确认取消',
       danger: false
     };

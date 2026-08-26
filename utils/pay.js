@@ -36,7 +36,7 @@ function mockPay(order) {
 // ---------- 真实支付（微信云开发） ----------
 function cloudPay(order) {
   return new Promise((resolve, reject) => {
-    // 押金制：支付金额 = 押金（order.payAmount / order.deposit），不是服务全款
+    // 定金制：支付金额 = 定金（order.payAmount / order.deposit），不是服务全款
     const payAmount = Number(order.payAmount || order.deposit || 0);
     const totalFee = Math.round(payAmount * 100); // 元 → 分
     util.showLoading('下单中...');
@@ -47,7 +47,7 @@ function cloudPay(order) {
         orderNo: order.id,
         totalFee,
         subMchId: config.mchId || '',
-        body: `美妆预约-${order.serviceName || '服务'}（押金）`
+        body: `美妆预约-${order.serviceName || '服务'}（定金）`
       },
       success: (res) => {
         util.hideLoading();

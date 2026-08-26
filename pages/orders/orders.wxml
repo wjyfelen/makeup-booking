@@ -15,13 +15,16 @@
         <view class="order-status" style="color:{{item.statusColor}}">{{item.statusText}}</view>
       </view>
 
-      <!-- 服务（单选） -->
+      <!-- 项目清单（可多项，PRD 3.6.1）-->
       <view class="order-service">
-        <text class="svc-icon">{{item.service.image}}</text>
+        <text class="svc-icon">{{item.serviceItems[0].image}}</text>
         <view class="svc-info">
-          <text class="svc-name">{{item.service.name}}</text>
-          <text class="svc-sub">服务费 ¥{{item.serviceFee}} · 尾款到店付</text>
+          <text class="svc-name">{{item.servicesText}}</text>
+          <text class="svc-sub">订单金额 ¥{{item.orderAmount}} · 定金抵扣后尾款 ¥{{item.balanceDue}}</text>
         </view>
+      </view>
+      <view class="order-items" wx:if="{{item.serviceItems.length > 1}}">
+        <text class="order-item-line" wx:for="{{item.serviceItems}}" wx:for-item="si" wx:key="id">· {{si.name}} ¥{{si.price}}</text>
       </view>
 
       <!-- 化妆师 + 时间 -->
@@ -30,15 +33,15 @@
         <view class="meta-row"><text class="meta-label">时间</text><text>{{item.dateLabel}} {{item.startTime}}~{{item.endTime}}</text></view>
       </view>
 
-      <!-- 押金（主金额） + 尾款 -->
+      <!-- 定金（主金额） + 尾款（PRD 5.4：定金抵扣尾款）-->
       <view class="order-money">
         <view class="money-row">
-          <text class="money-label">押金</text>
+          <text class="money-label">定金</text>
           <text class="money-value" style="color:{{item.depositColor}}">¥{{item.deposit || 50}} · {{item.depositText}}</text>
         </view>
         <view class="money-row">
           <text class="money-label">尾款</text>
-          <text class="money-sub">¥{{item.serviceFee}} 到店付</text>
+          <text class="money-sub">¥{{item.balanceDue}} 到店付</text>
         </view>
       </view>
 
@@ -62,8 +65,8 @@
         <!-- 待支付/待确认/已确认 → 取消预约 -->
         <view wx:if="{{item.status === 'unpaid' || item.status === 'pending' || item.status === 'confirmed'}}" class="action-btn cancel" data-id="{{item.id}}" bindtap="onCancelBooking">取消</view>
 
-        <!-- 老板：已取消且押金未退 → 退押金（金，PRD 5.4） -->
-        <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退押金</view>
+        <!-- 老板：已取消且定金未退 → 退定金（金，PRD 5.4） -->
+        <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退定金</view>
       </view>
     </view>
 

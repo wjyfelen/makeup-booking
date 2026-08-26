@@ -1,6 +1,6 @@
 // pages/orders/orders.js - 订单管理页（PRD 3.6 / 4.1 / 4.4 / 5.4 / 5.5）
 // 状态 Tab：全部/待支付/待确认/已确认/已完成/已取消
-// 押金为主金额（¥50 · 未支付/已支付/已退还/未退还），尾款到店付
+// 定金为主金额（¥50 · 未支付/已支付/已退还/未退还），尾款到店付
 const app = getApp();
 const util = require('../../utils/util.js');
 const refund = require('../../utils/refund.js');
@@ -46,20 +46,25 @@ Page({
       statusColor: util.getStatusColor(b.status),
       depositText: util.getDepositText(b.depositStatus, b.payMode),
       depositColor: util.getDepositColor(b.depositStatus, b.payMode),
-      refundDesc: util.getRefundDesc(b)
+      refundDesc: util.getRefundDesc(b),
+      // 项目清单与金额口径统一走 util（兼容多项目与旧单结构，PRD 5.4 定金抵扣尾款）
+      servicesText: util.orderServicesText(b),
+      serviceItems: util.orderServices(b),
+      orderAmount: util.orderAmount(b),
+      balanceDue: util.orderBalanceDue(b)
     }));
 
     this.setData({ bookings: list });
   },
 
-  // 顾客：支付押金（待支付 → 已支付待确认，PRD 3.6）
+  // 顾客：支付定金（待支付 → 已支付待确认，PRD 3.6）
   onPayBooking(e) {
     const id = e.currentTarget.dataset.id;
     util.showLoading('拉起支付中...');
     app.payDeposit(id)
       .then(() => {
         util.hideLoading();
-        util.showToast('押金支付成功', 'success');
+        util.showToast('定金支付成功', 'success');
         this.loadBookings();
       })
       .catch((err) => { util.hideLoading(); util.showToast(err.message || '支付未完成'); });
@@ -124,21 +129,21 @@ Page({
     });
   },
 
-  // 老板：手动退押金（已取消且押金未退，不受 2 小时规则限制，PRD 5.4）
+  // 老板：手动退定金（已取消且定金未退，不受 2 小时规则限制，PRD 5.4）
   onRefundDeposit(e) {
     const id = e.currentTarget.dataset.id;
     const order = (app.globalData.bookings || []).find(b => b.id === id);
     if (!order) return;
     wx.showModal({
-      title: '老板退押金',
-      content: '确认将押金 ¥' + (order.deposit || 50) + ' 退还给顾客？\n（老板手动操作，不受 2 小时规则限制）',
+      title: '老板退定金',
+      content: '确认将定金 ¥' + (order.deposit || 50) + ' 退还给顾客？\n（老板手动操作，不受 2 小时规则限制）',
       confirmColor: '#C9A96E',
       confirmText: '确认退还',
       success: (res) => {
         if (!res.confirm) return;
-        util.showLoading('退还押金中...');
+        util.showLoading('退还定金中...');
         app.refundDeposit(id)
-          .then(() => { util.hideLoading(); this.loadBookings(); util.showToast('押金已退还', 'success'); })
+          .then(() => { util.hideLoading(); this.loadBookings(); util.showToast('定金已退还', 'success'); })
           .catch((err) => { util.hideLoading(); util.showToast(err.message || '退款失败'); });
       }
     });

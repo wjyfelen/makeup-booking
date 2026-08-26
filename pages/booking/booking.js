@@ -1,19 +1,19 @@
 // pages/booking/booking.js - 预约下单页（PRD 3.6）
-// 四步：1 选服务 → 2 选日期 → 3 档期网格（时间 + 化妆师一步选定）→ 4 备注并提交
+// 四步：1 选项目（可多选）→ 2 选日期 → 3 档期网格（时间 + 化妆师一步选定）→ 4 备注并提交
 //
 // 两条入口路径（PRD 3.6，最终写入同一份订单，档期判定复用同一个函数）：
 //   A 时间优先（默认）：从首页/服务页进来，网格展示全部化妆师列，
 //     顾客先看「几点有谁空」再选人。这是涵涵提的原始诉求。
 //   B 化妆师优先：从化妆师列表/详情「预约 TA」带 artistId 进来，只渲染那一列，
 //     顶部提供「查看其他化妆师」切回全列。
-// 押金制（PRD 5.3）：固定押金 ¥50，服务尾款到店付
+// 定金制（PRD 5.3）：固定定金 ¥50，服务尾款到店付
 const mock = require('../../data/mock.js');
 const config = require('../../config.js');
 const util = require('../../utils/util.js');
 const app = getApp();
 
 const STEPS = [
-  { key: 1, label: '服务' },
+  { key: 1, label: '项目' },
   { key: 2, label: '日期' },
   { key: 3, label: '时间与化妆师' },
   { key: 4, label: '提交' }
@@ -37,8 +37,13 @@ Page({
     categories: mock.categories,
     filteredServices: [],
     activeCat: 0,
-    selectedServiceId: 0,
-    selectedService: null,   // { id,name,price,duration,slotCount,image }
+    // 步骤1：选项目（可多选，PRD 3.6.1）
+    selectedServiceIds: [],
+    selectedServices: [],    // [{ id,name,price,duration,slotCount,image }]
+    totalAmount: 0,          // 订单金额 = 所选项目价格之和
+    totalDuration: 0,        // 总时长（分钟）
+    totalSlotCount: 0,       // 总占格数 = 各项目占格之和
+    balanceDue: 0,           // 尾款 = 订单金额 − 定金（PRD 5.4 定金抵扣）
     // 化妆师
     artists: mock.artists,
     selectedArtistId: 0,
@@ -59,7 +64,7 @@ Page({
     autoAssigned: false,     // 本次化妆师是否由「任意化妆师」自动分配
     // 步骤4：备注
     remark: '',
-    // 押金制
+    // 定金制
     deposit: config.deposit.amount,
     payMode: 'simulate'
   },
@@ -78,18 +83,10 @@ Page({
     });
     this.buildServiceList();
 
-    // 从服务详情页带入预选服务
+    // 从项目详情页带入首个项目（仍可继续加选其他项目）
     if (opts.serviceId) {
-      const svc = mock.services.find(s => s.id === parseInt(opts.serviceId));
-      if (svc) {
-        this.setData({
-          selectedServiceId: svc.id,
-          selectedService: {
-            id: svc.id, name: svc.name, price: svc.price, originalPrice: svc.originalPrice,
-            duration: svc.duration, slotCount: svc.slotCount, image: svc.image
-          }
-        });
-      }
+      const svc = mock.services.find(x => x.id === parseInt(opts.serviceId));
+      if (svc) this.applySelection([svc.id]);
     }
     // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 单列模式
     if (opts.artistId) {
@@ -103,7 +100,7 @@ Page({
     }
 
     // 初始步骤：已带入服务就直接到选日期
-    this.setData({ step: this.data.selectedServiceId ? 2 : 1 });
+    this.setData({ step: this.data.selectedServiceIds.length > 0 ? 2 : 1 });
   },
 
   // ===== 步骤1：选服务（单选）=====
@@ -120,21 +117,42 @@ Page({
     this.buildServiceList();
   },
 
-  selectService(e) {
-    const id = typeof e === 'number' ? e : parseInt(e.currentTarget.dataset.id);
-    const svc = mock.services.find(s => s.id === id);
-    if (!svc) return;
-    this.setData({
-      selectedServiceId: id,
-      selectedService: {
+  // 点项目卡：已选则取消，未选则加上（PRD 3.6.1 可多选）
+  toggleService(e) {
+    const id = parseInt(e.currentTarget.dataset.id);
+    const ids = this.data.selectedServiceIds.slice();
+    const i = ids.indexOf(id);
+    if (i >= 0) ids.splice(i, 1); else ids.push(id);
+    this.applySelection(ids);
+  },
+
+  /**
+   * 应用项目选择并汇总 —— 汇总口径只在这一处，避免各处各算一遍
+   * 总时长/总占格/订单金额/尾款 全部由所选项目推导（PRD 3.6.1 步骤 2、5.4）
+   */
+  applySelection(ids) {
+    const list = ids
+      .map(id => mock.services.find(x => x.id === id))
+      .filter(Boolean)
+      .map(svc => ({
         id: svc.id, name: svc.name, price: svc.price, originalPrice: svc.originalPrice,
         duration: svc.duration, slotCount: svc.slotCount, image: svc.image
-      },
+      }));
+    const totalAmount = list.reduce((n, x) => n + (Number(x.price) || 0), 0);
+    const totalDuration = list.reduce((n, x) => n + (Number(x.duration) || 0), 0);
+    const totalSlotCount = list.reduce((n, x) => n + (Number(x.slotCount) || 0), 0);
+    this.setData({
+      selectedServiceIds: list.map(x => x.id),
+      selectedServices: list,
+      totalAmount: totalAmount,
+      totalDuration: totalDuration,
+      totalSlotCount: totalSlotCount,
+      balanceDue: Math.max(0, totalAmount - this.data.deposit),
+      // 项目变了 → 占格数变了 → 已选时间与化妆师全部作废，必须重选
       selectedTime: '',
       endTime: '',
       autoAssigned: false
     });
-    // 换了项目 → 占用格数变了 → 档期可约性全部要重算
     if (this.data.step === 3) this.loadGrid();
   },
 
@@ -192,7 +210,7 @@ Page({
       schedules: schedules,
       bookings: app.globalData.bookings,
       date: date.date,
-      slotCount: this.data.selectedService ? this.data.selectedService.slotCount : 1,
+      slotCount: this.data.totalSlotCount || 1,
       isToday: date.isToday,
       now: new Date()
     });
@@ -271,7 +289,7 @@ Page({
   },
 
   applyPick(artistId, time, auto) {
-    const slotCount = this.data.selectedService ? this.data.selectedService.slotCount : 1;
+    const slotCount = this.data.totalSlotCount || 1;
     this.setData({
       selectedArtistId: artistId,
       selectedArtist: mock.artists.find(a => a.id === artistId) || null,
@@ -299,9 +317,9 @@ Page({
   },
 
   nextStep() {
-    const { step, selectedServiceId, selectedTime, selectedArtistId } = this.data;
+    const { step, selectedServiceIds, selectedTime, selectedArtistId } = this.data;
     if (step === 1) {
-      if (!selectedServiceId) { util.showToast('请先选择服务'); return; }
+      if (selectedServiceIds.length === 0) { util.showToast('请至少选择一个项目'); return; }
       this.goStep(2);
     } else if (step === 2) {
       this.goStep(3);
@@ -316,24 +334,24 @@ Page({
     if (this.data.step > 1) this.goStep(this.data.step - 1);
   },
 
-  // ===== 步骤6：提交支付 =====
-  // 生成「待支付」订单并弹起押金支付 ¥50（PRD 3.5 步骤6 / 3.6 待支付）
+  // ===== 步骤4：提交支付 =====
+  // 生成「待支付」订单并弹起定金支付 ¥50（PRD 3.6.1 步骤 5）
   submitOrder() {
-    const { selectedService, selectedArtistId, selectedTime, endTime, remark } = this.data;
-    if (!selectedService) { util.showToast('预约信息不完整，请返回重选'); return; }
+    const { selectedServices, selectedArtistId, selectedTime, endTime, remark } = this.data;
+    if (!selectedServices || selectedServices.length === 0) { util.showToast('预约信息不完整，请返回重选'); return; }
     const artist = mock.artists.find(a => a.id === selectedArtistId);
     if (!artist) { util.showToast('请选择化妆师'); return; }
     const date = this.data.dates[this.data.selectedDateIdx];
 
     const booking = {
-      service: {
-        id: selectedService.id,
-        name: selectedService.name,
-        price: selectedService.price,
-        duration: selectedService.duration,
-        slotCount: selectedService.slotCount,
-        image: selectedService.image
-      },
+      // 项目快照：价格随单落库，之后老板改价不影响历史订单（PRD 5.3 价格快照）
+      services: selectedServices.map(x => ({
+        id: x.id, name: x.name, price: x.price,
+        duration: x.duration, slotCount: x.slotCount, image: x.image
+      })),
+      totalAmount: this.data.totalAmount,
+      totalDuration: this.data.totalDuration,
+      totalSlotCount: this.data.totalSlotCount,
       artistId: artist.id,
       artistName: artist.name,
       artistTitle: artist.title,
@@ -349,10 +367,12 @@ Page({
       const saved = app.saveBooking(booking);
       util.hideLoading();
 
-      // 弹起押金支付（PRD 3.5 步骤6：生成待支付订单 + 押金 ¥50，尾款到店付）
+      // 弹起定金支付（PRD 3.6.1 步骤 5：生成待支付订单 + 定金 ¥50，抵扣尾款）
       wx.showModal({
-        title: '支付押金',
-        content: '押金 ¥' + saved.deposit + '（尾款到店付）\n' + saved.service.name + ' · ' + saved.artistName + '\n' + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime,
+        title: '支付定金',
+        content: '定金 ¥' + saved.deposit + '，尾款 ¥' + saved.balanceDue + ' 到店付\n'
+          + util.orderServicesText(saved) + ' · ' + saved.artistName + '\n'
+          + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime,
         confirmText: '立即支付',
         cancelText: '稍后支付',
         confirmColor: '#D4768E',
@@ -360,7 +380,7 @@ Page({
           if (res.confirm) {
             this.doPay(saved);
           } else {
-            util.showToast('订单已生成，可稍后在订单中支付押金');
+            util.showToast('订单已生成，可稍后在订单中支付定金');
             setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
           }
         }
@@ -373,7 +393,7 @@ Page({
     app.payDeposit(order.id)
       .then(() => {
         util.hideLoading();
-        util.showToast('押金支付成功', 'success');
+        util.showToast('定金支付成功', 'success');
         setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
       })
       .catch((err) => {

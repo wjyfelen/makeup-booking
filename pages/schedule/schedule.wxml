@@ -1,0 +1,79 @@
+<!-- pages/schedule/schedule.wxml - 排班管理（PRD 3.8，仅老板） -->
+<view class="page-schedule">
+
+  <!-- 化妆师切换 -->
+  <view class="section">
+    <view class="section-title">选择化妆师</view>
+    <scroll-view scroll-x class="artist-scroll" enhanced show-scrollbar="{{false}}">
+      <view wx:for="{{artists}}" wx:key="id" class="artist-item {{selectedArtistId === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="onArtistTap">
+        <view class="artist-avatar" style="background: {{item.avatarColor}};">{{item.avatar}}</view>
+        <text class="artist-name">{{item.name}}</text>
+        <text class="artist-title">{{item.isBoss ? '👑 ' : ''}}{{item.title}}</text>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 周排班概览 -->
+  <view class="section">
+    <view class="section-title">本周排班</view>
+    <view class="week-grid">
+      <view wx:for="{{weekSummary}}" wx:key="key" class="week-item {{item.active ? 'active' : ''}} {{item.count === 0 ? 'rest' : ''}}" data-day="{{item.key}}" bindtap="onDayTap">
+        <text class="week-name">{{item.name}}</text>
+        <text class="week-count">{{item.count === 0 ? '休' : item.count === 12 ? '全天' : item.count + '格'}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 时段编辑（12 整点，按段分组） -->
+  <view class="section">
+    <view class="section-title-row">
+      <view class="section-title">周{{['日','一','二','三','四','五','六'][selectedDay]}} 时段</view>
+      <view class="day-count">{{dayOpenCount}}/12</view>
+    </view>
+
+    <!-- 上午 09:00~11:00 -->
+    <view class="slot-group">
+      <view class="slot-group-title">上午 09:00~11:00</view>
+      <view class="slot-grid">
+        <view wx:for="{{slotsAM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+          <text class="slot-time">{{item}}</text>
+          <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 下午 12:00~17:00 -->
+    <view class="slot-group">
+      <view class="slot-group-title">下午 12:00~17:00</view>
+      <view class="slot-grid">
+        <view wx:for="{{slotsPM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+          <text class="slot-time">{{item}}</text>
+          <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 晚间 18:00~20:00 -->
+    <view class="slot-group">
+      <view class="slot-group-title">晚间 18:00~20:00</view>
+      <view class="slot-grid">
+        <view wx:for="{{slotsEVE}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+          <text class="slot-time">{{item}}</text>
+          <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 快捷操作 -->
+    <view class="quick-actions">
+      <view class="quick-btn" bindtap="onOpenAll">全天可约</view>
+      <view class="quick-btn danger" bindtap="onClearAll">清空（休息）</view>
+    </view>
+  </view>
+
+  <!-- 底部保存栏 -->
+  <view class="save-bar">
+    <view class="save-btn {{hasDraft ? 'active' : ''}}" bindtap="onSave">{{hasDraft ? '保存排班（即时生效）' : '✓ 已保存'}}</view>
+  </view>
+  <view style="height: 150rpx;"></view>
+</view>

@@ -1,0 +1,253 @@
+/* pages/schedule/schedule.wxss - 排班管理页样式 */
+.page-schedule {
+  padding: 24rpx;
+}
+
+.section {
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #222;
+  margin-bottom: 24rpx;
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.section-title-row .section-title {
+  margin-bottom: 0;
+}
+
+.day-count {
+  font-size: 26rpx;
+  color: #D4768E;
+  font-weight: 600;
+  background: #FDF0F3;
+  padding: 6rpx 20rpx;
+  border-radius: 24rpx;
+}
+
+/* 化妆师选择 */
+.artist-scroll {
+  white-space: nowrap;
+}
+
+.artist-item {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  width: 150rpx;
+  padding: 20rpx 12rpx;
+  margin-right: 16rpx;
+  border-radius: 16rpx;
+  background: #F9F9F9;
+  border: 3rpx solid transparent;
+  transition: all 0.2s;
+  vertical-align: top;
+}
+
+.artist-item.active {
+  background: #FDF0F3;
+  border-color: #D4768E;
+}
+
+.artist-avatar {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40rpx;
+}
+
+.artist-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #333;
+}
+
+.artist-item.active .artist-name {
+  color: #D4768E;
+}
+
+.artist-title {
+  font-size: 20rpx;
+  color: #999;
+}
+
+/* 周概览 */
+.week-grid {
+  display: flex;
+  gap: 12rpx;
+}
+
+.week-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8rpx;
+  padding: 20rpx 0;
+  border-radius: 14rpx;
+  background: #F9F9F9;
+  position: relative;
+  transition: all 0.2s;
+}
+
+.week-item.active {
+  background: #D4768E;
+}
+
+.week-item.rest {
+  background: #F5F5F5;
+}
+
+.week-name {
+  font-size: 24rpx;
+  color: #666;
+  font-weight: 500;
+}
+
+.week-item.active .week-name {
+  color: #fff;
+  font-weight: 600;
+}
+
+.week-count {
+  font-size: 20rpx;
+  color: #999;
+}
+
+.week-item.active .week-count {
+  color: #FFE4E1;
+}
+
+.week-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #fff;
+  position: absolute;
+  top: 8rpx;
+  right: 12rpx;
+}
+
+.week-tip {
+  font-size: 22rpx;
+  color: #bbb;
+  margin-top: 16rpx;
+}
+
+/* 时段网格 */
+.slot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+}
+
+.slot-item {
+  width: calc(25% - 12rpx);
+  text-align: center;
+  padding: 20rpx 0;
+  border-radius: 12rpx;
+  font-size: 28rpx;
+  position: relative;
+  transition: all 0.2s;
+}
+
+.slot-item.open {
+  background: #FDF0F3;
+  color: #D4768E;
+  font-weight: 600;
+  border: 2rpx solid #EBBCC8;
+}
+
+.slot-item.closed {
+  background: #F5F5F5;
+  color: #ccc;
+  border: 2rpx solid transparent;
+}
+
+.booked-badge {
+  position: absolute;
+  top: -8rpx;
+  right: -6rpx;
+  background: #FA5151;
+  color: #fff;
+  font-size: 18rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 16rpx;
+}
+
+/* 快捷操作 */
+.quick-actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 24rpx;
+}
+
+.quick-btn {
+  flex: 1;
+  text-align: center;
+  padding: 18rpx 0;
+  border-radius: 40rpx;
+  font-size: 26rpx;
+  background: #FDF0F3;
+  color: #D4768E;
+  font-weight: 600;
+}
+
+.quick-btn.danger {
+  background: #F5F5F5;
+  color: #999;
+}
+
+/* 底部保存栏 */
+.save-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #fff;
+  padding: 16rpx 32rpx;
+  padding-bottom: calc(16rpx + env(safe-area-inset-bottom));
+  box-shadow: 0 -4rpx 16rpx rgba(0, 0, 0, 0.06);
+  z-index: 100;
+}
+
+.save-btn {
+  background: #E8C9D1;
+  color: #fff;
+  text-align: center;
+  font-size: 32rpx;
+  font-weight: 600;
+  padding: 24rpx 0;
+  border-radius: 48rpx;
+  transition: all 0.2s;
+}
+
+.save-btn.active {
+  background: #D4768E;
+}
+
+/* 34格分组 */
+.slot-group { margin-bottom: 24rpx; }
+.slot-group-title { font-size: 24rpx; font-weight: 600; color: #666; margin-bottom: 12rpx; }
+
+/* 已约标记（红角标 + 红色时段文字，角标保持白字） */
+.slot-item.booked { border-color: #FA5151 !important; background: #FFF0F0 !important; }
+.slot-item.booked .slot-time { color: #FA5151; }
+.slot-item.booked .booked-badge { color: #fff; }

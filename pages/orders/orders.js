@@ -1,0 +1,146 @@
+// pages/orders/orders.js - 订单管理页（PRD 3.6 / 4.1 / 4.4 / 5.4 / 5.5）
+// 状态 Tab：全部/待支付/待确认/已确认/已完成/已取消
+// 押金为主金额（¥50 · 未支付/已支付/已退还/未退还），尾款到店付
+const app = getApp();
+const util = require('../../utils/util.js');
+const refund = require('../../utils/refund.js');
+
+Page({
+  data: {
+    bookings: [],
+    activeTab: 'all',
+    isBoss: false,
+    tabs: [
+      { key: 'all', label: '全部' },
+      { key: 'unpaid', label: '待支付' },
+      { key: 'pending', label: '待确认' },
+      { key: 'confirmed', label: '已确认' },
+      { key: 'completed', label: '已完成' },
+      { key: 'cancelled', label: '已取消' }
+    ]
+  },
+
+  onShow() {
+    this.setData({ isBoss: app.isBoss() });
+    this.loadBookings();
+  },
+
+  loadBookings() {
+    app.loadBookings();
+    this.filterBookings();
+  },
+
+  switchTab(e) {
+    this.setData({ activeTab: e.currentTarget.dataset.tab });
+    this.filterBookings();
+  },
+
+  filterBookings() {
+    const all = app.getOrdersByRole();
+    const { activeTab } = this.data;
+    const filtered = activeTab === 'all' ? all : all.filter(b => b.status === activeTab);
+
+    const list = filtered.map(b => ({
+      ...b,
+      statusText: util.getStatusText(b.status),
+      statusColor: util.getStatusColor(b.status),
+      depositText: util.getDepositText(b.depositStatus, b.payMode),
+      depositColor: util.getDepositColor(b.depositStatus, b.payMode),
+      refundDesc: util.getRefundDesc(b)
+    }));
+
+    this.setData({ bookings: list });
+  },
+
+  // 顾客：支付押金（待支付 → 已支付待确认，PRD 3.6）
+  onPayBooking(e) {
+    const id = e.currentTarget.dataset.id;
+    util.showLoading('拉起支付中...');
+    app.payDeposit(id)
+      .then(() => {
+        util.hideLoading();
+        util.showToast('押金支付成功', 'success');
+        this.loadBookings();
+      })
+      .catch((err) => { util.hideLoading(); util.showToast(err.message || '支付未完成'); });
+  },
+
+  // 顾客/老板：取消预约（PRD 3.6：取消前弹窗明示退款结果，确认后执行）
+  onCancelBooking(e) {
+    const id = e.currentTarget.dataset.id;
+    const order = (app.globalData.bookings || []).find(b => b.id === id);
+    if (!order) return;
+    const tips = refund.buildCancelTips(order);
+    wx.showModal({
+      title: tips.title,
+      content: tips.content,
+      confirmText: tips.actionText,
+      cancelText: '再想想',
+      confirmColor: tips.danger ? '#FF4D4F' : '#D4768E',
+      success: (res) => {
+        if (!res.confirm) return;
+        const by = this.data.isBoss ? 'boss' : 'customer';
+        util.showLoading('处理中...');
+        app.cancelOrder(id, { by: by, reason: by === 'boss' ? '老板取消' : '顾客取消' })
+          .then(() => {
+            util.hideLoading();
+            this.loadBookings();
+            util.showToast('已取消', 'success');
+          })
+          .catch((err) => { util.hideLoading(); util.showToast(err.message || '取消失败'); });
+      }
+    });
+  },
+
+  // 老板：接单（待确认 → 已确认，PRD 4.4）
+  onAcceptOrder(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '确认接单',
+      content: '确认接下此单？',
+      confirmColor: '#D4768E',
+      success: (res) => {
+        if (!res.confirm) return;
+        app.acceptOrder(id);
+        util.showToast('已接单', 'success');
+        this.loadBookings();
+      }
+    });
+  },
+
+  // 顾客：确认完成（PRD 4.1：到店服务后顾客确认完成，尾款到店付清）
+  onCompleteBooking(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '确认完成',
+      content: '服务已完成？确认后订单完成，尾款已到店付清。',
+      confirmColor: '#D4768E',
+      success: (res) => {
+        if (!res.confirm) return;
+        app.completeOrder(id);
+        util.showToast('已完成', 'success');
+        this.loadBookings();
+      }
+    });
+  },
+
+  // 老板：手动退押金（已取消且押金未退，不受 2 小时规则限制，PRD 5.4）
+  onRefundDeposit(e) {
+    const id = e.currentTarget.dataset.id;
+    const order = (app.globalData.bookings || []).find(b => b.id === id);
+    if (!order) return;
+    wx.showModal({
+      title: '老板退押金',
+      content: '确认将押金 ¥' + (order.deposit || 50) + ' 退还给顾客？\n（老板手动操作，不受 2 小时规则限制）',
+      confirmColor: '#C9A96E',
+      confirmText: '确认退还',
+      success: (res) => {
+        if (!res.confirm) return;
+        util.showLoading('退还押金中...');
+        app.refundDeposit(id)
+          .then(() => { util.hideLoading(); this.loadBookings(); util.showToast('押金已退还', 'success'); })
+          .catch((err) => { util.hideLoading(); util.showToast(err.message || '退款失败'); });
+      }
+    });
+  }
+});

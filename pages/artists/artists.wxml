@@ -1,0 +1,22 @@
+<!--pages/artists/artists.wxml - 化妆师列表页-->
+<view class="page-artists">
+  <!-- 排序栏（PRD 3.4：综合 / 评分最高 / 从业年限最长 / 接单量最多） -->
+  <view class="sort-bar">
+    <view class="sort-item {{sortBy === 'default' ? 'active' : ''}}" data-sort="default" bindtap="onSortChange">综合</view>
+    <view class="sort-item {{sortBy === 'rating' ? 'active' : ''}}" data-sort="rating" bindtap="onSortChange">评分最高</view>
+    <view class="sort-item {{sortBy === 'experience' ? 'active' : ''}}" data-sort="experience" bindtap="onSortChange">从业年限最长</view>
+    <view class="sort-item {{sortBy === 'orders' ? 'active' : ''}}" data-sort="orders" bindtap="onSortChange">接单量最多</view>
+  </view>
+
+  <!-- 化妆师列表 -->
+  <view class="artist-list">
+    <artist-card
+      wx:for="{{artists}}"
+      wx:key="id"
+      artist="{{item}}"
+      bind:tap="onArtistTap"
+    />
+  </view>
+
+  <view style="height: 40rpx;"></view>
+</view>

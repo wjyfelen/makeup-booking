@@ -1,0 +1,374 @@
+// data/mock.js - 数据层（严格按 PRD v1.1 押金制）
+// 20 项服务（含原价/评分/销量/服务内容/温馨提示）+ 6 类场景分类 + 12 整点时段（09:00~20:00）+ 4 位化妆师
+
+// ===== 时段常量（12 个整点，09:00~20:00，每格 1 小时）=====
+const SLOT_ALL = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'];
+
+// 按段分组（上午 / 下午 / 晚间）
+const SLOT_AM = SLOT_ALL.filter(s => parseInt(s) < 12);                 // 09:00~11:00
+const SLOT_PM = SLOT_ALL.filter(s => parseInt(s) >= 12 && parseInt(s) < 18); // 12:00~17:00
+const SLOT_EVE = SLOT_ALL.filter(s => parseInt(s) >= 18);               // 18:00~20:00
+
+// 排班缓存 key（v2：PRD v1.1 12 整点制）
+// v3：默认排班改为「全周开放、休息日由老板指定」，需与 v2 的旧缓存隔离，否则老设备仍读到硬编码休息日
+const SCHEDULE_KEY = 'artistSchedules_v3';
+
+// ===== 分类（6 大场景分类，PRD 3.1）=====
+const categories = [
+  { id: 0, name: '全部', icon: '🎨' },
+  { id: 1, name: '新娘妆', icon: '👰' },
+  { id: 2, name: '日常妆', icon: '🌸' },
+  { id: 3, name: '派对妆', icon: '🎉' },
+  { id: 4, name: '影视妆', icon: '🎬' },
+  { id: 5, name: '男士妆', icon: '👔' }
+];
+
+// ===== 服务库（18 项，PRD 3.2/3.3 字段：价格/划线原价/时长/评分/销量/标签/内容明细/温馨提示）=====
+// duration 单位分钟；slotCount = 占用的整点时段数（最小 1 格 = 1 小时）
+const services = [
+  {
+    id: 1, name: '吹干发', categoryId: 2, price: 10, originalPrice: 10, duration: 30, slotCount: 1,
+    rating: 4.5, sales: 320, tags: [], hot: false, image: '💇',
+    desc: '吹干成型，快速利落。',
+    content: ['洗吹一体', '快速造型'],
+    notice: ['请提前 10 分钟到店', '如需取消请提前 2 小时以上，可全额退还押金', '临期取消押金不退']
+  },
+  {
+    id: 2, name: '自带睫毛（1 对）', categoryId: 2, price: 10, originalPrice: 10, duration: 30, slotCount: 1,
+    rating: 4.5, sales: 210, tags: [], hot: false, image: '👁️',
+    desc: '顾客自带睫毛，辅助粘贴。',
+    content: ['粘贴自带睫毛 1 对', '提供基础胶水工具'],
+    notice: ['请自备睫毛', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 3, name: '修眉', categoryId: 2, price: 15, originalPrice: 15, duration: 30, slotCount: 1,
+    rating: 4.6, sales: 560, tags: [], hot: false, image: '✏️',
+    desc: '修整眉形，干净精神。',
+    content: ['眉形设计', '修眉+眉骨清理'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 4, name: '直发 / 男生发型', categoryId: 5, price: 30, originalPrice: 30, duration: 60, slotCount: 1,
+    rating: 4.6, sales: 180, tags: [], hot: false, image: '💇',
+    desc: '拉直或男生剪发造型。',
+    content: ['洗剪吹', '拉直/造型'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 5, name: '卷发', categoryId: 2, price: 38, originalPrice: 38, duration: 60, slotCount: 1,
+    rating: 4.7, sales: 240, tags: [], hot: false, image: '💇',
+    desc: '卷发造型，自然持久。',
+    content: ['洗吹', '卷发造型（电卷棒/烫发定型）'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 6, name: '编发 / 盘发', categoryId: 1, price: 50, originalPrice: 50, duration: 60, slotCount: 1,
+    rating: 4.8, sales: 150, tags: ['新娘'], hot: false, image: '💇',
+    desc: '编发或盘发造型，新娘造型常用。',
+    content: ['编发/盘发造型', '提供发饰搭配建议'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 7, name: '男士简妆', categoryId: 5, price: 68, originalPrice: 68, duration: 30, slotCount: 1,
+    rating: 4.7, sales: 320, tags: [], hot: false, image: '👔',
+    desc: '男士日常简妆，清爽自然。',
+    content: ['底妆', '眉形修饰', '唇部打底'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 8, name: '男生精致妆', categoryId: 5, price: 88, originalPrice: 108, duration: 60, slotCount: 1,
+    rating: 4.8, sales: 95, tags: ['精致'], hot: false, image: '👔',
+    desc: '男生精致妆容，立体修颜，适合上镜。',
+    content: ['底妆+修容', '眉形+眼妆', '唇部修饰'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 9, name: '日常淡妆', categoryId: 2, price: 88, originalPrice: 128, duration: 60, slotCount: 1,
+    rating: 4.9, sales: 860, tags: ['热销'], hot: true, image: '🌸',
+    desc: '轻薄自然，通勤约会通用。',
+    content: ['轻薄底妆', '自然眉形', '日常眼妆', '唇妆'],
+    notice: ['请提前 10 分钟到店', '如需取消请提前 2 小时以上，可全额退还押金', '临期取消押金不退']
+  },
+  {
+    id: 10, name: '精致妆', categoryId: 3, price: 108, originalPrice: 158, duration: 60, slotCount: 1,
+    rating: 4.9, sales: 640, tags: ['亚裔妆', '千金妆', '领证妆', '网感上镜妆', '烟熏妆', '应援妆'], hot: true, image: '💄',
+    desc: '精致妆系列（亚裔/千金/领证/网感/烟熏/应援），下单时备注风格。',
+    content: ['精致底妆+修容', '眼妆+假睫毛', '眉形+唇妆', '定妆'],
+    notice: ['请在备注中说明妆面风格（亚裔/千金/领证/网感/烟熏/应援）', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 11, name: '淡妆 + 睫毛', categoryId: 2, price: 108, originalPrice: 148, duration: 60, slotCount: 1,
+    rating: 4.8, sales: 420, tags: ['套餐'], hot: false, image: '🎁',
+    desc: '日常淡妆搭配自带睫毛。',
+    content: ['日常淡妆', '粘贴自带睫毛 1 对'],
+    notice: ['请自备睫毛', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 12, name: '淡妆 + 拉直 / 卷发', categoryId: 2, price: 118, originalPrice: 168, duration: 90, slotCount: 2,
+    rating: 4.8, sales: 280, tags: ['套餐'], hot: false, image: '🎁',
+    desc: '淡妆搭配拉直或卷发造型。',
+    content: ['日常淡妆', '拉直/卷发造型'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 13, name: '淡妆 + 睫毛 + 半披 / 盘发', categoryId: 1, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
+    rating: 4.8, sales: 190, tags: ['套餐', '新娘'], hot: false, image: '🎁',
+    desc: '淡妆+睫毛+半披或盘发，适合轻婚纱/领证。',
+    content: ['日常淡妆', '粘贴睫毛', '半披/盘发造型'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 14, name: '精致妆 + 睫毛', categoryId: 3, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
+    rating: 4.9, sales: 350, tags: ['套餐'], hot: true, image: '🎁',
+    desc: '精致妆搭配自带睫毛。',
+    content: ['精致妆容', '粘贴自带睫毛 1 对'],
+    notice: ['请自备睫毛', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 15, name: '精致妆 + 睫毛 + 拉直 / 卷发', categoryId: 3, price: 158, originalPrice: 228, duration: 120, slotCount: 2,
+    rating: 4.9, sales: 220, tags: ['套餐'], hot: false, image: '🎁',
+    desc: '精致妆+睫毛+拉直或卷发，派对宴会全套。',
+    content: ['精致妆容', '粘贴睫毛', '拉直/卷发造型'],
+    notice: ['请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 16, name: '精致妆 + 睫毛 + 半披 / 盘发', categoryId: 1, price: 168, originalPrice: 258, duration: 120, slotCount: 2,
+    rating: 5.0, sales: 300, tags: ['套餐', '新娘'], hot: true, image: '🎁',
+    desc: '精致妆+睫毛+半披或盘发，新娘主推。',
+    content: ['精致妆容', '粘贴睫毛', '半披/盘发造型', '提供配饰'],
+    notice: ['新娘妆建议提前 1 周预约试妆', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 17, name: '私人定制妆', categoryId: 1, price: 188, originalPrice: 288, duration: 120, slotCount: 2,
+    rating: 5.0, sales: 120, tags: ['高端', '定制'], hot: false, image: '💎',
+    desc: '一对一私人定制妆容，含试妆。',
+    content: ['含试妆 1 次', '全程跟妆', '提供配饰', '补妆 3 次'],
+    notice: ['建议提前预约试妆', '如需取消请提前 2 小时以上，可全额退还押金', '临期取消押金不退']
+  },
+  {
+    id: 18, name: '个人美妆教学', categoryId: 2, price: 200, originalPrice: 200, duration: 60, slotCount: 1,
+    rating: 4.9, sales: 80, tags: ['按小时'], hot: false, image: '📚',
+    desc: '一对一美妆教学，按小时计价。',
+    content: ['一对一指导', '底妆/眼妆/修容教学', '提供练习材料'],
+    notice: ['按小时计价 ¥200/小时', '如需取消请提前 2 小时以上，可全额退还押金', '临期取消押金不退']
+  },
+  {
+    id: 19, name: '影视妆（上镜）', categoryId: 4, price: 128, originalPrice: 168, duration: 60, slotCount: 1,
+    rating: 4.9, sales: 156, tags: ['上镜', '镜头妆'], hot: false, image: '🎬',
+    desc: '镜头前上镜妆，底妆哑光、轮廓立体，适合写真与短视频。',
+    content: ['上镜底妆（哑光持久）', '镜头定妆', '立体修容+眉眼'],
+    notice: ['建议提前 1 天试妆沟通', '请提前 10 分钟到店', '临期取消押金不退']
+  },
+  {
+    id: 20, name: '影视仿妆（角色）', categoryId: 4, price: 168, originalPrice: 238, duration: 90, slotCount: 2,
+    rating: 5.0, sales: 88, tags: ['仿妆', '特效'], hot: false, image: '🎭',
+    desc: '角色仿妆与轻特效妆，覆盖古风、舞台、上镜角色形象。',
+    content: ['角色仿妆设计', '底妆+五官重塑', '特效细节（疤痕/贴片等）'],
+    notice: ['建议提前提供角色参考图', '请提前 10 分钟到店', '临期取消押金不退']
+  }
+];
+
+// ===== 化妆师（4 位，涵涵=老板，PRD 3.4 字段）=====
+const artists = [
+  {
+    id: 1,
+    name: '涵涵',
+    title: '首席化妆师 / 店主',
+    avatar: '👩‍🎨',
+    avatarColor: '#FFB6C1',
+    rating: 5.0,
+    experience: 9,
+    orderCount: 2860,
+    specialties: ['新娘妆', '古风妆', '晚宴妆'],
+    desc: '从业 9 年，店主兼首席化妆师，擅长新娘妆与古风妆。',
+    certified: true,
+    isBoss: true
+  },
+  {
+    id: 2,
+    name: '小敏',
+    title: '高级化妆师',
+    avatar: '💁‍♀️',
+    avatarColor: '#DDA0DD',
+    rating: 4.9,
+    experience: 6,
+    orderCount: 1720,
+    specialties: ['日常妆', '派对妆', '证件照妆'],
+    desc: '从业 6 年，擅长日常通勤妆和派对妆，手法细腻。',
+    certified: true,
+    isBoss: false
+  },
+  {
+    id: 3,
+    name: '小伟',
+    title: '造型师',
+    avatar: '👨‍🎨',
+    avatarColor: '#98FB98',
+    rating: 4.8,
+    experience: 7,
+    orderCount: 1380,
+    specialties: ['影视妆', '男士妆', '舞台妆'],
+    desc: '从业 7 年，专攻影视妆与男士形象妆。',
+    certified: true,
+    isBoss: false
+  },
+  {
+    id: 4,
+    name: '小A',
+    title: '化妆师',
+    avatar: '🧑‍🎨',
+    avatarColor: '#87CEEB',
+    rating: 4.7,
+    experience: 4,
+    orderCount: 760,
+    specialties: ['生日妆', '派对妆', '日常妆'],
+    desc: '从业 4 年，擅长生日派对和创意妆容。',
+    certified: false,
+    isBoss: false
+  }
+];
+
+// ===== 默认排班（12 整点制，周一~周日 × 09:00~20:00）=====
+function makeDefaultSchedule(dayMap) {
+  const s = {};
+  for (let d = 0; d <= 6; d++) {
+    s[d] = dayMap[d] ? dayMap[d].slice() : [];
+  }
+  return s;
+}
+
+// 默认排班：全员周一~周日 全时段开放。
+// 休息日不固定，由老板在「排班管理」页按人按天指定（PRD 3.8 / 5.1）。
+// 这里不再预设任何休息日——原实现按星期硬编码休息日，且键值（0 = 周日）与注释表述不一致，
+// 出现「注释写周一休息、实际周日约不到人」，顾客会莫名约不上。
+const ALL_OPEN = {
+  0: SLOT_ALL.slice(), 1: SLOT_ALL.slice(), 2: SLOT_ALL.slice(), 3: SLOT_ALL.slice(),
+  4: SLOT_ALL.slice(), 5: SLOT_ALL.slice(), 6: SLOT_ALL.slice()
+};
+const scheduleHanhan = makeDefaultSchedule(ALL_OPEN);
+const scheduleXiaomin = makeDefaultSchedule(ALL_OPEN);
+const scheduleXiaowei = makeDefaultSchedule(ALL_OPEN);
+const scheduleXiaoA = makeDefaultSchedule(ALL_OPEN);
+
+artists[0].schedule = scheduleHanhan;
+artists[1].schedule = scheduleXiaomin;
+artists[2].schedule = scheduleXiaowei;
+artists[3].schedule = scheduleXiaoA;
+
+// ===== 轮播 Banner（PRD 3.1）=====
+const banners = [
+  { id: 1, title: '新娘妆特惠', subtitle: '婚前试妆 · 全程跟妆', discount: '立减500元', bgColor: 'linear-gradient(135deg, #D4768E, #E89AAA)', icon: '👰', targetServiceId: 16 },
+  { id: 2, title: '新人首单', subtitle: '日常淡妆', discount: '仅¥128起', bgColor: 'linear-gradient(135deg, #C9A96E, #E8D4A0)', icon: '🌸', targetServiceId: 9 },
+  { id: 3, title: '派对季', subtitle: '精致妆 · 烟熏妆', discount: '8折优惠', bgColor: 'linear-gradient(135deg, #8E7CC3, #B8A4D9)', icon: '🎉', targetServiceId: 10 }
+];
+
+// ===== 门店信息 =====
+const shopInfo = {
+  name: '涵涵美妆工作室',
+  address: '北京市朝阳区示例路 88 号 2F',
+  phone: '13800000000',
+  hours: '09:00 ~ 20:00',
+  wechatQr: '' // 老板微信二维码图片地址
+};
+
+// ===== 排班存取 =====
+
+function initScheduleCache() {
+  const cache = wx.getStorageSync(SCHEDULE_KEY);
+  if (cache && Object.keys(cache).length >= artists.length) return;
+  const init = {};
+  artists.forEach(a => { init[a.id] = a.schedule; });
+  wx.setStorageSync(SCHEDULE_KEY, init);
+}
+
+function getArtistSchedule(artistId) {
+  const cache = wx.getStorageSync(SCHEDULE_KEY) || {};
+  if (cache[artistId]) return cache[artistId];
+  const artist = artists.find(a => a.id === artistId);
+  return artist ? artist.schedule : {};
+}
+
+function saveArtistSchedule(artistId, schedule) {
+  const cache = wx.getStorageSync(SCHEDULE_KEY) || {};
+  cache[artistId] = schedule;
+  wx.setStorageSync(SCHEDULE_KEY, cache);
+}
+
+// ===== 工具方法 =====
+
+// 获取某化妆师某天可用起始时段（排除已被占用的）
+// artistSchedule: 当天排班时段数组；bookedSlots: 当天已被占用的时段数组；slotCount: 服务占用格数
+function getAvailableSlots(artistSchedule, bookedSlots, slotCount) {
+  if (!artistSchedule || artistSchedule.length === 0) return [];
+  const n = Math.max(1, slotCount || 1);
+  const booked = bookedSlots || [];
+  const result = [];
+  // 连续性必须按「绝对时钟」判断，不能按排班数组下标：
+  // 排班 ['09:00','10:00','14:00','15:00'] 时，下标相邻的 10:00 与 14:00 并不连续，
+  // 按下标判断会让 2 格服务从 10:00 排到 12:00，跨进 11:00~13:00 的休息时段。
+  artistSchedule.forEach(function (start) {
+    const startIdx = SLOT_ALL.indexOf(start);
+    if (startIdx < 0) return;
+    if (startIdx + n > SLOT_ALL.length) return;   // 尾部放不下，不可作为起始格
+    for (let j = 0; j < n; j++) {
+      const slot = SLOT_ALL[startIdx + j];
+      if (artistSchedule.indexOf(slot) < 0) return;  // 该格不在当天排班内（休息）
+      if (booked.indexOf(slot) >= 0) return;         // 该格已被占用
+    }
+    result.push(start);
+  });
+  return result;
+}
+
+// 格式化时长（分钟 → 显示文案）
+function formatDuration(minutes) {
+  if (minutes < 60) return minutes + '分钟';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m > 0 ? h + '小时' + m + '分' : h + '小时';
+}
+
+// 根据起始时段 + 占格数计算结束时间（09:00 + 1 格 = 10:00）
+/**
+ * 当天已经过去的时段（只对「今天」有意义）
+ * @param {Array<string>} daySchedule 当天排班内的时段，如 ['09:00','10:00']
+ * @param {Date} now 当前时间
+ * @returns {Array<string>} 起始时刻已过（含正好等于当前时刻）的时段
+ */
+function getPassedSlots(daySchedule, now) {
+  if (!daySchedule || daySchedule.length === 0) return [];
+  const cur = now || new Date();
+  const nowMinutes = cur.getHours() * 60 + cur.getMinutes();
+  return daySchedule.filter(function (t) {
+    return parseInt(t, 10) * 60 <= nowMinutes;
+  });
+}
+
+function calcEndTime(startTime, n) {
+  // 按时钟推算，不按数组下标取值：
+  // 原实现越界时固定返回 '20:00'，会让 20:00 起的 1 格订单变成「20:00~20:00」零时长。
+  const startHour = parseInt(startTime, 10);
+  if (isNaN(startHour)) return startTime;
+  const endHour = startHour + Math.max(1, n || 1);
+  return String(endHour).padStart(2, '0') + ':00';
+}
+
+module.exports = {
+  categories,
+  services,
+  artists,
+  banners,
+  shopInfo,
+  SLOT_ALL,
+  SLOT_AM,
+  SLOT_PM,
+  SLOT_EVE,
+  SCHEDULE_KEY,
+  initScheduleCache,
+  getArtistSchedule,
+  saveArtistSchedule,
+  getAvailableSlots,
+  getPassedSlots,
+  formatDuration,
+  calcEndTime
+};

@@ -1,0 +1,190 @@
+/* app.wxss - 全局样式 */
+
+/* ====== 设计变量 ====== */
+page {
+  --color-primary: #D4768E;        /* 品牌主色：玫瑰粉 */
+  --color-primary-light: #FBF0F3;  /* 主色浅底 */
+  --color-primary-dark: #B85F77;    /* 主色深色 */
+  --color-gold: #C9A96E;            /* 金色点缀 */
+  --color-text: #222222;            /* 主文字 */
+  --color-text-secondary: #666666;  /* 次文字 */
+  --color-text-tertiary: #999999;   /* 辅助文字 */
+  --color-bg: #F7F7F7;              /* 页面背景 */
+  --color-card: #FFFFFF;            /* 卡片背景 */
+  --color-border: #EEEEEE;          /* 边框 */
+  --color-success: #52C41A;         /* 成功 */
+  --color-warning: #FAAD14;         /* 警告 */
+  --color-danger: #FF4D4F;          /* 危险 */
+
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.6;
+}
+
+/* ====== 通用工具类 ====== */
+.container {
+  padding: 24rpx;
+}
+
+.card {
+  background: var(--color-card);
+  border-radius: 20rpx;
+  padding: 28rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.flex-row {
+  display: flex;
+  align-items: center;
+}
+
+.flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.flex-1 {
+  flex: 1;
+}
+
+.text-primary {
+  color: var(--color-primary);
+}
+
+.text-secondary {
+  color: var(--color-text-secondary);
+}
+
+.text-tertiary {
+  color: var(--color-text-tertiary);
+}
+
+.text-gold {
+  color: var(--color-gold);
+}
+
+.text-bold {
+  font-weight: 600;
+}
+
+.text-lg {
+  font-size: 36rpx;
+}
+
+.text-xl {
+  font-size: 44rpx;
+}
+
+.text-sm {
+  font-size: 24rpx;
+}
+
+.text-xs {
+  font-size: 20rpx;
+}
+
+.mt-16 { margin-top: 16rpx; }
+.mt-24 { margin-top: 24rpx; }
+.mt-32 { margin-top: 32rpx; }
+.mb-16 { margin-bottom: 16rpx; }
+
+/* ====== 按钮 ====== */
+.btn-primary {
+  background: var(--color-primary);
+  color: #fff;
+  border: none;
+  border-radius: 48rpx;
+  padding: 24rpx 48rpx;
+  font-size: 30rpx;
+  font-weight: 500;
+  text-align: center;
+  display: inline-block;
+}
+
+.btn-primary::after {
+  border: none;
+}
+
+.btn-outline {
+  background: transparent;
+  color: var(--color-primary);
+  border: 2rpx solid var(--color-primary);
+  border-radius: 48rpx;
+  padding: 22rpx 46rpx;
+  font-size: 30rpx;
+  text-align: center;
+  display: inline-block;
+}
+
+.btn-outline::after {
+  border: none;
+}
+
+/* ====== 标签 ====== */
+.tag {
+  display: inline-block;
+  padding: 4rpx 16rpx;
+  border-radius: 8rpx;
+  font-size: 20rpx;
+  line-height: 1.6;
+}
+
+.tag-primary {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+
+.tag-gold {
+  background: rgba(201, 169, 110, 0.12);
+  color: var(--color-gold);
+}
+
+/* ====== 价格 ====== */
+.price {
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.price-symbol {
+  font-size: 24rpx;
+}
+
+.price-num {
+  font-size: 40rpx;
+}
+
+/* ====== 分割线 ====== */
+.divider {
+  height: 1rpx;
+  background: var(--color-border);
+  margin: 24rpx 0;
+}
+
+/* ====== 空状态 ====== */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 120rpx 0;
+}
+
+.empty-state .empty-icon {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 50%;
+  background: var(--color-primary-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24rpx;
+  font-size: 48rpx;
+}
+
+.empty-state .empty-text {
+  color: var(--color-text-tertiary);
+  font-size: 28rpx;
+}

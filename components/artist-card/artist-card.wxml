@@ -1,0 +1,24 @@
+<!--components/artist-card/artist-card.wxml-->
+<view class="artist-card {{layout === 'vertical' ? 'vertical' : 'horizontal'}}" bindtap="onTap">
+  <view class="artist-avatar" style="background: {{artist.avatarColor || '#FFB6C1'}};">
+    <text class="avatar-emoji">{{artist.avatar || '👩‍🎨'}}</text>
+    <view wx:if="{{artist.certified}}" class="certified-badge">✓</view>
+  </view>
+  <view class="artist-info">
+    <view class="artist-name-row">
+      <text class="artist-name">{{artist.name}}</text>
+      <text wx:if="{{artist.isBoss}}" class="boss-badge">老板</text>
+      <text class="artist-title">{{artist.title}}</text>
+    </view>
+    <view class="artist-stats">
+      <text class="stat-item">★ {{artist.rating}}</text>
+      <text class="stat-divider">|</text>
+      <text class="stat-item">{{artist.experience}}年经验</text>
+      <text class="stat-divider">|</text>
+      <text class="stat-item">{{artist.orderCount}}单</text>
+    </view>
+    <view class="artist-specialties" wx:if="{{artist.specialties.length}}">
+      <text wx:for="{{artist.specialties}}" wx:key="*this" class="spec-tag">{{item}}</text>
+    </view>
+  </view>
+</view>

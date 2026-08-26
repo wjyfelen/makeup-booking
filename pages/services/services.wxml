@@ -1,0 +1,41 @@
+<!--pages/services/services.wxml - 服务列表页-->
+<view class="page-services">
+  <!-- 分类标签栏 -->
+  <scroll-view scroll-x class="category-bar" enhanced show-scrollbar="{{false}}">
+    <view
+      wx:for="{{categories}}"
+      wx:key="id"
+      class="cat-item {{activeCategory === item.id ? 'active' : ''}}"
+      data-id="{{item.id}}"
+      bindtap="onCategoryChange"
+    >
+      <text class="cat-icon">{{item.icon}}</text>
+      <text>{{item.name}}</text>
+    </view>
+  </scroll-view>
+
+  <!-- 排序栏 -->
+  <view class="sort-bar">
+    <view class="sort-item {{sortBy === 'default' ? 'active' : ''}}" data-sort="default" bindtap="onSortChange">综合</view>
+    <view class="sort-item {{sortBy === 'price-asc' ? 'active' : ''}}" data-sort="price-asc" bindtap="onSortChange">价格 ↑</view>
+    <view class="sort-item {{sortBy === 'price-desc' ? 'active' : ''}}" data-sort="price-desc" bindtap="onSortChange">价格 ↓</view>
+    <view class="sort-item {{sortBy === 'rating' ? 'active' : ''}}" data-sort="rating" bindtap="onSortChange">评分最高</view>
+  </view>
+
+  <!-- 服务列表 -->
+  <view class="service-list">
+    <service-card
+      wx:for="{{filteredServices}}"
+      wx:key="id"
+      service="{{item}}"
+    />
+  </view>
+
+  <!-- 空状态 -->
+  <view wx:if="{{filteredServices.length === 0}}" class="empty-state">
+    <view class="empty-icon">💄</view>
+    <text class="empty-text">该分类暂无服务</text>
+  </view>
+
+  <view style="height: 40rpx;"></view>
+</view>

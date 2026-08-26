@@ -1,0 +1,85 @@
+<!--pages/detail/detail.wxml - 服务详情页（PRD 3.3）-->
+<view class="page-detail" wx:if="{{service}}">
+  <!-- 顶部图片区 -->
+  <view class="detail-hero" style="background: #FFF0F5;">
+    <text class="hero-emoji">{{service.image || '💄'}}</text>
+    <view wx:if="{{service.hot}}" class="hero-badge">🔥 热门</view>
+  </view>
+
+  <!-- 服务信息（名称/价格/原价/时长/评分/销量/标签） -->
+  <view class="detail-info card">
+    <view class="detail-title">{{service.name}}</view>
+    <view class="detail-tags" wx:if="{{service.tags.length > 0}}">
+      <text wx:for="{{service.tags}}" wx:key="*this" class="tag tag-primary">{{item}}</text>
+    </view>
+    <view class="detail-meta">
+      <view class="meta-item">
+        <text class="meta-label">时长</text>
+        <text class="meta-value">{{durationText}}</text>
+      </view>
+      <view class="meta-item">
+        <text class="meta-label">评分</text>
+        <text class="meta-value">⭐{{service.rating}}</text>
+      </view>
+      <view class="meta-item">
+        <text class="meta-label">已约</text>
+        <text class="meta-value">{{service.sales}}人</text>
+      </view>
+      <view class="meta-item">
+        <text class="meta-label">分类</text>
+        <text class="meta-value">{{categoryName}}</text>
+      </view>
+    </view>
+    <view class="detail-price-row">
+      <view class="detail-price">
+        <text class="price-symbol">¥</text>
+        <text class="price-num">{{service.price}}</text>
+        <text class="price-original" wx:if="{{service.originalPrice > service.price}}">¥{{service.originalPrice}}</text>
+      </view>
+      <view class="detail-desc-inline">{{service.desc}}</view>
+    </view>
+  </view>
+
+  <!-- 服务内容（明细列表，PRD 3.3） -->
+  <view class="card" wx:if="{{service.content.length > 0}}">
+    <view class="block-title">服务内容</view>
+    <view class="content-list">
+      <view class="content-item" wx:for="{{service.content}}" wx:key="*this">
+        <text class="content-check">✓</text>
+        <text class="content-text">{{item}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- 温馨提示（预约须知、改约规则，PRD 3.3） -->
+  <view class="card" wx:if="{{service.notice.length > 0}}">
+    <view class="block-title">温馨提示</view>
+    <view class="notice-list">
+      <text class="notice-text" wx:for="{{service.notice}}" wx:key="*this">· {{item}}</text>
+    </view>
+  </view>
+
+  <!-- 推荐化妆师（擅长该服务） -->
+  <view class="card" wx:if="{{recommendArtists.length > 0}}">
+    <view class="block-title">推荐化妆师</view>
+    <artist-card
+      wx:for="{{recommendArtists}}"
+      wx:key="id"
+      artist="{{item}}"
+      bind:tap="goBookingWithArtist"
+    />
+  </view>
+
+  <!-- 底部固定「立即预约」按钮 -->
+  <view class="bottom-bar">
+    <view class="bottom-price">
+      <text class="price-symbol">¥</text>
+      <text class="price-num">{{service.price}}</text>
+      <text class="bottom-deposit">押金 ¥{{deposit}}</text>
+    </view>
+    <view class="bottom-btn" bindtap="goBooking">立即预约</view>
+  </view>
+
+  <!-- 底部占位 -->
+  <view style="height: 160rpx;"></view>
+</view>

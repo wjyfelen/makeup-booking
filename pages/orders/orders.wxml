@@ -1,0 +1,76 @@
+<!-- pages/orders/orders.wxml - 订单管理页（PRD 3.6） -->
+<view class="orders-page">
+
+  <!-- 状态筛选 -->
+  <scroll-view class="tab-bar" scroll-x="true">
+    <view class="tab-item {{activeTab == item.key ? 'active' : ''}}" wx:for="{{tabs}}" wx:key="key" data-tab="{{item.key}}" bindtap="switchTab">{{item.label}}</view>
+  </scroll-view>
+
+  <!-- 订单列表 -->
+  <view class="order-list">
+    <view class="order-card" wx:for="{{bookings}}" wx:key="id">
+      <!-- 卡头：单号 + 状态 -->
+      <view class="order-header">
+        <text class="order-no">#{{item.id}}</text>
+        <view class="order-status" style="color:{{item.statusColor}}">{{item.statusText}}</view>
+      </view>
+
+      <!-- 服务（单选） -->
+      <view class="order-service">
+        <text class="svc-icon">{{item.service.image}}</text>
+        <view class="svc-info">
+          <text class="svc-name">{{item.service.name}}</text>
+          <text class="svc-sub">服务费 ¥{{item.serviceFee}} · 尾款到店付</text>
+        </view>
+      </view>
+
+      <!-- 化妆师 + 时间 -->
+      <view class="order-meta">
+        <view class="meta-row"><text class="meta-label">化妆师</text><text>{{item.artistName}}</text></view>
+        <view class="meta-row"><text class="meta-label">时间</text><text>{{item.dateLabel}} {{item.startTime}}~{{item.endTime}}</text></view>
+      </view>
+
+      <!-- 押金（主金额） + 尾款 -->
+      <view class="order-money">
+        <view class="money-row">
+          <text class="money-label">押金</text>
+          <text class="money-value" style="color:{{item.depositColor}}">¥{{item.deposit || 50}} · {{item.depositText}}</text>
+        </view>
+        <view class="money-row">
+          <text class="money-label">尾款</text>
+          <text class="money-sub">¥{{item.serviceFee}} 到店付</text>
+        </view>
+      </view>
+
+      <!-- 退款说明（已取消订单，PRD 3.6） -->
+      <view class="refund-desc {{item.depositStatus === 'refunded' ? 'ok' : item.depositStatus === 'unrefunded' ? 'no' : item.depositStatus === 'refunding' ? 'pending' : 'none'}}" wx:if="{{item.status === 'cancelled'}}">{{item.refundDesc}}</view>
+
+      <!-- 备注 -->
+      <view class="order-remark" wx:if="{{item.remark}}">备注：{{item.remark}}</view>
+
+      <!-- 操作按钮 -->
+      <view class="order-actions">
+        <!-- 顾客：待支付 → 去支付（红） -->
+        <view wx:if="{{item.status === 'unpaid' && !isBoss}}" class="action-btn pay" data-id="{{item.id}}" bindtap="onPayBooking">去支付</view>
+
+        <!-- 老板：待确认 → 接单（PRD 4.4） -->
+        <view wx:if="{{item.status === 'pending' && isBoss}}" class="action-btn accept" data-id="{{item.id}}" bindtap="onAcceptOrder">接单</view>
+
+        <!-- 顾客：已确认 → 确认完成（PRD 4.1） -->
+        <view wx:if="{{item.status === 'confirmed' && !isBoss}}" class="action-btn complete" data-id="{{item.id}}" bindtap="onCompleteBooking">完成</view>
+
+        <!-- 待支付/待确认/已确认 → 取消预约 -->
+        <view wx:if="{{item.status === 'unpaid' || item.status === 'pending' || item.status === 'confirmed'}}" class="action-btn cancel" data-id="{{item.id}}" bindtap="onCancelBooking">取消</view>
+
+        <!-- 老板：已取消且押金未退 → 退押金（金，PRD 5.4） -->
+        <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退押金</view>
+      </view>
+    </view>
+
+    <!-- 空状态 -->
+    <view class="empty-state" wx:if="{{bookings.length === 0}}">
+      <text class="empty-icon">📋</text>
+      <text class="empty-text">暂无相关订单</text>
+    </view>
+  </view>
+</view>

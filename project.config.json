@@ -1,0 +1,20 @@
+{
+  "desc": "美妆预约小程序 - 化妆服务在线预约平台",
+  "projectname": "makeup-booking",
+  "appid": "touristappid",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true,
+    "newFeature": true,
+    "autoAudits": false,
+    "coverView": true
+  },
+  "compileType": "miniprogram",
+  "libVersion": "3.3.4",
+  "miniprogramRoot": "./",
+  "cloudfunctionRoot": "cloudfunctions/",
+  "cloudfunctionTemplateRoot": "cloudfunctionTemplate/"
+}

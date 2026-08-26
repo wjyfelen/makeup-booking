@@ -1,0 +1,140 @@
+/* components/artist-card/artist-card.wxss */
+.artist-card.horizontal {
+  display: flex;
+  align-items: center;
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 24rpx;
+  margin-bottom: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.artist-card.vertical {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 32rpx 16rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.artist-avatar {
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.vertical .artist-avatar {
+  margin-bottom: 16rpx;
+}
+
+.avatar-emoji {
+  font-size: 56rpx;
+}
+
+.certified-badge {
+  position: absolute;
+  bottom: 4rpx;
+  right: 4rpx;
+  width: 32rpx;
+  height: 32rpx;
+  background: #C9A96E;
+  color: #fff;
+  border-radius: 50%;
+  font-size: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 4rpx solid #fff;
+}
+
+.artist-info {
+  flex: 1;
+  margin-left: 24rpx;
+}
+
+.vertical .artist-info {
+  margin-left: 0;
+  text-align: center;
+}
+
+.artist-name-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 10rpx;
+}
+
+.vertical .artist-name-row {
+  justify-content: center;
+}
+
+.artist-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #222;
+}
+
+.artist-title {
+  font-size: 20rpx;
+  color: #C9A96E;
+  background: rgba(201, 169, 110, 0.1);
+  padding: 2rpx 12rpx;
+  border-radius: 6rpx;
+}
+
+/* 老板身份标签 */
+.boss-badge {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, #C9A96E, #E8D4A0);
+  padding: 2rpx 14rpx;
+  border-radius: 6rpx;
+}
+
+.artist-stats {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  font-size: 22rpx;
+  color: #999;
+  margin-bottom: 12rpx;
+}
+
+.vertical .artist-stats {
+  justify-content: center;
+}
+
+.stat-item:nth-child(1) {
+  color: #C9A96E;
+  font-weight: 500;
+}
+
+.stat-divider {
+  color: #eee;
+}
+
+.artist-specialties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8rpx;
+}
+
+.vertical .artist-specialties {
+  justify-content: center;
+}
+
+.spec-tag {
+  font-size: 20rpx;
+  color: #D4768E;
+  background: #FBF0F3;
+  padding: 4rpx 14rpx;
+  border-radius: 6rpx;
+}

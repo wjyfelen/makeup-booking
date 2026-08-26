@@ -1,0 +1,26 @@
+<!--components/service-card/service-card.wxml - 服务卡片（PRD 3.2）-->
+<view class="service-card" bindtap="onTap">
+  <view class="card-image" style="background: #FFF0F5;">
+    <text class="card-emoji">{{service.image || '💄'}}</text>
+    <view wx:if="{{service.hot}}" class="hot-badge">HOT</view>
+  </view>
+  <view class="card-body">
+    <view class="card-title">{{service.name}}</view>
+    <view class="card-tags" wx:if="{{service.tags.length > 0}}">
+      <text wx:for="{{service.tags}}" wx:key="*this" class="mini-tag">{{item}}</text>
+    </view>
+    <view class="card-meta">
+      <text>⏱ {{service.duration}}分钟</text>
+      <text>⭐{{service.rating}}</text>
+      <text>已约 {{service.sales}} 人</text>
+    </view>
+    <view class="card-footer">
+      <view class="card-price">
+        <text class="price-symbol">¥</text>
+        <text class="price-num">{{service.price}}</text>
+        <text class="price-original" wx:if="{{service.originalPrice > service.price}}">¥{{service.originalPrice}}</text>
+      </view>
+      <view class="book-btn">预约</view>
+    </view>
+  </view>
+</view>

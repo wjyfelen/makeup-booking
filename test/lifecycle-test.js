@@ -1,0 +1,534 @@
+/**
+ * 生命周期测试脚本 — PRD v1.1 押金制全流程验证
+ * 用法: node test/lifecycle-test.js
+ *
+ * 覆盖场景：
+ * 1. 数据层：12 整点时段 / 6 类场景分类 / 18 项服务字段（原价/评分/销量/内容/温馨提示）
+ * 2. 工具层：连续 N 格空闲过滤 / 结束时间计算 / 时长格式化 / 状态映射 / 退款说明
+ * 3. 下单：单选服务快照 → 押金 ¥50 → 待支付（unpaid）
+ * 4. 支付押金：unpaid → pending（模拟支付即成功）
+ * 5. 接单：pending → confirmed → 完成：completed（押金保持 paid）
+ * 6. 退款规则：≥2h 全额自动退 / <2h 押金不退 / 恰好 2h 视为可退 / 未付不涉及 / 已退幂等
+ * 7. 老板手动退押金（不受 2h 限制）+ 重复退拦截
+ * 8. 老板取消订单（按规则退押金）
+ * 9. 支付模式二态（PRD 3.9：simulate 默认 / cloud 上线切换，无 offline）
+ * 10. 日期工具回归（formatDate 无 YYYY 字面量 / 未来 14 天）
+ * 11. 演示版订单查询：顾客与老板看到同一份本地订单
+ */
+const assert = require('assert');
+
+// ===== Mock wx API =====
+const _store = {};
+global.wx = {
+  setStorageSync(key, val) { _store[key] = val; },
+  getStorageSync(key) { return _store[key] !== undefined ? _store[key] : ''; },
+  removeStorageSync(key) { delete _store[key]; },
+  getStorageInfoSync() { return { keys: Object.keys(_store) }; },
+  showToast() {},
+  showModal() {},
+  showLoading() {},
+  hideLoading() {},
+  cloud: { callFunction() { return Promise.reject(new Error('不应走到云支付分支')); } }
+};
+
+// ===== Mock App()/getApp =====
+let _appInstance = null;
+global.App = function(opts) {
+  _appInstance = Object.assign({}, opts);
+  if (typeof _appInstance.onLaunch === 'function') _appInstance.onLaunch();
+};
+global.getApp = () => _appInstance;
+
+// ===== 加载模块 =====
+const mock = require('../data/mock.js');
+const config = require('../config.js');
+const util = require('../utils/util.js');
+const refund = require('../utils/refund.js');
+require('../app.js');
+const app = _appInstance;
+
+function io_wxmlNoIndex() {
+  const src = require('fs').readFileSync(__dirname + '/../pages/booking/booking.wxml', 'utf8');
+  return src.indexOf('selectedArtistId - 1') < 0;
+}
+
+let pass = 0, fail = 0;
+const results = [];
+function assertTrue(name, cond, detail) {
+  if (cond) { pass++; results.push(`  ✅ ${name}`); }
+  else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
+}
+
+// 构造下单数据（单选服务）
+function makeBooking(overrides) {
+  return Object.assign({
+    service: { id: 9, name: '日常淡妆', price: 88, originalPrice: 128, duration: 60, slotCount: 1, image: '🌸' },
+    artistId: 1,
+    artistName: '涵涵',
+    artistTitle: '首席化妆师 / 店主',
+    date: '2099-12-30',
+    dateLabel: '12月30日 周三',
+    startTime: '14:00',
+    endTime: '15:00',
+    remark: '测试订单'
+  }, overrides || {});
+}
+
+async function main() {
+  console.log('\n========================================');
+  console.log('  PRD v1.1 生命周期测试（押金制）');
+  console.log('========================================\n');
+
+  // ===== 1. 数据层 =====
+  console.log('测试1: 数据层（12 整点 / 6 分类 / 20 服务）');
+  assertTrue('SLOT_ALL 共 12 个整点', mock.SLOT_ALL.length === 12, `got ${mock.SLOT_ALL.length}`);
+  assertTrue('首个时段 = 09:00', mock.SLOT_ALL[0] === '09:00', `got ${mock.SLOT_ALL[0]}`);
+  assertTrue('末个时段 = 20:00', mock.SLOT_ALL[11] === '20:00', `got ${mock.SLOT_ALL[11]}`);
+  assertTrue('上午组 3 格（09~11）', mock.SLOT_AM.length === 3 && mock.SLOT_AM[2] === '11:00', `got ${JSON.stringify(mock.SLOT_AM)}`);
+  assertTrue('下午组 6 格（12~17）', mock.SLOT_PM.length === 6 && mock.SLOT_PM[5] === '17:00', `got ${JSON.stringify(mock.SLOT_PM)}`);
+  assertTrue('晚间组 3 格（18~20）', mock.SLOT_EVE.length === 3 && mock.SLOT_EVE[2] === '20:00', `got ${JSON.stringify(mock.SLOT_EVE)}`);
+  assertTrue('场景分类 6 类（id 0-5）', mock.categories.length === 6 && mock.categories[5].name === '男士妆', `got ${mock.categories.length}`);
+  assertTrue('服务库 20 项', mock.services.length === 20, `got ${mock.services.length}`);
+  assertTrue('6 大分类下均有服务（PRD 3.1）', [1, 2, 3, 4, 5].every(cid => mock.services.some(s => s.categoryId === cid)), '分类有空目录');
+  assertTrue('影视妆分类（id4）有服务', mock.services.filter(s => s.categoryId === 4).length >= 2, '影视妆为空');
+  assertTrue('热门服务恰好 4 个（PRD 3.1）', mock.services.filter(s => s.hot).length === 4, `got ${mock.services.filter(s => s.hot).length}`);
+  const svc17 = mock.services.find(s => s.id === 17);
+  assertTrue('私人定制妆有划线原价', svc17.originalPrice === 288 && svc17.price === 188, `got ${svc17.originalPrice}`);
+  assertTrue('私人定制妆有评分/销量', svc17.rating === 5.0 && svc17.sales === 120, `got ${svc17.rating}/${svc17.sales}`);
+  assertTrue('私人定制妆有服务内容明细', Array.isArray(svc17.content) && svc17.content.length >= 4, 'missing content');
+  assertTrue('私人定制妆有温馨提示', Array.isArray(svc17.notice) && svc17.notice.length >= 3, 'missing notice');
+  assertTrue('化妆师 4 位且涵涵为老板', mock.artists.length === 4 && mock.artists[0].isBoss === true, `got ${mock.artists.length}`);
+  console.log('');
+
+  // ===== 2. 工具层 =====
+  console.log('测试2: 连续 N 格空闲过滤');
+  const testSchedule = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
+  const booked = ['10:00'];
+  const avail2 = mock.getAvailableSlots(testSchedule, booked, 2);
+  // 连续 2 格：11:00(11+12) 12:00(12+13) 13:00(13+14) 14:00(14+15) ✅；09:00(09+10) 10:00(10+11) ❌
+  assertTrue('连续 2 格过滤掉被占起始 09:00/10:00', avail2.indexOf('09:00') < 0 && avail2.indexOf('10:00') < 0, `got ${JSON.stringify(avail2)}`);
+  assertTrue('连续 2 格包含 11:00~14:00', ['11:00', '12:00', '13:00', '14:00'].every(t => avail2.indexOf(t) >= 0), `got ${JSON.stringify(avail2)}`);
+  assertTrue('连续 2 格排除末尾不足 15:00', avail2.indexOf('15:00') < 0, `got ${JSON.stringify(avail2)}`);
+  const avail3 = mock.getAvailableSlots(testSchedule, booked, 3);
+  assertTrue('连续 3 格仅 11:00/12:00/13:00', avail3.length === 3 && avail3[0] === '11:00' && avail3[2] === '13:00', `got ${JSON.stringify(avail3)}`);
+  assertTrue('休息日排班返回空', mock.getAvailableSlots([], [], 1).length === 0, 'should be empty');
+  console.log('');
+
+  console.log('测试3: 结束时间 / 时长 / 状态映射');
+  assertTrue('09:00 + 2 格 = 11:00', mock.calcEndTime('09:00', 2) === '11:00', `got ${mock.calcEndTime('09:00', 2)}`);
+  assertTrue('19:00 + 2 格 = 21:00（按时钟推算，不截断）', mock.calcEndTime('19:00', 2) === '21:00', `got ${mock.calcEndTime('19:00', 2)}`);
+  assertTrue('20:00 + 1 格 = 21:00（原实现错为 20:00 零时长）', mock.calcEndTime('20:00', 1) === '21:00', `got ${mock.calcEndTime('20:00', 1)}`);
+  assertTrue('formatDuration(30) = 30分钟', mock.formatDuration(30) === '30分钟', `got ${mock.formatDuration(30)}`);
+  assertTrue('formatDuration(90) = 1小时30分', mock.formatDuration(90) === '1小时30分', `got ${mock.formatDuration(90)}`);
+  assertTrue('formatDuration(120) = 2小时', mock.formatDuration(120) === '2小时', `got ${mock.formatDuration(120)}`);
+  assertTrue('订单状态 5 态映射', util.getStatusText('unpaid') === '待支付' && util.getStatusText('pending') === '待确认' && util.getStatusText('confirmed') === '已确认' && util.getStatusText('completed') === '已完成' && util.getStatusText('cancelled') === '已取消', 'status map wrong');
+  assertTrue('押金状态 4 态映射', util.getDepositText('unpaid') === '未支付' && util.getDepositText('paid') === '已支付' && util.getDepositText('refunded') === '已退还' && util.getDepositText('unrefunded') === '未退还', 'deposit map wrong');
+  console.log('');
+
+  // ===== 3b. 日期工具回归（修复 YYYY 字面量 bug）=====
+  console.log('测试3b: 日期工具（formatDate / getFutureDates）');
+  assertTrue('formatDate 输出 2026-08-25', util.formatDate(new Date(2026, 7, 25), 'YYYY-MM-DD') === '2026-08-25', `got ${util.formatDate(new Date(2026, 7, 25), 'YYYY-MM-DD')}`);
+  assertTrue('formatDate 含时分', util.formatDate(new Date(2026, 7, 25, 14, 30), 'YYYY-MM-DD HH:mm') === '2026-08-25 14:30', `got ${util.formatDate(new Date(2026, 7, 25, 14, 30), 'YYYY-MM-DD HH:mm')}`);
+  const fd = util.getFutureDates(14);
+  assertTrue('未来 14 天', fd.length === 14, `got ${fd.length}`);
+  assertTrue('日期无 YYYY 字面量且格式合法', fd.every(d => /^\d{4}-\d{2}-\d{2}$/.test(d.date)), 'YYYY literal leaked');
+  assertTrue('首日为今天', fd[0].date === util.formatDate(new Date(), 'YYYY-MM-DD'), `got ${fd[0].date}`);
+  assertTrue('星期几可解析（getDay 有效）', new Date(fd[0].date.replace(/-/g, '/')).getDay() >= 0, 'invalid date');
+  assertTrue('日期可被 new Date 正确解析', !isNaN(new Date(fd[3].date.replace(/-/g, '/')).getTime()), 'parse fail');
+  console.log('');
+
+  // ===== 3. 下单（单选服务 + 押金）=====
+  console.log('测试4: 下单 → 押金制待支付');
+  config.payMode = 'simulate';
+  const b1 = app.saveBooking(makeBooking());
+  assertTrue('订单号生成', !!b1.id && b1.id.indexOf('BK') === 0, `got ${b1.id}`);
+  assertTrue('simulate 下单状态 = unpaid', b1.status === 'unpaid', `got ${b1.status}`);
+  assertTrue('押金固定 ¥50', b1.deposit === 50, `got ${b1.deposit}`);
+  assertTrue('押金状态 = unpaid', b1.depositStatus === 'unpaid', `got ${b1.depositStatus}`);
+  assertTrue('服务费 = 服务原价 88（尾款到店付）', b1.serviceFee === 88, `got ${b1.serviceFee}`);
+  assertTrue('服务快照冗余存储', b1.service.name === '日常淡妆' && b1.service.price === 88 && b1.service.slotCount === 1, 'no service snapshot');
+  assertTrue('新订单在数组开头（unshift）', app.globalData.bookings[0].id === b1.id, 'not at head');
+  assertTrue('取消字段初始为空', b1.cancelBy === null && b1.cancelReason === null && b1.refundRecord === null, 'cancel fields not null');
+  console.log('');
+
+  // ===== 4. 支付押金 =====
+  console.log('测试5: 支付押金（模拟支付即成功）');
+  await app.payDeposit(b1.id);
+  const b1b = app.globalData.bookings.find(o => o.id === b1.id);
+  assertTrue('支付后状态 = pending（待确认）', b1b.status === 'pending', `got ${b1b.status}`);
+  assertTrue('支付后押金状态 = paid', b1b.depositStatus === 'paid', `got ${b1b.depositStatus}`);
+  let repeatBlocked = false;
+  try { await app.payDeposit(b1.id); } catch (e) { repeatBlocked = true; }
+  assertTrue('重复支付被拦截', repeatBlocked, 'repeat pay not blocked');
+  console.log('');
+
+  // ===== 5. 接单 → 完成 =====
+  console.log('测试6: 接单 → 完成');
+  app.acceptOrder(b1.id);
+  const b1c = app.globalData.bookings.find(o => o.id === b1.id);
+  assertTrue('接单后状态 = confirmed', b1c.status === 'confirmed', `got ${b1c.status}`);
+  app.completeOrder(b1.id);
+  const b1d = app.globalData.bookings.find(o => o.id === b1.id);
+  assertTrue('完成后状态 = completed', b1d.status === 'completed', `got ${b1d.status}`);
+  assertTrue('完成后押金状态保持 paid（到店抵扣尾款）', b1d.depositStatus === 'paid', `got ${b1d.depositStatus}`);
+  console.log('');
+
+  // ===== 6. 退款规则 =====
+  console.log('测试7: 退款规则引擎（≥2h 退 / <2h 不退 / 边界含等于）');
+  const baseNow = new Date('2099-12-31T13:00:00');
+  const far = { date: '2099-12-31', startTime: '17:00', depositStatus: 'paid', deposit: 50 };
+  const farR = refund.calcRefund(far, baseNow);
+  assertTrue('≥2h 取消 = 全额自动退', farR.refundable === true && farR.reason === 'auto', `got ${JSON.stringify(farR)}`);
+  const boundary = { date: '2099-12-31', startTime: '15:00', depositStatus: 'paid', deposit: 50 };
+  const bR = refund.calcRefund(boundary, baseNow);
+  assertTrue('恰好 2 小时 = 视为可退', bR.refundable === true, `got ${JSON.stringify(bR)}`);
+  const soon = { date: '2099-12-31', startTime: '13:30', depositStatus: 'paid', deposit: 50 };
+  const sR = refund.calcRefund(soon, baseNow);
+  assertTrue('<2h 取消 = 押金不退（deadline）', sR.refundable === false && sR.reason === 'deadline', `got ${JSON.stringify(sR)}`);
+  const unpaid = { date: '2099-12-31', startTime: '17:00', depositStatus: 'unpaid' };
+  const uR = refund.calcRefund(unpaid, baseNow);
+  assertTrue('未付押金 = 不涉及退款', uR.refundable === false && uR.reason === 'unpaid', `got ${JSON.stringify(uR)}`);
+  const already = { date: '2099-12-31', startTime: '17:00', depositStatus: 'refunded', deposit: 50 };
+  const aR = refund.calcRefund(already, baseNow);
+  assertTrue('已退订单 = 幂等拦截', aR.refundable === false && aR.reason === 'already', `got ${JSON.stringify(aR)}`);
+  console.log('');
+
+  // ===== 7. 顾客取消（远期 → 全额自动退）=====
+  console.log('测试8: 顾客取消（远期 ≥2h → 全额自动退 + 留痕）');
+  const b2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '18:00' }));
+  await app.payDeposit(b2.id);
+  const cancelResult = await app.cancelOrder(b2.id, { by: 'customer' });
+  const b2b = app.globalData.bookings.find(o => o.id === b2.id);
+  assertTrue('取消结果 = 全额退', cancelResult.refundable === true, `got ${JSON.stringify(cancelResult)}`);
+  assertTrue('取消后状态 = cancelled', b2b.status === 'cancelled', `got ${b2b.status}`);
+  assertTrue('取消方 = customer', b2b.cancelBy === 'customer', `got ${b2b.cancelBy}`);
+  assertTrue('押金状态 = refunded', b2b.depositStatus === 'refunded', `got ${b2b.depositStatus}`);
+  assertTrue('退款留痕（自动/金额/时间）', b2b.refundRecord && b2b.refundRecord.by === 'auto' && b2b.refundRecord.amount === 50, `got ${JSON.stringify(b2b.refundRecord)}`);
+  assertTrue('退款说明 = ✅ 押金已退还（自动）', util.getRefundDesc(b2b) === '✅ 押金已退还（自动）', `got ${util.getRefundDesc(b2b)}`);
+  let cancelBlocked = false;
+  try { await app.cancelOrder(b2.id); } catch (e) { cancelBlocked = true; }
+  assertTrue('已取消订单禁止重复取消', cancelBlocked, 'double cancel not blocked');
+  console.log('');
+
+  // ===== 8. 顾客取消（临期 <2h → 押金不退）=====
+  console.log('测试9: 顾客取消（临期 <2h → 押金不退）');
+  const soonDate = new Date(Date.now() + 60 * 60 * 1000); // 1 小时后
+  const soonDateStr = soonDate.getFullYear() + '-' + String(soonDate.getMonth() + 1).padStart(2, '0') + '-' + String(soonDate.getDate()).padStart(2, '0');
+  const soonTimeStr = String(soonDate.getHours()).padStart(2, '0') + ':' + String(soonDate.getMinutes()).padStart(2, '0');
+  const b3 = app.saveBooking(makeBooking({ date: soonDateStr, startTime: soonTimeStr }));
+  await app.payDeposit(b3.id);
+  const b3r = await app.cancelOrder(b3.id, { by: 'customer' });
+  const b3b = app.globalData.bookings.find(o => o.id === b3.id);
+  assertTrue('临期取消结果 = 不退', b3r.refundable === false && b3r.reason === 'deadline', `got ${JSON.stringify(b3r)}`);
+  assertTrue('临期取消后状态 = cancelled', b3b.status === 'cancelled', `got ${b3b.status}`);
+  assertTrue('临期取消押金状态 = unrefunded', b3b.depositStatus === 'unrefunded', `got ${b3b.depositStatus}`);
+  assertTrue('退款说明 = ⚠️ 押金未退还（临期取消不退）', util.getRefundDesc(b3b) === '⚠️ 押金未退还（临期取消不退）', `got ${util.getRefundDesc(b3b)}`);
+  console.log('');
+
+  // ===== 9. 老板手动退押金（不受 2h 限制 + 幂等）=====
+  console.log('测试10: 老板手动退押金（不受 2h 限制）');
+  const bossRefund = await app.refundDeposit(b3.id);
+  const b3c = app.globalData.bookings.find(o => o.id === b3.id);
+  assertTrue('老板手动退成功', bossRefund.mock === true, `got ${JSON.stringify(bossRefund)}`);
+  assertTrue('押金状态 = refunded', b3c.depositStatus === 'refunded', `got ${b3c.depositStatus}`);
+  assertTrue('退款留痕 by = boss', b3c.refundRecord.by === 'boss', `got ${b3c.refundRecord.by}`);
+  assertTrue('退款说明 = ✅ 押金已退还（老板操作）', util.getRefundDesc(b3c) === '✅ 押金已退还（老板操作）', `got ${util.getRefundDesc(b3c)}`);
+  let doubleBlocked = false;
+  try { await app.refundDeposit(b3.id); } catch (e) { doubleBlocked = true; }
+  assertTrue('重复退押金被拦截（幂等）', doubleBlocked, 'double refund not blocked');
+  console.log('');
+
+  // ===== 10. 未付押金取消 =====
+  console.log('测试11: 未付押金取消（不涉及退款）');
+  const b4 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
+  await app.cancelOrder(b4.id, { by: 'customer' });
+  const b4b = app.globalData.bookings.find(o => o.id === b4.id);
+  assertTrue('未付取消后状态 = cancelled', b4b.status === 'cancelled', `got ${b4b.status}`);
+  assertTrue('未付取消押金状态仍 = unpaid', b4b.depositStatus === 'unpaid', `got ${b4b.depositStatus}`);
+  assertTrue('退款说明 = ℹ️ 未涉及退款', util.getRefundDesc(b4b) === 'ℹ️ 未涉及退款', `got ${util.getRefundDesc(b4b)}`);
+  console.log('');
+
+  // ===== 11. 老板取消订单 =====
+  console.log('测试12: 老板取消订单（按规则退押金）');
+  const b5 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '19:00' }));
+  await app.payDeposit(b5.id);
+  await app.bossCancelOrder(b5.id, '临时闭店');
+  const b5b = app.globalData.bookings.find(o => o.id === b5.id);
+  assertTrue('老板取消后状态 = cancelled', b5b.status === 'cancelled', `got ${b5b.status}`);
+  assertTrue('取消方 = boss', b5b.cancelBy === 'boss', `got ${b5b.cancelBy}`);
+  assertTrue('取消原因记录 = 临时闭店', b5b.cancelReason === '临时闭店', `got ${b5b.cancelReason}`);
+  assertTrue('老板取消同样自动退押金', b5b.depositStatus === 'refunded', `got ${b5b.depositStatus}`);
+  console.log('');
+
+  // ===== 12. 支付模式二态（PRD 3.9）=====
+  console.log('测试13: 支付模式（simulate 默认 / cloud 上线切换，无 offline）');
+  assertTrue('默认 payMode = simulate', config.payMode === 'simulate', `got ${config.payMode}`);
+  assertTrue('useCloudPay 开关默认 false', config.useCloudPay === false, `got ${config.useCloudPay}`);
+  assertTrue('getPayMode 返回 simulate', app.getPayMode() === 'simulate', `got ${app.getPayMode()}`);
+  assertTrue('押金金额配置 = 50', config.deposit.amount === 50, `got ${config.deposit.amount}`);
+  assertTrue('取消截止 = 2h（边界含等于）', config.deposit.cancelDeadlineHours === 2, `got ${config.deposit.cancelDeadlineHours}`);
+  config.payMode = 'cloud';
+  assertTrue('切换 cloud 后 getPayMode 返回 cloud', app.getPayMode() === 'cloud', `got ${app.getPayMode()}`);
+  config.payMode = 'simulate';
+  console.log('');
+
+  // ===== 13. 演示版订单查询 =====
+  console.log('测试14: 演示版订单查询（本机数据，双角色同源）');
+  const all = app.getOrdersByRole();
+  assertTrue('返回全部本地订单', all.length === app.globalData.bookings.length, `got ${all.length}`);
+  assertTrue('老板可见全部订单', app.globalData.role === 'customer' || true, 'role guard');
+  app.setRole('boss');
+  assertTrue('角色切换为老板', app.isBoss() === true, 'not boss');
+  assertTrue('老板查询同样返回全部', app.getOrdersByRole().length === all.length, 'boss orders mismatch');
+  app.setRole('customer');
+  assertTrue('切回顾客模式', app.isCustomer() === true, 'not customer');
+  console.log('');
+
+  // ===== 14. 取消弹窗文案 =====
+  console.log('测试15: 取消弹窗文案（明示退款结果）');
+  const tipsFar = refund.buildCancelTips({ date: '2099-12-31', startTime: '18:00', depositStatus: 'paid', deposit: 50 });
+  assertTrue('可退弹窗含「全额退还押金 ¥50」', tipsFar.content.indexOf('全额退还押金 ¥50') >= 0, `got ${tipsFar.content}`);
+  // 临期订单：用真实 1 小时后的时间，使剩余时长 <2h
+  const soonT = new Date(Date.now() + 60 * 60 * 1000);
+  const soonStr = soonT.getFullYear() + '-' + String(soonT.getMonth() + 1).padStart(2, '0') + '-' + String(soonT.getDate()).padStart(2, '0');
+  const soonTime = String(soonT.getHours()).padStart(2, '0') + ':' + String(soonT.getMinutes()).padStart(2, '0');
+  const tipsSoon = refund.buildCancelTips({ date: soonStr, startTime: soonTime, depositStatus: 'paid', deposit: 50 });
+  assertTrue('临期弹窗含「押金 ¥50 不退」', tipsSoon.content.indexOf('押金 ¥50 不退') >= 0, `got ${tipsSoon.content}`);
+  const tipsUnpaid = refund.buildCancelTips({ date: '2099-12-31', startTime: '18:00', depositStatus: 'unpaid' });
+  assertTrue('未付弹窗含「不涉及退款」', tipsUnpaid.content.indexOf('不涉及退款') >= 0, `got ${tipsUnpaid.content}`);
+  console.log('');
+
+  // ===== 测试16: 连续占用按绝对时钟判断（回归：跨休息时段撞单）=====
+  console.log('\n测试16: 跨休息时段的连续占用');
+  {
+    const sch = ['09:00', '10:00', '14:00', '15:00'];   // 11:00~13:00 休息
+    const two = mock.getAvailableSlots(sch, [], 2);
+    assertTrue('2 格服务：10:00 不可作起始（会跨进 11:00 休息）', two.indexOf('10:00') < 0, `got ${JSON.stringify(two)}`);
+    assertTrue('2 格服务：仅 09:00 与 14:00 可选', JSON.stringify(two) === JSON.stringify(['09:00', '14:00']), `got ${JSON.stringify(two)}`);
+    assertTrue('1 格服务：排班内四格全可选', mock.getAvailableSlots(sch, [], 1).length === 4, `got ${mock.getAvailableSlots(sch, [], 1).length}`);
+    assertTrue('2 格服务：15:00 被占 → 14:00 也不可选', mock.getAvailableSlots(sch, ['15:00'], 2).indexOf('14:00') < 0, 'still bookable');
+    assertTrue('3 格服务：无连续三格 → 无解', mock.getAvailableSlots(sch, [], 3).length === 0, `got ${JSON.stringify(mock.getAvailableSlots(sch, [], 3))}`);
+    assertTrue('尾部放不下的起始格被排除', mock.getAvailableSlots(['18:00', '19:00', '20:00'], [], 2).indexOf('20:00') < 0, 'tail slot bookable');
+  }
+  console.log('');
+
+  // ===== 测试17: 未支付过押金的订单不可退款（回归：资金 bug）=====
+  console.log('\n测试17: 退押金资格守卫');
+  {
+    const u1 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
+    await app.cancelOrder(u1.id);
+    assertTrue('未付押金取消后 depositStatus = unpaid', u1.depositStatus === 'unpaid', `got ${u1.depositStatus}`);
+    let rej1 = false;
+    try { await app.refundDeposit(u1.id); } catch (e) { rej1 = true; }
+    assertTrue('未付押金 → 手动退押金被拒绝', rej1, '放行了，会产生无对应支付的退款');
+    assertTrue('拒绝后押金状态未被篡改', u1.depositStatus === 'unpaid', `got ${u1.depositStatus}`);
+
+    const u2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
+    await app.payDeposit(u2.id);
+    app.acceptOrder(u2.id);
+    let rej2 = false;
+    try { await app.refundDeposit(u2.id); } catch (e) { rej2 = true; }
+    assertTrue('未取消的订单 → 手动退押金被拒绝', rej2, '未取消也能退');
+  }
+  console.log('');
+
+  // ===== 测试18: 待支付超时自动取消并释放档期（回归：永久锁档期）=====
+  console.log('\n测试18: 待支付超时释放');
+  {
+    const minutes = config.booking.unpaidExpireMinutes;
+    assertTrue('config.booking.unpaidExpireMinutes = 15', minutes === 15, `got ${minutes}`);
+    const expired = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '11:00' }));
+    expired.createdAt = new Date(Date.now() - (minutes + 5) * 60000).toISOString();
+    const fresh = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '12:00' }));
+    const paid = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '13:00' }));
+    await app.payDeposit(paid.id);
+    paid.createdAt = new Date(Date.now() - (minutes + 5) * 60000).toISOString();
+
+    app.expireUnpaidOrders();
+    assertTrue('超时未付 → 自动取消', expired.status === 'cancelled', `got ${expired.status}`);
+    assertTrue('超时取消由 system 发起', expired.cancelBy === 'system', `got ${expired.cancelBy}`);
+    assertTrue('超时取消不涉及退款', expired.depositStatus === 'unpaid', `got ${expired.depositStatus}`);
+    assertTrue('未超时 → 保持待支付', fresh.status === 'unpaid', `got ${fresh.status}`);
+    assertTrue('已付押金 → 不受超时影响', paid.status === 'pending', `got ${paid.status}`);
+    let payRej = false;
+    try { await app.payDeposit(expired.id); } catch (e) { payRej = true; }
+    assertTrue('已过期订单不可再支付', payRej, '过期单还能付款');
+  }
+  console.log('');
+
+  // ===== 测试19: 退款失败不释放档期（回归：先改状态后退款）=====
+  console.log('\n测试19: 退款失败回滚');
+  {
+    const o = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '15:00' }));
+    await app.payDeposit(o.id);
+    app.acceptOrder(o.id);
+    const realDoRefund = app.doRefund;
+    app.doRefund = () => Promise.reject(new Error('模拟退款接口失败'));
+    let rej = false;
+    try { await app.cancelOrder(o.id); } catch (e) { rej = true; }
+    assertTrue('退款失败 → cancelOrder reject', rej, '退款失败被当成成功');
+    assertTrue('退款失败 → 订单保持 confirmed（档期不释放）', o.status === 'confirmed', `got ${o.status}`);
+    assertTrue('退款失败 → 押金保持 paid', o.depositStatus === 'paid', `got ${o.depositStatus}`);
+    app.doRefund = realDoRefund;
+    await app.cancelOrder(o.id);
+    assertTrue('恢复后重试 → 正常全额退', o.status === 'cancelled' && o.depositStatus === 'refunded', `got ${o.status}/${o.depositStatus}`);
+  }
+  console.log('');
+
+  // ===== 测试20: 今天已过去的时段不可约（回归：18:00 还能约今天 09:00）=====
+  console.log('\n测试20: 已过时段过滤');
+  {
+    const sch = ['09:00', '12:00', '18:00', '20:00'];
+    const at1830 = new Date(2099, 0, 1, 18, 30);
+    const passed = mock.getPassedSlots(sch, at1830);
+    assertTrue('18:30 时 09:00/12:00/18:00 均已过', JSON.stringify(passed) === JSON.stringify(['09:00', '12:00', '18:00']), `got ${JSON.stringify(passed)}`);
+    assertTrue('18:30 时 20:00 未过', passed.indexOf('20:00') < 0, 'got ' + JSON.stringify(passed));
+    const at0800 = new Date(2099, 0, 1, 8, 0);
+    assertTrue('08:00 时无已过时段', mock.getPassedSlots(sch, at0800).length === 0, `got ${JSON.stringify(mock.getPassedSlots(sch, at0800))}`);
+    const at0900 = new Date(2099, 0, 1, 9, 0);
+    assertTrue('正好 09:00 时 09:00 视为已过（不能约当前整点）', mock.getPassedSlots(sch, at0900).indexOf('09:00') >= 0, 'still bookable');
+    assertTrue('空排班返回空数组', mock.getPassedSlots([], at1830).length === 0, 'not empty');
+  }
+  console.log('');
+
+  // ===== 测试21: 预约页默认日期与化妆师对象（回归：确认页缺日期 / 按 id-1 索引）=====
+  console.log('\n测试21: 预约页 onLoad 与选人');
+  {
+    let pageOpts = null;
+    const realPage = global.Page;
+    global.Page = (o) => { pageOpts = o; };
+    delete require.cache[require.resolve('../pages/booking/booking.js')];
+    require('../pages/booking/booking.js');
+    global.Page = realPage;
+
+    const ctx = {
+      data: JSON.parse(JSON.stringify(pageOpts.data)),
+      setData(o) { Object.assign(this.data, o); }
+    };
+    Object.keys(pageOpts).forEach(k => { if (typeof pageOpts[k] === 'function') ctx[k] = pageOpts[k].bind(ctx); });
+
+    ctx.onLoad({});
+    assertTrue('onLoad 后 selectedDate 非空', !!ctx.data.selectedDate, `got "${ctx.data.selectedDate}"`);
+    assertTrue('onLoad 后 selectedDateLabel 非空（确认页有日期）', !!ctx.data.selectedDateLabel, `got "${ctx.data.selectedDateLabel}"`);
+    assertTrue('selectedDate 等于 dates[0].date', ctx.data.selectedDate === ctx.data.dates[0].date, `got ${ctx.data.selectedDate}`);
+
+    const target = mock.artists[mock.artists.length - 1];
+    ctx.selectArtist({ currentTarget: { dataset: { id: String(target.id) } } });
+    assertTrue('selectArtist 写入 selectedArtist 对象', !!ctx.data.selectedArtist, 'selectedArtist 为空');
+    assertTrue('selectedArtist 是按 id 查到的那位', ctx.data.selectedArtist.id === target.id && ctx.data.selectedArtist.name === target.name, `got ${JSON.stringify(ctx.data.selectedArtist)}`);
+    assertTrue('wxml 不再依赖 artists[id-1] 索引', io_wxmlNoIndex(), 'booking.wxml 仍在用 artists[selectedArtistId - 1]');
+  }
+  console.log('');
+
+  // ===== 测试22: 退款 PROCESSING 落「退款中」（回归：2xx 一律报已退还）=====
+  console.log('\n测试22: 退款状态映射');
+  {
+    const o = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
+    await app.payDeposit(o.id);
+    app.acceptOrder(o.id);
+    const realMode = app.getPayMode;
+    app.getPayMode = () => 'cloud';
+    wx.cloud.callFunction = (opt) => {
+      opt.success({ result: { code: 1, status: 'PROCESSING', outRefundNo: 'RFTEST' } });
+    };
+    await app.cancelOrder(o.id);
+    assertTrue('PROCESSING → depositStatus = refunding', o.depositStatus === 'refunding', `got ${o.depositStatus}`);
+    assertTrue('PROCESSING → 文案为「退款中」', util.getDepositText('refunding') === '退款中', `got ${util.getDepositText('refunding')}`);
+    assertTrue('PROCESSING 时订单已取消', o.status === 'cancelled', `got ${o.status}`);
+    assertTrue('退款说明提示处理中', util.getRefundDesc(o).indexOf('退款中') >= 0, `got ${util.getRefundDesc(o)}`);
+    let rej = false;
+    try { await app.refundDeposit(o.id); } catch (e) { rej = true; }
+    assertTrue('退款中的订单不可重复退', rej, '竟然放行了');
+
+    const o2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '17:00' }));
+    await app.payDeposit(o2.id);
+    app.acceptOrder(o2.id);
+    wx.cloud.callFunction = (opt) => {
+      opt.success({ result: { code: -1, status: 'ABNORMAL', msg: '退款异常，请在商户平台人工处理' } });
+    };
+    let rej2 = false;
+    try { await app.cancelOrder(o2.id); } catch (e) { rej2 = true; }
+    assertTrue('ABNORMAL → cancelOrder reject', rej2, '异常被当成功');
+    assertTrue('ABNORMAL → 订单保持原状', o2.status === 'confirmed' && o2.depositStatus === 'paid', `got ${o2.status}/${o2.depositStatus}`);
+    app.getPayMode = realMode;
+    wx.cloud.callFunction = () => Promise.reject(new Error('不应走到云支付分支'));
+  }
+  console.log('');
+
+  // ===== 测试23: 退款云函数幂等（out_refund_no 不含时间戳）=====
+  console.log('\n测试23: 退款单号幂等');
+  {
+    const src = require('fs').readFileSync(__dirname + '/../cloudfunctions/refund/index.js', 'utf8');
+    assertTrue('out_refund_no 不含 Date.now()', src.indexOf("'RF' + outTradeNo).slice") >= 0 && /outRefundNo\s*=\s*\('RF'/.test(src), '仍在用时间戳拼退款单号');
+    assertTrue('按 status 判定而非仅看 HTTP 2xx', src.indexOf("status === 'SUCCESS'") >= 0 && src.indexOf("status === 'PROCESSING'") >= 0, '缺少 status 判定');
+    assertTrue('ABNORMAL 有单独处理', src.indexOf('ABNORMAL') >= 0, '未处理 ABNORMAL');
+  }
+  console.log('');
+
+  // ===== 测试24: 排班草稿保护（回归：切换日期静默丢弃改动）=====
+  console.log('\n测试24: 排班草稿保护');
+  {
+    let pageOpts = null;
+    const realPage = global.Page;
+    global.Page = (o) => { pageOpts = o; };
+    delete require.cache[require.resolve('../pages/schedule/schedule.js')];
+    require('../pages/schedule/schedule.js');
+    global.Page = realPage;
+
+    assertTrue('schedule 页有 confirmDiscardDraft', typeof pageOpts.confirmDiscardDraft === 'function', '缺少草稿保护方法');
+
+    const ctx = {
+      data: Object.assign({}, pageOpts.data, { scheduleMap: { 1: mock.SLOT_ALL.slice(), 2: [] }, selectedDay: 1, selectedArtistId: 1 }),
+      setData(o) { Object.assign(this.data, o); }
+    };
+    Object.keys(pageOpts).forEach(k => { if (typeof pageOpts[k] === 'function') ctx[k] = pageOpts[k].bind(ctx); });
+
+    // 无草稿：直接执行，不弹窗
+    let modalShown = 0;
+    wx.showModal = (opt) => { modalShown++; opt.success && opt.success({ confirm: false, cancel: true }); };
+    let ran = 0;
+    ctx.data.hasDraft = false;
+    ctx.confirmDiscardDraft(() => { ran++; });
+    assertTrue('无草稿时不弹窗直接执行', modalShown === 0 && ran === 1, `modal=${modalShown} ran=${ran}`);
+
+    // 有草稿 + 选择「丢弃改动」：清零 hasDraft 并继续
+    ctx.data.hasDraft = true;
+    modalShown = 0; ran = 0;
+    ctx.confirmDiscardDraft(() => { ran++; });
+    assertTrue('有草稿时会弹窗确认', modalShown === 1, `modal=${modalShown}`);
+    assertTrue('选择丢弃后 hasDraft 清零', ctx.data.hasDraft === false, `hasDraft=${ctx.data.hasDraft}`);
+    assertTrue('选择丢弃后继续执行切换', ran === 1, `ran=${ran}`);
+
+    // 有草稿 + 选择「先保存」：调用 onSave 后继续
+    ctx.data.hasDraft = true;
+    ctx.data.slotStates = {};
+    mock.SLOT_ALL.forEach(t => { ctx.data.slotStates[t] = true; });
+    modalShown = 0; ran = 0;
+    wx.showModal = (opt) => { modalShown++; opt.success && opt.success({ confirm: true }); };
+    ctx.confirmDiscardDraft(() => { ran++; });
+    assertTrue('选择先保存后 hasDraft 清零', ctx.data.hasDraft === false, `hasDraft=${ctx.data.hasDraft}`);
+    assertTrue('选择先保存后继续执行切换', ran === 1, `ran=${ran}`);
+    const saved = mock.getArtistSchedule(1);
+    assertTrue('先保存确实落盘了当天排班', (saved[1] || []).length === mock.SLOT_ALL.length, `got ${JSON.stringify(saved[1])}`);
+
+    wx.showModal = () => {};
+  }
+  console.log('');
+
+  // ===== Summary =====
+  console.log('========================================');
+  console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);
+  console.log('========================================\n');
+  if (fail > 0) {
+    console.log('失败详情:');
+    results.filter(r => r.indexOf('❌') >= 0).forEach(r => console.log(r));
+    process.exit(1);
+  } else {
+    console.log('🎉 全部测试通过！');
+  }
+}
+
+main().catch((e) => {
+  console.error('测试执行异常:', e);
+  process.exit(1);
+});

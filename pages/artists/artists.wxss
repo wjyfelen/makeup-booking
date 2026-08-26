@@ -1,0 +1,29 @@
+/* pages/artists/artists.wxss - 化妆师列表页样式 */
+.page-artists {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.sort-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  background: #fff;
+  padding: 16rpx 24rpx;
+  border-bottom: 1rpx solid #f5f5f5;
+}
+
+.sort-item {
+  font-size: 26rpx;
+  color: #666;
+  padding: 8rpx 20rpx;
+  border-radius: 24rpx;
+}
+
+.sort-item.active {
+  color: #D4768E;
+  font-weight: 600;
+}
+
+.artist-list {
+  padding: 24rpx;
+}

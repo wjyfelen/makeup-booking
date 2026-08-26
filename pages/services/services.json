@@ -1,0 +1,6 @@
+{
+  "usingComponents": {
+    "service-card": "/components/service-card/service-card"
+  },
+  "navigationBarTitleText": "化妆服务"
+}

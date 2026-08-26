@@ -1,0 +1,172 @@
+<!-- pages/booking/booking.wxml - 预约下单页（PRD 3.5 六步流程） -->
+<view class="booking-page">
+
+  <!-- 步骤指示器（6 步：服务/化妆师/日期/时段/备注/提交） -->
+  <view class="steps-bar">
+    <block wx:for="{{steps}}" wx:key="key">
+      <view class="step {{step >= item.key ? 'active' : ''}}">
+        <view class="step-num">{{item.key}}</view>
+        <view class="step-label">{{item.label}}</view>
+      </view>
+      <view class="step-line {{step > item.key ? 'active' : ''}}" wx:if="{{index < steps.length - 1}}"></view>
+    </block>
+  </view>
+
+  <!-- 步骤1：选服务（单选） -->
+  <view class="step-content" wx:if="{{step === 1}}">
+    <view class="section-tip">选择一项服务（单选）</view>
+    <scroll-view class="cat-bar" scroll-x="true">
+      <view class="cat-item {{activeCat == item.id ? 'active' : ''}}" wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="switchCategory">
+        <text class="cat-icon">{{item.icon}}</text><text>{{item.name}}</text>
+      </view>
+    </scroll-view>
+
+    <view class="service-list">
+      <view class="service-item {{selectedServiceId == item.id ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="selectService">
+        <view class="svc-icon">{{item.image}}</view>
+        <view class="svc-info">
+          <view class="svc-name">{{item.name}}</view>
+          <view class="svc-tags"><text class="svc-tag" wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text></view>
+          <view class="svc-meta">
+            <text class="svc-price">¥{{item.price}}</text>
+            <text class="svc-origin" wx:if="{{item.originalPrice > item.price}}">¥{{item.originalPrice}}</text>
+            <text class="svc-dur">{{item.duration}}分钟 · 占{{item.slotCount}}格</text>
+            <text class="svc-sales">已约{{item.sales}}</text>
+          </view>
+        </view>
+        <view class="svc-check {{selectedServiceId == item.id ? 'checked' : ''}}">{{selectedServiceId == item.id ? '✓' : ''}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 步骤2：选化妆师 -->
+  <view class="step-content" wx:if="{{step === 2}}">
+    <view class="section-tip">选择为你服务的化妆师</view>
+    <view class="artist-grid">
+      <view class="artist-pick {{selectedArtistId == item.id ? 'selected' : ''}}" wx:for="{{artists}}" wx:key="id" data-id="{{item.id}}" bindtap="selectArtist">
+        <view class="artist-avatar" style="background:{{item.avatarColor}}">{{item.avatar}}</view>
+        <view class="artist-name">{{item.name}}</view>
+        <view class="artist-title">{{item.title}}</view>
+        <view class="artist-boss-tag" wx:if="{{item.isBoss}}">👑 老板</view>
+        <view class="artist-rating">⭐ {{item.rating}}</view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 步骤3：选日期 -->
+  <view class="step-content" wx:if="{{step === 3}}">
+    <view class="section-tip">选择预约日期（未来 {{dates.length}} 天内）</view>
+    <scroll-view class="date-bar" scroll-x="true">
+      <view class="date-item {{selectedDateIdx == index ? 'active' : ''}}" wx:for="{{dates}}" wx:key="date" data-idx="{{index}}" bindtap="selectDate">
+        <text class="date-day">{{item.day}}</text>
+        <text class="date-week">{{item.isToday ? '今天' : item.isTomorrow ? '明天' : item.weekDay}}</text>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 步骤4：选时段 -->
+  <view class="step-content" wx:if="{{step === 4}}">
+    <view class="selected-info" wx:if="{{selectedService && selectedTime}}">
+      <text class="info-time">{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text>
+      <text class="info-sub">{{selectedService.name}} · {{selectedService.duration}}分钟 · 需连续{{selectedService.slotCount}}格</text>
+    </view>
+    <view class="selected-info" wx:elif="{{selectedService}}">
+      <text class="info-sub">{{selectedService.name}} · {{selectedService.duration}}分钟 · 需连续{{selectedService.slotCount}}格</text>
+    </view>
+
+    <!-- 休息日提示 -->
+    <view class="empty-tip" wx:if="{{restDay}}">
+      <text>该化妆师当天休息，请选择其他日期</text>
+    </view>
+
+    <!-- 时段网格：仅显示排班内时段 -->
+    <view class="time-grid" wx:elif="{{timeSlots.am.length > 0 || timeSlots.pm.length > 0 || timeSlots.eve.length > 0}}">
+      <view class="slot-section" wx:if="{{timeSlots.am.length > 0}}">
+        <view class="slot-section-title">上午</view>
+        <view class="slot-row">
+          <view class="time-slot {{s.available ? 'available' : 'booked'}} {{selectedTime == s.time ? 'selected' : ''}}"
+            wx:for="{{timeSlots.am}}" wx:for-item="s" wx:key="time" data-time="{{s.time}}" data-available="{{s.available}}" bindtap="selectTime">
+            {{s.time}}
+          </view>
+        </view>
+      </view>
+      <view class="slot-section" wx:if="{{timeSlots.pm.length > 0}}">
+        <view class="slot-section-title">下午</view>
+        <view class="slot-row">
+          <view class="time-slot {{s.available ? 'available' : 'booked'}} {{selectedTime == s.time ? 'selected' : ''}}"
+            wx:for="{{timeSlots.pm}}" wx:for-item="s" wx:key="time" data-time="{{s.time}}" data-available="{{s.available}}" bindtap="selectTime">
+            {{s.time}}
+          </view>
+        </view>
+      </view>
+      <view class="slot-section" wx:if="{{timeSlots.eve.length > 0}}">
+        <view class="slot-section-title">晚间</view>
+        <view class="slot-row">
+          <view class="time-slot {{s.available ? 'available' : 'booked'}} {{selectedTime == s.time ? 'selected' : ''}}"
+            wx:for="{{timeSlots.eve}}" wx:for-item="s" wx:key="time" data-time="{{s.time}}" data-available="{{s.available}}" bindtap="selectTime">
+            {{s.time}}
+          </view>
+        </view>
+      </view>
+      <view class="slot-legend">
+        <view class="legend-item"><view class="legend-dot available"></view>粉色 = 可约</view>
+        <view class="legend-item"><view class="legend-dot booked"></view>划线灰 = 已被预约</view>
+      </view>
+    </view>
+    <view class="empty-tip" wx:else>
+      <text>暂无可用时段</text>
+    </view>
+  </view>
+
+  <!-- 步骤5：填备注 -->
+  <view class="step-content" wx:if="{{step === 5}}">
+    <view class="section-tip">备注（选填，如妆面风格、特殊需求）</view>
+    <view class="remark-card">
+      <textarea class="remark-input" placeholder="例如：烟熏妆 / 领证妆 / 到店 / 上门 / 自带睫毛（注明款式）..." value="{{remark}}" bindinput="onRemarkInput" maxlength="200" />
+    </view>
+    <view class="summary-card">
+      <view class="summary-title">预约信息</view>
+      <view class="summary-row"><text class="sum-label">服务</text><text>{{selectedService.name}}</text></view>
+      <view class="summary-row"><text class="sum-label">化妆师</text><text>{{selectedArtist.name}}（{{selectedArtist.title}}）</text></view>
+      <view class="summary-row"><text class="sum-label">时间</text><text>{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text></view>
+      <view class="summary-row"><text class="sum-label">服务费</text><text>¥{{selectedService.price}}（尾款到店付）</text></view>
+      <view class="summary-row"><text class="sum-label">押金</text><text class="sum-deposit">¥{{deposit}}</text></view>
+    </view>
+  </view>
+
+  <!-- 步骤6：提交支付 -->
+  <view class="step-content" wx:if="{{step === 6}}">
+    <view class="pay-card">
+      <view class="pay-icon">💳</view>
+      <view class="pay-title">确认预约并支付押金</view>
+      <view class="pay-amount">¥{{deposit}}</view>
+      <view class="pay-note">押金 ¥{{deposit}}，尾款 ¥{{selectedService.price}} 到店支付</view>
+    </view>
+    <view class="summary-card">
+      <view class="summary-title">订单信息</view>
+      <view class="summary-row"><text class="sum-label">服务</text><text>{{selectedService.name}}</text></view>
+      <view class="summary-row"><text class="sum-label">化妆师</text><text>{{selectedArtist.name}}</text></view>
+      <view class="summary-row"><text class="sum-label">时间</text><text>{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text></view>
+      <view class="summary-row" wx:if="{{remark}}"><text class="sum-label">备注</text><text class="sum-remark">{{remark}}</text></view>
+    </view>
+    <view class="pay-tips">
+      <view class="pay-tip">· 支付押金后订单进入「待确认」，老板确认后生效</view>
+      <view class="pay-tip">· 提前 2 小时以上取消，押金全额自动退还</view>
+      <view class="pay-tip">· 临期（不足 2 小时）取消，押金不退</view>
+    </view>
+  </view>
+
+  <!-- 底部操作条 -->
+  <view class="bottom-bar">
+    <view class="deposit-tip" wx:if="{{step >= 4 && step <= 6}}">
+      <text>押金 ¥{{deposit}}（尾款到店付）</text>
+    </view>
+    <view class="action-bar">
+      <view class="btn-back" wx:if="{{step > 1}}" bindtap="prevStep">上一步</view>
+      <view class="btn-next" wx:if="{{step < 5}}" bindtap="nextStep">下一步</view>
+      <view class="btn-next" wx:if="{{step === 5}}" bindtap="nextStep">提交支付</view>
+      <view class="btn-submit" wx:if="{{step === 6}}" bindtap="submitOrder">确认预约 · 支付押金 ¥{{deposit}}</view>
+    </view>
+  </view>
+
+</view>

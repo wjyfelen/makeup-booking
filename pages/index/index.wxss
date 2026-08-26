@@ -1,0 +1,233 @@
+/* pages/index/index.wxss - 首页样式（PRD 3.1） */
+.page-index {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 轮播图 */
+.banner-swiper {
+  height: 280rpx;
+  margin: 24rpx;
+  border-radius: 20rpx;
+  overflow: hidden;
+}
+
+.banner-item {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 48rpx;
+  border-radius: 20rpx;
+}
+
+.banner-text {
+  flex: 1;
+}
+
+.banner-title {
+  font-size: 44rpx;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 8rpx;
+}
+
+.banner-subtitle {
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.85);
+  margin-bottom: 16rpx;
+}
+
+.banner-discount {
+  display: inline-block;
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 24rpx;
+  padding: 8rpx 24rpx;
+  border-radius: 24rpx;
+  backdrop-filter: blur(8rpx);
+}
+
+.banner-icon {
+  font-size: 100rpx;
+}
+
+/* 区块通用 */
+.section {
+  margin-top: 32rpx;
+  padding: 0 24rpx;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 24rpx;
+}
+
+.section-title {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #222;
+}
+
+.section-more {
+  font-size: 24rpx;
+  color: #999;
+}
+
+/* 分类网格（6 大分类） */
+.category-grid {
+  display: flex;
+  flex-wrap: wrap;
+  background: #fff;
+  border-radius: 20rpx;
+  padding: 24rpx 0;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.category-item {
+  width: 33.33%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 0;
+}
+
+.category-icon {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background: #FBF0F3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 44rpx;
+}
+
+.category-name {
+  font-size: 24rpx;
+  color: #666;
+}
+
+/* 热门服务网格 */
+.hot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20rpx;
+}
+
+.hot-card {
+  position: relative;
+  width: calc(50% - 10rpx);
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 24rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.hot-icon { font-size: 56rpx; text-align: center; }
+
+.hot-tags {
+  display: flex;
+  gap: 8rpx;
+  margin-top: 8rpx;
+  flex-wrap: wrap;
+}
+
+.hot-tag {
+  font-size: 20rpx;
+  color: #D4768E;
+  background: #FBF0F3;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.hot-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333;
+  margin: 12rpx 0 6rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hot-price {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #D4768E;
+}
+
+.hot-meta {
+  font-size: 22rpx;
+  color: #999;
+  margin-top: 4rpx;
+}
+
+/* 化妆师横向滚动 */
+.artist-scroll {
+  white-space: nowrap;
+  padding-bottom: 8rpx;
+}
+
+.artist-scroll-item {
+  display: inline-block;
+  width: 240rpx;
+  margin-right: 24rpx;
+}
+
+.artist-scroll-item:last-child {
+  margin-right: 0;
+}
+
+/* 小化妆师卡片（含老板标识） */
+.mini-artist-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 24rpx;
+  background: #fff;
+  border-radius: 16rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+
+.mini-avatar {
+  width: 80rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  border-radius: 50%;
+  text-align: center;
+  font-size: 48rpx;
+}
+
+.mini-boss-tag {
+  position: absolute;
+  top: 12rpx;
+  right: 12rpx;
+  font-size: 18rpx;
+  color: #fff;
+  background: #C9A96E;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+}
+
+.mini-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333;
+  margin-top: 12rpx;
+}
+
+.mini-title {
+  font-size: 22rpx;
+  color: #999;
+}
+
+.mini-rating {
+  font-size: 22rpx;
+  color: #FAAD14;
+  margin-top: 4rpx;
+}

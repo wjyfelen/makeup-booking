@@ -1,0 +1,8 @@
+{
+  "usingComponents": {
+    "service-card": "/components/service-card/service-card",
+    "artist-card": "/components/artist-card/artist-card"
+  },
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark"
+}

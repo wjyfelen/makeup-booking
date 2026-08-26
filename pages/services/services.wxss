@@ -1,0 +1,61 @@
+/* pages/services/services.wxss - 服务列表页样式 */
+.page-services {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 分类标签栏 */
+.category-bar {
+  white-space: nowrap;
+  background: #fff;
+  padding: 16rpx 24rpx;
+  border-bottom: 1rpx solid #f5f5f5;
+}
+
+.cat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 12rpx 28rpx;
+  margin-right: 12rpx;
+  border-radius: 32rpx;
+  font-size: 26rpx;
+  color: #666;
+  background: #F5F5F5;
+  transition: all 0.2s;
+}
+
+.cat-item.active {
+  background: #D4768E;
+  color: #fff;
+}
+
+.cat-icon {
+  font-size: 28rpx;
+}
+
+/* 排序栏 */
+.sort-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  background: #fff;
+  padding: 16rpx 24rpx;
+  margin-bottom: 8rpx;
+}
+
+.sort-item {
+  font-size: 26rpx;
+  color: #666;
+  padding: 8rpx 20rpx;
+  border-radius: 24rpx;
+}
+
+.sort-item.active {
+  color: #D4768E;
+  font-weight: 600;
+}
+
+/* 服务列表 */
+.service-list {
+  padding: 24rpx;
+}

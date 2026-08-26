@@ -1,0 +1,6 @@
+{
+  "usingComponents": {
+    "artist-card": "/components/artist-card/artist-card"
+  },
+  "navigationBarTitleText": "化妆师"
+}

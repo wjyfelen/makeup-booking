@@ -112,15 +112,8 @@ Page({
     const futureDates = util.getFutureDates(14);
     futureDates.forEach(d => {
       if (new Date(d.date.replace(/-/g, '/')).getDay() !== day) return;
-      bookings.filter(b => b.artistId === artistId && b.date === d.date && b.status !== 'cancelled').forEach(b => {
-        const startIdx = mock.SLOT_ALL.indexOf(b.startTime);
-        const n = (b.service && b.service.slotCount) || 1;
-        if (startIdx >= 0) {
-          for (let i = 0; i < n; i++) {
-            if (startIdx + i < mock.SLOT_ALL.length) booked[mock.SLOT_ALL[startIdx + i]] = true;
-          }
-        }
-      });
+      // 统一走 mock.getBookedSlots，不在页面里重复实现占用计算
+      mock.getBookedSlots(bookings, artistId, d.date).forEach(t => { booked[t] = true; });
     });
     return booked;
   },

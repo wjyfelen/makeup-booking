@@ -4,6 +4,9 @@ const mock = require('./data/mock.js');
 const config = require('./config.js');
 const pay = require('./utils/pay.js');
 
+// 待支付订单锁定档期的兜底时长（config 未配置时使用）
+const DEFAULT_UNPAID_EXPIRE_MINUTES = 15;
+
 App({
   globalData: {
     userInfo: null,
@@ -58,8 +61,9 @@ App({
    * 未支付过押金，因此不涉及退款。
    */
   expireUnpaidOrders(now) {
-    const minutes = config.booking.unpaidExpireMinutes || 15;
-    const limit = minutes * 60000;
+    const MS_PER_MINUTE = 60 * 1000;
+    const minutes = config.booking.unpaidExpireMinutes || DEFAULT_UNPAID_EXPIRE_MINUTES;
+    const limit = minutes * MS_PER_MINUTE;
     const cur = (now || new Date()).getTime();
     let changed = false;
     (this.globalData.bookings || []).forEach(b => {

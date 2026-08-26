@@ -8,11 +8,14 @@
 const SLOT_MINUTES = 30;
 const SLOT_START_HOUR = 7;
 const SLOT_END_HOUR = 24;
+const NOON_HOUR = 12;        // 上午/下午分界
+const EVENING_HOUR = 18;     // 下午/晚间分界
+const MINUTES_PER_HOUR = 60;
 
 function buildSlots() {
   const list = [];
-  for (let m = SLOT_START_HOUR * 60; m < SLOT_END_HOUR * 60; m += SLOT_MINUTES) {
-    list.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+  for (let m = SLOT_START_HOUR * MINUTES_PER_HOUR; m < SLOT_END_HOUR * MINUTES_PER_HOUR; m += SLOT_MINUTES) {
+    list.push(String(Math.floor(m / MINUTES_PER_HOUR)).padStart(2, '0') + ':' + String(m % MINUTES_PER_HOUR).padStart(2, '0'));
   }
   return list;
 }
@@ -24,12 +27,12 @@ function slotToMinutes(slot) {
   const h = parseInt(parts[0], 10);
   const mi = parseInt(parts[1] || '0', 10);
   if (isNaN(h)) return NaN;
-  return h * 60 + (isNaN(mi) ? 0 : mi);
+  return h * MINUTES_PER_HOUR + (isNaN(mi) ? 0 : mi);
 }
 
 // 分钟数 → 'HH:MM'
 function minutesToSlot(minutes) {
-  return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+  return String(Math.floor(minutes / MINUTES_PER_HOUR)).padStart(2, '0') + ':' + String(minutes % MINUTES_PER_HOUR).padStart(2, '0');
 }
 
 // 服务时长（分钟）→ 占用格数，不足一格按一格算
@@ -41,9 +44,11 @@ function slotsFromDuration(duration) {
 // 按段分组（上午 / 下午 / 晚间）
 // 按段分组（上午 07:00~12:00 / 下午 12:00~18:00 / 晚间 18:00~24:00）
 // 一天 34 格在手机上一屏点不过来，排班页按这三段分组展示
-const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) < 12 * 60);
-const SLOT_PM = SLOT_ALL.filter(s => slotToMinutes(s) >= 12 * 60 && slotToMinutes(s) < 18 * 60);
-const SLOT_EVE = SLOT_ALL.filter(s => slotToMinutes(s) >= 18 * 60);
+const NOON_MINUTES = NOON_HOUR * MINUTES_PER_HOUR;
+const EVENING_MINUTES = EVENING_HOUR * MINUTES_PER_HOUR;
+const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) < NOON_MINUTES);
+const SLOT_PM = SLOT_ALL.filter(s => slotToMinutes(s) >= NOON_MINUTES && slotToMinutes(s) < EVENING_MINUTES);
+const SLOT_EVE = SLOT_ALL.filter(s => slotToMinutes(s) >= EVENING_MINUTES);
 
 // v4：时段模型由「1 小时 12 格 09:00~20:00」改为「30 分钟 34 格 07:00~24:00」，
 // 旧缓存里存的是整点字符串，与新格位不兼容，必须换 key 隔离。
@@ -381,11 +386,112 @@ function formatDuration(minutes) {
 function getPassedSlots(daySchedule, now) {
   if (!daySchedule || daySchedule.length === 0) return [];
   const cur = now || new Date();
-  const nowMinutes = cur.getHours() * 60 + cur.getMinutes();
+  const nowMinutes = cur.getHours() * MINUTES_PER_HOUR + cur.getMinutes();
   // 必须按 HH:MM 解析：原实现用 parseInt('09:30') 只取到小时，半点格会判错
   return daySchedule.filter(function (t) {
     return slotToMinutes(t) <= nowMinutes;
   });
+}
+
+/**
+ * 某化妆师某天已被占用的时段（含已占用的连续格）
+ * 收拢自 booking.js 与 schedule.js 两处重复实现——规则改动只需改这一处。
+ * @param {Array} bookings 全部订单
+ * @param {number} artistId
+ * @param {string} date 'YYYY-MM-DD'
+ * @returns {Array<string>} 被占用的时段
+ */
+function getBookedSlots(bookings, artistId, date) {
+  const out = [];
+  (bookings || []).forEach(function (b) {
+    if (b.artistId !== artistId || b.date !== date) return;
+    if (b.status === 'cancelled') return;   // 已取消不占档期
+    const startIdx = SLOT_ALL.indexOf(b.startTime);
+    if (startIdx < 0) return;
+    const n = (b.service && b.service.slotCount) || 1;
+    for (let i = 0; i < n; i++) {
+      if (startIdx + i < SLOT_ALL.length) out.push(SLOT_ALL[startIdx + i]);
+    }
+  });
+  return out;
+}
+
+/**
+ * 构建「化妆师 × 时间」档期网格（PRD 3.6.2）
+ * 纵轴时间、横轴化妆师，一屏看清谁在什么时间有空。
+ * @param {Object} p
+ *   p.artists     化妆师列表（决定列顺序）
+ *   p.schedules   { artistId: { weekday: [slots] } }
+ *   p.bookings    全部订单
+ *   p.date        'YYYY-MM-DD'
+ *   p.slotCount   本单需要的连续格数
+ *   p.now         当前时间（判断今天已过时段）
+ *   p.isToday     所选日期是否今天
+ * @returns {Object} { slots, columns, rows }
+ *   columns[i] = { artistId, name, avatar, avatarColor, isBoss, cells: {slot: state} }
+ *   state: ok 可约 / booked 已约 / rest 休息 / passed 已过 / nofit 容纳不下
+ *   rows[i]    = { time, okCount, okArtistIds }
+ */
+function buildDayGrid(p) {
+  const artists = p.artists || [];
+  const schedules = p.schedules || {};
+  const n = Math.max(1, p.slotCount || 1);
+  const weekday = new Date(String(p.date).replace(/-/g, '/')).getDay();
+  const passed = p.isToday ? getPassedSlots(SLOT_ALL, p.now) : [];
+
+  const columns = artists.map(function (a) {
+    const daySlots = ((schedules[a.id] || {})[weekday] || []).slice();
+    const booked = getBookedSlots(p.bookings, a.id, p.date);
+    const cells = {};
+    SLOT_ALL.forEach(function (t, idx) {
+      if (daySlots.indexOf(t) < 0) { cells[t] = 'rest'; return; }
+      if (booked.indexOf(t) >= 0) { cells[t] = 'booked'; return; }
+      if (passed.indexOf(t) >= 0) { cells[t] = 'passed'; return; }
+      // 该格本身空闲，还要看后续 n-1 格能不能连上
+      let fit = idx + n <= SLOT_ALL.length;
+      for (let j = 1; fit && j < n; j++) {
+        const next = SLOT_ALL[idx + j];
+        if (daySlots.indexOf(next) < 0 || booked.indexOf(next) >= 0 || passed.indexOf(next) >= 0) fit = false;
+      }
+      cells[t] = fit ? 'ok' : 'nofit';
+    });
+    return {
+      artistId: a.id, name: a.name,
+      avatar: a.avatar || '',
+      // 头像底色：仓内 artist-card / index / schedule 三处都用 avatarColor 作背景，网格保持一致
+      avatarColor: a.avatarColor || '',
+      isBoss: !!a.isBoss,
+      cells: cells
+    };
+  });
+
+  const rows = SLOT_ALL.map(function (t) {
+    const okIds = columns.filter(function (c) { return c.cells[t] === 'ok'; }).map(function (c) { return c.artistId; });
+    return { time: t, okCount: okIds.length, okArtistIds: okIds };
+  });
+
+  return { slots: SLOT_ALL.slice(), columns: columns, rows: rows };
+}
+
+/**
+ * 「该时间任意化妆师」的分配（PRD 5.2）
+ * 在候选人中选当日已接单量最少的一位；并列时取 artists 列表中靠前的。
+ */
+function pickLeastLoadedArtist(bookings, date, candidateIds, artistList) {
+  const ids = candidateIds || [];
+  if (ids.length === 0) return null;
+  const order = (artistList || artists).map(function (a) { return a.id; });
+  const load = {};
+  ids.forEach(function (id) { load[id] = 0; });
+  (bookings || []).forEach(function (b) {
+    if (b.date !== date || b.status === 'cancelled') return;
+    if (load[b.artistId] === undefined) return;
+    load[b.artistId] += 1;
+  });
+  let best = null;
+  ids.slice().sort(function (x, y) { return order.indexOf(x) - order.indexOf(y); })
+     .forEach(function (id) { if (best === null || load[id] < load[best]) best = id; });
+  return best;
 }
 
 function calcEndTime(startTime, n) {
@@ -411,9 +517,14 @@ module.exports = {
   saveArtistSchedule,
   getAvailableSlots,
   getPassedSlots,
+  getBookedSlots,
+  buildDayGrid,
+  pickLeastLoadedArtist,
   formatDuration,
   calcEndTime,
   SLOT_MINUTES,
+  NOON_MINUTES,
+  EVENING_MINUTES,
   slotToMinutes,
   minutesToSlot,
   slotsFromDuration

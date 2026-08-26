@@ -1,5 +1,11 @@
-// pages/booking/booking.js - 预约下单页（PRD 3.5 六步流程）
-// 1 选服务(单选) → 2 选化妆师 → 3 选日期 → 4 选时段 → 5 填备注 → 6 提交支付
+// pages/booking/booking.js - 预约下单页（PRD 3.6）
+// 四步：1 选服务 → 2 选日期 → 3 档期网格（时间 + 化妆师一步选定）→ 4 备注并提交
+//
+// 两条入口路径（PRD 3.6，最终写入同一份订单，档期判定复用同一个函数）：
+//   A 时间优先（默认）：从首页/服务页进来，网格展示全部化妆师列，
+//     顾客先看「几点有谁空」再选人。这是涵涵提的原始诉求。
+//   B 化妆师优先：从化妆师列表/详情「预约 TA」带 artistId 进来，只渲染那一列，
+//     顶部提供「查看其他化妆师」切回全列。
 // 押金制（PRD 5.3）：固定押金 ¥50，服务尾款到店付
 const mock = require('../../data/mock.js');
 const config = require('../../config.js');
@@ -8,12 +14,20 @@ const app = getApp();
 
 const STEPS = [
   { key: 1, label: '服务' },
-  { key: 2, label: '化妆师' },
-  { key: 3, label: '日期' },
-  { key: 4, label: '时段' },
-  { key: 5, label: '备注' },
-  { key: 6, label: '提交' }
+  { key: 2, label: '日期' },
+  { key: 3, label: '时间与化妆师' },
+  { key: 4, label: '提交' }
 ];
+
+// 档期网格的分组（与 PRD 3.6.2 一致）
+const GRID_GROUPS = [
+  { key: 'am', label: '上午 07:00~12:00' },
+  { key: 'pm', label: '下午 12:00~18:00' },
+  { key: 'eve', label: '晚间 18:00~24:00' }
+];
+
+// 单元格状态 → 是否可点
+const CELL_OK = 'ok';
 
 Page({
   data: {
@@ -25,21 +39,25 @@ Page({
     activeCat: 0,
     selectedServiceId: 0,
     selectedService: null,   // { id,name,price,duration,slotCount,image }
-    // 步骤2：选化妆师
+    // 化妆师
     artists: mock.artists,
     selectedArtistId: 0,
     selectedArtist: null,
-    // 步骤3：选日期
+    // 步骤2：选日期
     dates: [],
     selectedDateIdx: 0,
     selectedDate: '',
     selectedDateLabel: '',
-    // 步骤4：选时段
-    timeSlots: { am: [], pm: [], eve: [] },
-    restDay: false,          // 所选化妆师当天休息
+    // 步骤3：档期网格
+    entryMode: 'time',       // time 时间优先（全列） | artist 化妆师优先（单列）
+    lockedArtistId: 0,       // 路径 B 带入的化妆师，用于「查看其他化妆师」来回切
+    gridArtists: [],         // 网格表头：[{ artistId, name, avatar, isBoss }]
+    gridGroups: [],          // [{ key, label, open, rows: [{ time, okCount, cells: [{artistId,state,ok}] }] }]
+    gridEmpty: false,        // 当天全员都排不下所选项目
     selectedTime: '',
     endTime: '',
-    // 步骤5：备注
+    autoAssigned: false,     // 本次化妆师是否由「任意化妆师」自动分配
+    // 步骤4：备注
     remark: '',
     // 押金制
     deposit: config.deposit.amount,
@@ -73,20 +91,19 @@ Page({
         });
       }
     }
-    // 从化妆师列表页带入预选化妆师
+    // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 单列模式
     if (opts.artistId) {
       const aid = parseInt(opts.artistId);
       this.setData({
+        entryMode: 'artist',
+        lockedArtistId: aid,
         selectedArtistId: aid,
         selectedArtist: mock.artists.find(a => a.id === aid) || null
       });
     }
 
-    // 初始步骤：按已预选情况定位
-    let step = 1;
-    if (this.data.selectedServiceId) step = 2;
-    if (this.data.selectedServiceId && this.data.selectedArtistId) step = 3;
-    this.setData({ step });
+    // 初始步骤：已带入服务就直接到选日期
+    this.setData({ step: this.data.selectedServiceId ? 2 : 1 });
   },
 
   // ===== 步骤1：选服务（单选）=====
@@ -114,11 +131,15 @@ Page({
         duration: svc.duration, slotCount: svc.slotCount, image: svc.image
       },
       selectedTime: '',
-      endTime: ''
+      endTime: '',
+      autoAssigned: false
     });
+    // 换了项目 → 占用格数变了 → 档期可约性全部要重算
+    if (this.data.step === 3) this.loadGrid();
   },
 
   // ===== 步骤2：选化妆师 =====
+  // 仅供从化妆师卡片直接选人的场景保留；档期网格里选人走 selectCell
   selectArtist(e) {
     const id = parseInt(e.currentTarget.dataset.id);
     if (id === this.data.selectedArtistId) return;
@@ -142,99 +163,152 @@ Page({
       selectedDate: d.date,
       selectedDateLabel: d.month + '月' + d.day + '日 ' + d.weekDay,
       selectedTime: '',
-      endTime: ''
+      endTime: '',
+      autoAssigned: false
     });
+    if (this.data.step === 3) this.loadGrid();
   },
 
-  // ===== 步骤4：选时段 =====
-  // 仅显示所选化妆师排班内的时段；已约置灰划线；休息日提示
-  loadTimeSlots() {
-    const artistId = this.data.selectedArtistId;
+  // ===== 步骤3：档期网格（PRD 3.6.2）=====
+  // 纵轴时间、横轴化妆师，点格子同时选定时间与化妆师。
+  // 判定逻辑不在本页实现，一律走 mock.buildDayGrid —— 与服务端复核、与排班页共用同一套规则。
+  loadGrid() {
     const date = this.data.dates[this.data.selectedDateIdx];
-    if (!artistId || !date) return;
+    if (!date) return;
 
     // 先清理超时未支付订单，避免过期单继续占着档期
     app.expireUnpaidOrders();
-    const schedule = mock.getArtistSchedule(artistId);
-    const d = new Date(date.date.replace(/-/g, '/'));
-    const daySchedule = (schedule[d.getDay()] || []).slice();
 
-    // 已被占用的时段（有效订单：未取消）
-    const allBookings = app.globalData.bookings || [];
-    const bookedSlots = [];
-    allBookings.forEach(b => {
-      if (b.artistId === artistId && b.date === date.date && b.status !== 'cancelled') {
-        const startIdx = mock.SLOT_ALL.indexOf(b.startTime);
-        const n = (b.service && b.service.slotCount) || 1;
-        if (startIdx >= 0) {
-          for (let i = 0; i < n; i++) {
-            if (startIdx + i < mock.SLOT_ALL.length) bookedSlots.push(mock.SLOT_ALL[startIdx + i]);
-          }
-        }
-      }
+    // 路径 B 只渲染带入的那一列；路径 A 渲染全部
+    const cols = this.data.entryMode === 'artist'
+      ? mock.artists.filter(a => a.id === this.data.lockedArtistId)
+      : mock.artists;
+
+    const schedules = {};
+    cols.forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
+
+    const grid = mock.buildDayGrid({
+      artists: cols,
+      schedules: schedules,
+      bookings: app.globalData.bookings,
+      date: date.date,
+      slotCount: this.data.selectedService ? this.data.selectedService.slotCount : 1,
+      isToday: date.isToday,
+      now: new Date()
     });
 
-    const slotCount = this.data.selectedService ? this.data.selectedService.slotCount : 1;
-    const available = mock.getAvailableSlots(daySchedule, bookedSlots, slotCount);
+    const rowByTime = {};
+    grid.rows.forEach(r => { rowByTime[r.time] = r; });
 
-    // 今天已经过去的时段不可再约：
-    // 原实现只按排班和已占用过滤，18:00 时仍能约今天 09:00；
-    // 而这种订单 hoursToStart 为负，取消时一律走「临期不退」，顾客的押金再也拿不回来。
-    const passedSlots = date.isToday ? mock.getPassedSlots(daySchedule, new Date()) : [];
-
-    const slots = daySchedule.map(t => ({
-      time: t,
-      available: available.indexOf(t) >= 0 && passedSlots.indexOf(t) < 0,
-      booked: bookedSlots.indexOf(t) >= 0,
-      passed: passedSlots.indexOf(t) >= 0
-    }));
-
-    const am = slots.filter(s => mock.slotToMinutes(s.time) < 12 * 60);
-    const pm = slots.filter(s => mock.slotToMinutes(s.time) >= 12 * 60 && mock.slotToMinutes(s.time) < 18 * 60);
-    const eve = slots.filter(s => mock.slotToMinutes(s.time) >= 18 * 60);
+    const groups = GRID_GROUPS.map(g => {
+      const slots = g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE);
+      const rows = slots.map(t => ({
+        time: t,
+        okCount: rowByTime[t].okCount,
+        okArtistIds: rowByTime[t].okArtistIds,
+        cells: grid.columns.map(c => ({
+          artistId: c.artistId,
+          state: c.cells[t],
+          ok: c.cells[t] === CELL_OK
+        }))
+      }));
+      return {
+        key: g.key,
+        label: g.label,
+        okCount: rows.reduce((n, r) => n + (r.okCount > 0 ? 1 : 0), 0),
+        // 默认展开「有可约时段」的第一段，避免 34 行全摊开
+        open: false,
+        rows: rows
+      };
+    });
+    const firstOpen = groups.find(g => g.okCount > 0);
+    if (firstOpen) firstOpen.open = true;
 
     this.setData({
-      timeSlots: { am, pm, eve },
-      restDay: daySchedule.length === 0,
+      gridArtists: grid.columns.map(c => ({ artistId: c.artistId, name: c.name, avatar: c.avatar, avatarColor: c.avatarColor, isBoss: c.isBoss })),
+      gridGroups: groups,
+      gridEmpty: grid.rows.every(r => r.okCount === 0),
       selectedTime: '',
-      endTime: ''
+      endTime: '',
+      autoAssigned: false
     });
   },
 
-  selectTime(e) {
-    const { time, available } = e.currentTarget.dataset;
-    if (!available) return;
+  // 折叠/展开某一段
+  toggleGroup(e) {
+    const key = e.currentTarget.dataset.key;
+    const groups = this.data.gridGroups.map(g => (g.key === key ? Object.assign({}, g, { open: !g.open }) : g));
+    this.setData({ gridGroups: groups });
+  },
+
+  // 点格子：同时定下时间与化妆师
+  selectCell(e) {
+    const { time, artistid, ok } = e.currentTarget.dataset;
+    if (!ok) return;
+    const aid = parseInt(artistid);
+    this.applyPick(aid, time, false);
+  },
+
+  // 「该时间任意化妆师」：在有空的人里按当日接单量最少分配（PRD 5.2）
+  pickAnyArtist(e) {
+    const time = e.currentTarget.dataset.time;
+    const row = this.findRow(time);
+    if (!row || row.okCount === 0) { util.showToast('该时间暂无化妆师有空'); return; }
+    const date = this.data.dates[this.data.selectedDateIdx];
+    const aid = mock.pickLeastLoadedArtist(app.globalData.bookings, date.date, row.okArtistIds, mock.artists);
+    if (!aid) { util.showToast('该时间暂无化妆师有空'); return; }
+    this.applyPick(aid, time, true);
+    const artist = mock.artists.find(a => a.id === aid);
+    util.showToast('已为你安排 ' + (artist ? artist.name : ''), 'success');
+  },
+
+  findRow(time) {
+    for (const g of this.data.gridGroups) {
+      const r = g.rows.find(x => x.time === time);
+      if (r) return r;
+    }
+    return null;
+  },
+
+  applyPick(artistId, time, auto) {
     const slotCount = this.data.selectedService ? this.data.selectedService.slotCount : 1;
     this.setData({
+      selectedArtistId: artistId,
+      selectedArtist: mock.artists.find(a => a.id === artistId) || null,
       selectedTime: time,
-      endTime: mock.calcEndTime(time, slotCount)
+      endTime: mock.calcEndTime(time, slotCount),
+      autoAssigned: !!auto
     });
   },
 
-  // ===== 步骤5：备注 =====
+  // 路径 B 的「查看其他化妆师」/ 切回单列
+  toggleEntryMode() {
+    const next = this.data.entryMode === 'artist' ? 'time' : 'artist';
+    if (next === 'artist' && !this.data.lockedArtistId) return;
+    this.setData({ entryMode: next });
+    this.loadGrid();
+  },
+
+  // ===== 步骤4：备注 =====
   onRemarkInput(e) { this.setData({ remark: e.detail.value }); },
 
-  // ===== 步骤控制 =====
+  // ===== 步骤控制（四步）=====
   goStep(n) {
     this.setData({ step: n });
-    if (n === 4) this.loadTimeSlots();
+    if (n === 3) this.loadGrid();
   },
 
   nextStep() {
-    const { step, selectedServiceId, selectedArtistId, selectedTime } = this.data;
+    const { step, selectedServiceId, selectedTime, selectedArtistId } = this.data;
     if (step === 1) {
       if (!selectedServiceId) { util.showToast('请先选择服务'); return; }
       this.goStep(2);
     } else if (step === 2) {
-      if (!selectedArtistId) { util.showToast('请选择化妆师'); return; }
       this.goStep(3);
     } else if (step === 3) {
+      // 时间与化妆师在网格里一次选定，两者必须同时有值
+      if (!selectedTime || !selectedArtistId) { util.showToast('请在档期表里选择时间与化妆师'); return; }
       this.goStep(4);
-    } else if (step === 4) {
-      if (!selectedTime) { util.showToast('请选择预约时段'); return; }
-      this.goStep(5);
-    } else if (step === 5) {
-      this.goStep(6);
     }
   },
 

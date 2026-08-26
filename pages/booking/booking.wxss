@@ -38,14 +38,6 @@
 .svc-check.checked { background: #D4768E; border-color: #D4768E; }
 
 /* 化妆师选择 */
-.artist-grid { display: flex; flex-wrap: wrap; padding: 20rpx; gap: 20rpx; }
-.artist-pick { width: calc(50% - 10rpx); background: #fff; border-radius: 16rpx; padding: 30rpx 20rpx; text-align: center; border: 3rpx solid transparent; position: relative; }
-.artist-pick.selected { border-color: #D4768E; background: #FFF5F7; }
-.artist-avatar { width: 80rpx; height: 80rpx; line-height: 80rpx; border-radius: 50%; text-align: center; font-size: 48rpx; margin: 0 auto 12rpx; }
-.artist-name { font-size: 30rpx; font-weight: 600; color: #333; }
-.artist-title { font-size: 22rpx; color: #999; margin-top: 4rpx; }
-.artist-boss-tag { position: absolute; top: 12rpx; right: 12rpx; font-size: 20rpx; color: #C9A96E; font-weight: 600; }
-.artist-rating { font-size: 22rpx; color: #FAAD14; margin-top: 8rpx; }
 
 /* 日期栏 */
 .date-bar { white-space: nowrap; padding: 20rpx; background: #fff; }
@@ -55,26 +47,10 @@
 .date-week { font-size: 22rpx; opacity: 0.8; }
 
 /* 已选信息 */
-.selected-info { display: flex; flex-direction: column; padding: 20rpx; background: #FFF5F7; border-radius: 12rpx; margin: 0 20rpx 20rpx; }
-.info-time { font-size: 30rpx; font-weight: 600; color: #D4768E; }
 .info-sub { font-size: 24rpx; color: #999; margin-top: 4rpx; }
 
 /* 时段网格 */
-.time-grid { padding: 0 20rpx; }
-.slot-section { margin-bottom: 24rpx; }
-.slot-section-title { font-size: 26rpx; font-weight: 600; color: #666; margin-bottom: 16rpx; }
-.slot-row { display: flex; flex-wrap: wrap; gap: 16rpx; }
-.time-slot { width: calc(25% - 16rpx); height: 64rpx; line-height: 64rpx; text-align: center; border-radius: 10rpx; font-size: 26rpx; }
-.time-slot.available { background: #FFF0F4; color: #D4768E; border: 2rpx solid #D4768E; }
-.time-slot.booked { background: #f5f5f5; color: #ccc; text-decoration: line-through; }
-.time-slot.selected { background: #D4768E; color: #fff; border: 2rpx solid #D4768E; }
-.slot-legend { display: flex; gap: 40rpx; padding: 20rpx 0; }
-.legend-item { display: flex; align-items: center; font-size: 22rpx; color: #999; }
-.legend-dot { width: 24rpx; height: 24rpx; border-radius: 6rpx; margin-right: 8rpx; }
-.legend-dot.available { background: #FFF0F4; border: 2rpx solid #D4768E; }
-.legend-dot.booked { background: #f5f5f5; }
 
-.empty-tip { text-align: center; padding: 60rpx; color: #999; font-size: 26rpx; }
 
 /* 备注卡 */
 .remark-card { margin: 20rpx; background: #fff; border-radius: 16rpx; padding: 24rpx; }
@@ -106,3 +82,53 @@
 .btn-back { flex: 1; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #f5f5f5; color: #666; font-size: 28rpx; }
 .btn-next { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #D4768E; color: #fff; font-size: 30rpx; font-weight: 600; }
 .btn-submit { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: linear-gradient(135deg, #D4768E, #E89AAA); color: #fff; font-size: 28rpx; font-weight: 600; }
+
+/* ===== 档期网格（PRD 3.6.2）===== */
+.grid-head-info { padding: 16rpx 0 8rpx; }
+.entry-switch {
+  background: #FDF2F5; color: #D4768E; font-size: 24rpx;
+  padding: 16rpx 20rpx; border-radius: 12rpx; margin-bottom: 16rpx; text-align: center;
+}
+.grid-empty {
+  background: #FFF7E6; color: #D46B08; font-size: 26rpx;
+  padding: 32rpx 24rpx; border-radius: 12rpx; text-align: center; line-height: 1.6;
+}
+.grid-header { display: flex; align-items: flex-end; padding: 12rpx 0; border-bottom: 1rpx solid #eee; }
+.grid-time-col { width: 100rpx; flex: none; font-size: 22rpx; color: #999; text-align: center; }
+.grid-artist-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
+.ga-avatar {
+  width: 56rpx; height: 56rpx; line-height: 56rpx; border-radius: 50%;
+  text-align: center; font-size: 30rpx;
+}
+.ga-name { font-size: 22rpx; color: #333; }
+.ga-boss { font-size: 18rpx; color: #C9A96E; }
+.grid-any-col { width: 88rpx; flex: none; font-size: 22rpx; color: #999; text-align: center; }
+
+.grid-group { margin-top: 16rpx; }
+.grid-group-title {
+  display: flex; align-items: center; justify-content: space-between;
+  background: #F7F7F7; padding: 16rpx 20rpx; border-radius: 10rpx; font-size: 26rpx; color: #333;
+}
+.ggt-count { font-size: 22rpx; color: #999; }
+.ggt-arrow { font-size: 22rpx; color: #D4768E; }
+.grid-body { padding-top: 8rpx; }
+.grid-row { display: flex; align-items: center; padding: 6rpx 0; }
+.grid-row.row-none { opacity: 0.45; }
+.grid-cell {
+  flex: 1; margin: 0 4rpx; height: 56rpx; line-height: 56rpx;
+  text-align: center; border-radius: 8rpx; font-size: 22rpx;
+}
+.cell-ok { background: #FDE8EE; color: #D4768E; }
+.cell-booked { background: #f0f0f0; color: #bbb; text-decoration: line-through; }
+.cell-nofit { background: #f7f7f7; color: #ccc; text-decoration: line-through; }
+.cell-passed { background: #f7f7f7; color: #ccc; }
+.cell-rest { background: #fafafa; color: #ddd; }
+.cell-picked { background: #D4768E; color: #fff; font-weight: 600; }
+.any-btn { display: inline-block; background: #C9A96E; color: #fff; font-size: 20rpx; padding: 6rpx 10rpx; border-radius: 6rpx; }
+.any-none { color: #ddd; font-size: 22rpx; }
+.grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 0; font-size: 20rpx; color: #999; }
+.grid-picked {
+  background: #FDF2F5; color: #D4768E; font-size: 26rpx;
+  padding: 20rpx; border-radius: 12rpx; margin-top: 8rpx;
+}
+.picked-auto { font-size: 22rpx; color: #C9A96E; }

@@ -526,6 +526,183 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试25: 已占用时段收拢（getBookedSlots）=====
+  console.log('\n测试25: 已占用时段');
+  {
+    const bookings = [
+      { artistId: 1, date: '2099-06-01', status: 'confirmed', startTime: '10:00', service: { slotCount: 3 } },
+      { artistId: 1, date: '2099-06-01', status: 'cancelled', startTime: '14:00', service: { slotCount: 2 } },
+      { artistId: 2, date: '2099-06-01', status: 'pending', startTime: '10:00', service: { slotCount: 1 } },
+      { artistId: 1, date: '2099-06-02', status: 'confirmed', startTime: '09:00', service: { slotCount: 1 } }
+    ];
+    const b1 = mock.getBookedSlots(bookings, 1, '2099-06-01');
+    assertTrue('3 格订单占 10:00/10:30/11:00', JSON.stringify(b1) === JSON.stringify(['10:00', '10:30', '11:00']), `got ${JSON.stringify(b1)}`);
+    assertTrue('已取消订单不占档期', b1.indexOf('14:00') < 0, `got ${JSON.stringify(b1)}`);
+    assertTrue('按化妆师隔离', JSON.stringify(mock.getBookedSlots(bookings, 2, '2099-06-01')) === JSON.stringify(['10:00']), 'artist mixed');
+    assertTrue('按日期隔离', JSON.stringify(mock.getBookedSlots(bookings, 1, '2099-06-02')) === JSON.stringify(['09:00']), 'date mixed');
+  }
+  console.log('');
+
+  // ===== 测试26: 档期网格（PRD 3.6.2）=====
+  console.log('\n测试26: 档期网格');
+  {
+    const artistsFix = [
+      { id: 1, name: '涵涵', isBoss: true },
+      { id: 2, name: '小敏' },
+      { id: 3, name: '小伟' }
+    ];
+    // 涵涵：10:00~12:00 排班；小敏：全天 09:00~12:00；小伟：当天休息
+    const schedules = {
+      1: { 3: ['10:00', '10:30', '11:00', '11:30'] },
+      2: { 3: ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30'] },
+      3: { 3: [] }
+    };
+    const date = '2099-12-30';   // 周三，getDay()=3
+    assertTrue('夹具日期确为周三', new Date(date.replace(/-/g, '/')).getDay() === 3, 'weekday != 3');
+
+    const bookings = [{ artistId: 2, date: date, status: 'confirmed', startTime: '10:00', service: { slotCount: 1 } }];
+    const g = mock.buildDayGrid({ artists: artistsFix, schedules: schedules, bookings: bookings, date: date, slotCount: 2, isToday: false });
+
+    assertTrue('列数 = 化妆师数', g.columns.length === 3, `got ${g.columns.length}`);
+    assertTrue('行数 = 34 格', g.rows.length === 34, `got ${g.rows.length}`);
+    assertTrue('列顺序与传入一致', g.columns.map(c => c.name).join(',') === '涵涵,小敏,小伟', `got ${g.columns.map(c => c.name).join(',')}`);
+    assertTrue('老板列带 isBoss 标识', g.columns[0].isBoss === true, 'boss flag lost');
+
+    const c1 = g.columns[0].cells, c2 = g.columns[1].cells, c3 = g.columns[2].cells;
+    assertTrue('未排班 → rest', c1['09:00'] === 'rest', `got ${c1['09:00']}`);
+    assertTrue('整天未排班的化妆师全列 rest', Object.keys(c3).every(k => c3[k] === 'rest'), 'not all rest');
+    assertTrue('已被占用 → booked', c2['10:00'] === 'booked', `got ${c2['10:00']}`);
+    assertTrue('2 格服务：占用格的前一格容纳不下 → nofit', c2['09:30'] === 'nofit', `got ${c2['09:30']}`);
+    assertTrue('2 格服务：09:00 可约（09:00+09:30 都空）', c2['09:00'] === 'ok', `got ${c2['09:00']}`);
+    assertTrue('排班末尾容纳不下 → nofit', c1['11:30'] === 'nofit', `got ${c1['11:30']}`);
+    assertTrue('排班内且连得上 → ok', c1['10:00'] === 'ok' && c1['10:30'] === 'ok', `got ${c1['10:00']}/${c1['10:30']}`);
+
+    const row10 = g.rows.find(r => r.time === '10:00');
+    assertTrue('10:00 行：仅涵涵可约', row10.okCount === 1 && JSON.stringify(row10.okArtistIds) === JSON.stringify([1]), `got ${JSON.stringify(row10)}`);
+    const row09 = g.rows.find(r => r.time === '09:00');
+    assertTrue('09:00 行：仅小敏可约', JSON.stringify(row09.okArtistIds) === JSON.stringify([2]), `got ${JSON.stringify(row09)}`);
+    const row20 = g.rows.find(r => r.time === '20:00');
+    assertTrue('无人排班的行 okCount = 0', row20.okCount === 0, `got ${row20.okCount}`);
+
+    // 今天已过时段
+    const gToday = mock.buildDayGrid({ artists: artistsFix, schedules: schedules, bookings: [], date: date, slotCount: 1, isToday: true, now: new Date(2099, 0, 1, 11, 0) });
+    assertTrue('今天 11:00 之前的格 → passed', gToday.columns[0].cells['10:00'] === 'passed', `got ${gToday.columns[0].cells['10:00']}`);
+    assertTrue('今天 11:00 之后的格仍可约', gToday.columns[0].cells['11:30'] === 'ok', `got ${gToday.columns[0].cells['11:30']}`);
+
+    // 单列模式（路径 B：预约 TA）
+    const gOne = mock.buildDayGrid({ artists: [artistsFix[1]], schedules: schedules, bookings: bookings, date: date, slotCount: 2, isToday: false });
+    assertTrue('单列模式只渲染一列', gOne.columns.length === 1 && gOne.columns[0].name === '小敏', `got ${gOne.columns.length}`);
+    assertTrue('单列模式判定与多列一致', gOne.columns[0].cells['09:00'] === 'ok' && gOne.columns[0].cells['10:00'] === 'booked', 'single-column logic differs');
+  }
+  console.log('');
+
+  // ===== 测试27: 「任意化妆师」按当日接单量最少分配（PRD 5.2）=====
+  console.log('\n测试27: 任意化妆师分配');
+  {
+    const list = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    const date = '2099-07-01';
+    const bookings = [
+      { artistId: 1, date: date, status: 'confirmed' },
+      { artistId: 1, date: date, status: 'pending' },
+      { artistId: 2, date: date, status: 'confirmed' },
+      { artistId: 2, date: date, status: 'cancelled' },   // 不计
+      { artistId: 3, date: '2099-07-02', status: 'confirmed' }  // 别的日期不计
+    ];
+    assertTrue('分配给当日接单最少的（3 号 0 单）', mock.pickLeastLoadedArtist(bookings, date, [1, 2, 3], list) === 3, 'got ' + mock.pickLeastLoadedArtist(bookings, date, [1, 2, 3], list));
+    assertTrue('候选里没有 3 时分配给 2（1 单 < 2 单）', mock.pickLeastLoadedArtist(bookings, date, [1, 2], list) === 2, 'got ' + mock.pickLeastLoadedArtist(bookings, date, [1, 2], list));
+    assertTrue('已取消订单不计入负载', mock.pickLeastLoadedArtist(bookings, date, [2, 3], list) === 3, 'got ' + mock.pickLeastLoadedArtist(bookings, date, [2, 3], list));
+    assertTrue('并列时取列表靠前的', mock.pickLeastLoadedArtist([], date, [2, 3], list) === 2, 'got ' + mock.pickLeastLoadedArtist([], date, [2, 3], list));
+    assertTrue('无候选返回 null', mock.pickLeastLoadedArtist(bookings, date, [], list) === null, 'not null');
+  }
+  console.log('');
+
+  // ===== 测试28: 预约页双入口与档期网格接线（PRD 3.6）=====
+  console.log('\n测试28: 双入口预约');
+  {
+    const realPage = global.Page;
+    let opts = null;
+    global.Page = (o) => { opts = o; };
+    delete require.cache[require.resolve('../pages/booking/booking.js')];
+    require('../pages/booking/booking.js');
+    global.Page = realPage;
+
+    const mk = (query) => {
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData(o) { Object.assign(this.data, o); } };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+      ctx.onLoad(query || {});
+      return ctx;
+    };
+
+    // 路径 A：时间优先，全列
+    const a = mk({ serviceId: 9 });
+    assertTrue('路径 A：entryMode = time', a.data.entryMode === 'time', `got ${a.data.entryMode}`);
+    assertTrue('路径 A：带入 serviceId 后直接到选日期步骤', a.data.step === 2, `got ${a.data.step}`);
+    a.goStep(3);
+    assertTrue('路径 A：网格列数 = 全部化妆师', a.data.gridArtists.length === mock.artists.length, `got ${a.data.gridArtists.length}`);
+    assertTrue('网格分三段', a.data.gridGroups.length === 3, `got ${a.data.gridGroups.length}`);
+    const totalRows = a.data.gridGroups.reduce((n, g) => n + g.rows.length, 0);
+    assertTrue('三段行数合计 = 34 格', totalRows === 34, `got ${totalRows}`);
+    assertTrue('默认展开一段（不是 34 行全摊开）', a.data.gridGroups.filter(g => g.open).length === 1, 'open groups != 1');
+    assertTrue('表头带头像与姓名', !!a.data.gridArtists[0].name, 'no name');
+
+    // 点格子 = 同时定下时间与化妆师
+    let picked = null;
+    a.data.gridGroups.forEach(g => g.rows.forEach(r => r.cells.forEach(c => { if (!picked && c.ok) picked = { time: r.time, c: c }; })));
+    assertTrue('网格里存在可约格', !!picked, '全无可约格');
+    a.selectCell({ currentTarget: { dataset: { time: picked.time, artistid: String(picked.c.artistId), ok: true } } });
+    assertTrue('点格子后 selectedTime 已定', a.data.selectedTime === picked.time, `got ${a.data.selectedTime}`);
+    assertTrue('点格子后 selectedArtistId 同时已定', a.data.selectedArtistId === picked.c.artistId, `got ${a.data.selectedArtistId}`);
+    assertTrue('点格子后算出结束时间', a.data.endTime === mock.calcEndTime(picked.time, a.data.selectedService.slotCount), `got ${a.data.endTime}`);
+    assertTrue('手动选人不标记为自动分配', a.data.autoAssigned === false, 'autoAssigned true');
+
+    // 不可点的格子不生效
+    const before = a.data.selectedTime;
+    a.selectCell({ currentTarget: { dataset: { time: '07:00', artistid: '1', ok: false } } });
+    assertTrue('不可约格点了无效', a.data.selectedTime === before, 'changed');
+
+    // 「谁都行」
+    const rowWithAny = (() => { for (const g of a.data.gridGroups) { const r = g.rows.find(x => x.okCount > 0); if (r) return r; } return null; })();
+    a.pickAnyArtist({ currentTarget: { dataset: { time: rowWithAny.time } } });
+    assertTrue('谁都行：分配出化妆师', rowWithAny.okArtistIds.indexOf(a.data.selectedArtistId) >= 0, `got ${a.data.selectedArtistId}`);
+    assertTrue('谁都行：标记 autoAssigned', a.data.autoAssigned === true, 'not marked');
+
+    // 步骤校验：时间与化妆师必须同时有值
+    const b = mk({ serviceId: 9 });
+    b.goStep(3);
+    b.setData({ selectedTime: '', selectedArtistId: 0 });
+    b.nextStep();
+    assertTrue('未选时间时不能进下一步', b.data.step === 3, `got ${b.data.step}`);
+
+    // 路径 B：化妆师优先，单列
+    const target = mock.artists[1];
+    const c = mk({ serviceId: 9, artistId: String(target.id) });
+    assertTrue('路径 B：entryMode = artist', c.data.entryMode === 'artist', `got ${c.data.entryMode}`);
+    assertTrue('路径 B：记住带入的化妆师', c.data.lockedArtistId === target.id, `got ${c.data.lockedArtistId}`);
+    c.goStep(3);
+    assertTrue('路径 B：网格只有一列', c.data.gridArtists.length === 1, `got ${c.data.gridArtists.length}`);
+    assertTrue('路径 B：那一列就是带入的人', c.data.gridArtists[0].artistId === target.id, `got ${c.data.gridArtists[0].artistId}`);
+    c.toggleEntryMode();
+    assertTrue('路径 B：切「查看其他化妆师」后变全列', c.data.gridArtists.length === mock.artists.length, `got ${c.data.gridArtists.length}`);
+    c.toggleEntryMode();
+    assertTrue('再切回单列', c.data.gridArtists.length === 1, `got ${c.data.gridArtists.length}`);
+
+    // 换项目要重算档期（占格数变了）
+    const d = mk({ serviceId: 1 });   // 30 分钟 = 1 格
+    d.goStep(3);
+    const okCount1 = d.data.gridGroups.reduce((n, g) => n + g.rows.reduce((m, r) => m + r.okCount, 0), 0);
+    const long = mock.services.find(x => x.slotCount >= 4);
+    d.selectService({ currentTarget: { dataset: { id: String(long.id) } } });
+    const okCount4 = d.data.gridGroups.reduce((n, g) => n + g.rows.reduce((m, r) => m + r.okCount, 0), 0);
+    assertTrue('换成长项目后可约位次减少（档期已重算）', okCount4 < okCount1, `1格=${okCount1} / ${long.slotCount}格=${okCount4}`);
+
+    // 折叠
+    const key = a.data.gridGroups[0].key;
+    const openBefore = a.data.gridGroups[0].open;
+    a.toggleGroup({ currentTarget: { dataset: { key: key } } });
+    assertTrue('折叠开关生效', a.data.gridGroups[0].open === !openBefore, 'toggle failed');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

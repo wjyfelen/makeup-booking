@@ -1,5 +1,5 @@
 // pages/schedule/schedule.js - 排班管理（PRD 3.8，仅老板）
-// 12 整点时段（09:00~20:00）；已约时段红角标 + 二次确认；全天/清空快捷操作；保存即时生效
+// 34 个半小时时段（07:00~24:00）；已约时段红角标 + 二次确认；全天/清空快捷操作；保存即时生效
 const mock = require('../../data/mock.js');
 const util = require('../../utils/util.js');
 const app = getApp();

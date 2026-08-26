@@ -24,7 +24,7 @@
     </view>
   </view>
 
-  <!-- 时段编辑（12 整点，按段分组） -->
+  <!-- 时段编辑（34 个半小时格，按上午/下午/晚间三段分组） -->
   <view class="section">
     <view class="section-title-row">
       <view class="section-title">周{{['日','一','二','三','四','五','六'][selectedDay]}} 时段</view>

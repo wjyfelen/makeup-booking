@@ -81,12 +81,18 @@ async function main() {
 
   // ===== 1. 数据层 =====
   console.log('测试1: 数据层（12 整点 / 6 分类 / 20 服务）');
-  assertTrue('SLOT_ALL 共 12 个整点', mock.SLOT_ALL.length === 12, `got ${mock.SLOT_ALL.length}`);
-  assertTrue('首个时段 = 09:00', mock.SLOT_ALL[0] === '09:00', `got ${mock.SLOT_ALL[0]}`);
-  assertTrue('末个时段 = 20:00', mock.SLOT_ALL[11] === '20:00', `got ${mock.SLOT_ALL[11]}`);
-  assertTrue('上午组 3 格（09~11）', mock.SLOT_AM.length === 3 && mock.SLOT_AM[2] === '11:00', `got ${JSON.stringify(mock.SLOT_AM)}`);
-  assertTrue('下午组 6 格（12~17）', mock.SLOT_PM.length === 6 && mock.SLOT_PM[5] === '17:00', `got ${JSON.stringify(mock.SLOT_PM)}`);
-  assertTrue('晚间组 3 格（18~20）', mock.SLOT_EVE.length === 3 && mock.SLOT_EVE[2] === '20:00', `got ${JSON.stringify(mock.SLOT_EVE)}`);
+  assertTrue('SLOT_ALL 共 34 格（07:00~24:00，每格 30 分钟）', mock.SLOT_ALL.length === 34, `got ${mock.SLOT_ALL.length}`);
+  assertTrue('首个时段 = 07:00', mock.SLOT_ALL[0] === '07:00', `got ${mock.SLOT_ALL[0]}`);
+  assertTrue('末个起始格 = 23:30（末端 24:00 是结束时刻）', mock.SLOT_ALL[33] === '23:30', `got ${mock.SLOT_ALL[33]}`);
+  assertTrue('相邻两格相差 30 分钟', mock.slotToMinutes(mock.SLOT_ALL[1]) - mock.slotToMinutes(mock.SLOT_ALL[0]) === 30, 'step != 30');
+  assertTrue('含半点格 09:30', mock.SLOT_ALL.indexOf('09:30') >= 0, '缺少半点格');
+  assertTrue('上午组 10 格（07:00~11:30）', mock.SLOT_AM.length === 10 && mock.SLOT_AM[9] === '11:30', `got ${JSON.stringify(mock.SLOT_AM)}`);
+  assertTrue('下午组 12 格（12:00~17:30）', mock.SLOT_PM.length === 12 && mock.SLOT_PM[11] === '17:30', `got ${JSON.stringify(mock.SLOT_PM)}`);
+  assertTrue('晚间组 12 格（18:00~23:30）', mock.SLOT_EVE.length === 12 && mock.SLOT_EVE[11] === '23:30', `got ${JSON.stringify(mock.SLOT_EVE)}`);
+  assertTrue('三组相加 = 34 格', mock.SLOT_AM.length + mock.SLOT_PM.length + mock.SLOT_EVE.length === 34, 'group sum != 34');
+  assertTrue('slotCount 一律由 duration 推导', mock.services.every(x => x.slotCount === Math.ceil(x.duration / 30)), '存在与 duration 不符的 slotCount');
+  assertTrue('60 分钟项目占 2 格', (mock.services.find(x => x.duration === 60) || {}).slotCount === 2, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 60) || {}).slotCount));
+  assertTrue('120 分钟项目占 4 格', (mock.services.find(x => x.duration === 120) || {}).slotCount === 4, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 120) || {}).slotCount));
   assertTrue('场景分类 6 类（id 0-5）', mock.categories.length === 6 && mock.categories[5].name === '男士妆', `got ${mock.categories.length}`);
   assertTrue('服务库 20 项', mock.services.length === 20, `got ${mock.services.length}`);
   assertTrue('6 大分类下均有服务（PRD 3.1）', [1, 2, 3, 4, 5].every(cid => mock.services.some(s => s.categoryId === cid)), '分类有空目录');
@@ -102,22 +108,24 @@ async function main() {
 
   // ===== 2. 工具层 =====
   console.log('测试2: 连续 N 格空闲过滤');
-  const testSchedule = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
-  const booked = ['10:00'];
+  // 30 分钟粒度：连续意味着 09:00→09:30→10:00…，不是整点相邻
+  const testSchedule = ['09:00', '09:30', '10:00', '10:30', '11:00', '11:30', '12:00'];
+  const booked = ['09:30'];
   const avail2 = mock.getAvailableSlots(testSchedule, booked, 2);
-  // 连续 2 格：11:00(11+12) 12:00(12+13) 13:00(13+14) 14:00(14+15) ✅；09:00(09+10) 10:00(10+11) ❌
-  assertTrue('连续 2 格过滤掉被占起始 09:00/10:00', avail2.indexOf('09:00') < 0 && avail2.indexOf('10:00') < 0, `got ${JSON.stringify(avail2)}`);
-  assertTrue('连续 2 格包含 11:00~14:00', ['11:00', '12:00', '13:00', '14:00'].every(t => avail2.indexOf(t) >= 0), `got ${JSON.stringify(avail2)}`);
-  assertTrue('连续 2 格排除末尾不足 15:00', avail2.indexOf('15:00') < 0, `got ${JSON.stringify(avail2)}`);
+  // 连续 2 格（占 1 小时）：10:00 10:30 11:00 11:30 ✅；09:00(09:00+09:30被占) 09:30(被占) ❌
+  assertTrue('连续 2 格过滤掉被占起始 09:00/09:30', avail2.indexOf('09:00') < 0 && avail2.indexOf('09:30') < 0, `got ${JSON.stringify(avail2)}`);
+  assertTrue('连续 2 格包含 10:00~11:30', ['10:00', '10:30', '11:00', '11:30'].every(t => avail2.indexOf(t) >= 0), `got ${JSON.stringify(avail2)}`);
+  assertTrue('连续 2 格排除末尾不足 12:00', avail2.indexOf('12:00') < 0, `got ${JSON.stringify(avail2)}`);
   const avail3 = mock.getAvailableSlots(testSchedule, booked, 3);
-  assertTrue('连续 3 格仅 11:00/12:00/13:00', avail3.length === 3 && avail3[0] === '11:00' && avail3[2] === '13:00', `got ${JSON.stringify(avail3)}`);
+  assertTrue('连续 3 格（1.5 小时）仅 10:00/10:30/11:00', avail3.length === 3 && avail3[0] === '10:00' && avail3[2] === '11:00', `got ${JSON.stringify(avail3)}`);
   assertTrue('休息日排班返回空', mock.getAvailableSlots([], [], 1).length === 0, 'should be empty');
   console.log('');
 
   console.log('测试3: 结束时间 / 时长 / 状态映射');
-  assertTrue('09:00 + 2 格 = 11:00', mock.calcEndTime('09:00', 2) === '11:00', `got ${mock.calcEndTime('09:00', 2)}`);
-  assertTrue('19:00 + 2 格 = 21:00（按时钟推算，不截断）', mock.calcEndTime('19:00', 2) === '21:00', `got ${mock.calcEndTime('19:00', 2)}`);
-  assertTrue('20:00 + 1 格 = 21:00（原实现错为 20:00 零时长）', mock.calcEndTime('20:00', 1) === '21:00', `got ${mock.calcEndTime('20:00', 1)}`);
+  assertTrue('09:00 + 2 格 = 10:00（1 小时）', mock.calcEndTime('09:00', 2) === '10:00', `got ${mock.calcEndTime('09:00', 2)}`);
+  assertTrue('09:30 + 3 格 = 11:00（1.5 小时，跨半点）', mock.calcEndTime('09:30', 3) === '11:00', `got ${mock.calcEndTime('09:30', 3)}`);
+  assertTrue('23:30 + 1 格 = 24:00（末格不截断为零时长）', mock.calcEndTime('23:30', 1) === '24:00', `got ${mock.calcEndTime('23:30', 1)}`);
+  assertTrue('120 分钟项目 09:00 起 = 11:00', mock.calcEndTime('09:00', mock.slotsFromDuration(120)) === '11:00', `got ${mock.calcEndTime('09:00', mock.slotsFromDuration(120))}`);
   assertTrue('formatDuration(30) = 30分钟', mock.formatDuration(30) === '30分钟', `got ${mock.formatDuration(30)}`);
   assertTrue('formatDuration(90) = 1小时30分', mock.formatDuration(90) === '1小时30分', `got ${mock.formatDuration(90)}`);
   assertTrue('formatDuration(120) = 2小时', mock.formatDuration(120) === '2小时', `got ${mock.formatDuration(120)}`);
@@ -301,14 +309,15 @@ async function main() {
   // ===== 测试16: 连续占用按绝对时钟判断（回归：跨休息时段撞单）=====
   console.log('\n测试16: 跨休息时段的连续占用');
   {
-    const sch = ['09:00', '10:00', '14:00', '15:00'];   // 11:00~13:00 休息
+    // 排班：09:00~10:00 与 14:00~15:00 两段，中间 10:00~14:00 休息
+    const sch = ['09:00', '09:30', '14:00', '14:30'];
     const two = mock.getAvailableSlots(sch, [], 2);
-    assertTrue('2 格服务：10:00 不可作起始（会跨进 11:00 休息）', two.indexOf('10:00') < 0, `got ${JSON.stringify(two)}`);
+    assertTrue('2 格服务：09:30 不可作起始（下一格 10:00 是休息）', two.indexOf('09:30') < 0, `got ${JSON.stringify(two)}`);
     assertTrue('2 格服务：仅 09:00 与 14:00 可选', JSON.stringify(two) === JSON.stringify(['09:00', '14:00']), `got ${JSON.stringify(two)}`);
     assertTrue('1 格服务：排班内四格全可选', mock.getAvailableSlots(sch, [], 1).length === 4, `got ${mock.getAvailableSlots(sch, [], 1).length}`);
-    assertTrue('2 格服务：15:00 被占 → 14:00 也不可选', mock.getAvailableSlots(sch, ['15:00'], 2).indexOf('14:00') < 0, 'still bookable');
+    assertTrue('2 格服务：14:30 被占 → 14:00 也不可选', mock.getAvailableSlots(sch, ['14:30'], 2).indexOf('14:00') < 0, 'still bookable');
     assertTrue('3 格服务：无连续三格 → 无解', mock.getAvailableSlots(sch, [], 3).length === 0, `got ${JSON.stringify(mock.getAvailableSlots(sch, [], 3))}`);
-    assertTrue('尾部放不下的起始格被排除', mock.getAvailableSlots(['18:00', '19:00', '20:00'], [], 2).indexOf('20:00') < 0, 'tail slot bookable');
+    assertTrue('尾部放不下的起始格被排除', mock.getAvailableSlots(['23:00', '23:30'], [], 2).indexOf('23:30') < 0, 'tail slot bookable');
   }
   console.log('');
 
@@ -378,15 +387,17 @@ async function main() {
   // ===== 测试20: 今天已过去的时段不可约（回归：18:00 还能约今天 09:00）=====
   console.log('\n测试20: 已过时段过滤');
   {
-    const sch = ['09:00', '12:00', '18:00', '20:00'];
+    const sch = ['09:00', '09:30', '18:00', '18:30', '20:00'];
     const at1830 = new Date(2099, 0, 1, 18, 30);
     const passed = mock.getPassedSlots(sch, at1830);
-    assertTrue('18:30 时 09:00/12:00/18:00 均已过', JSON.stringify(passed) === JSON.stringify(['09:00', '12:00', '18:00']), `got ${JSON.stringify(passed)}`);
+    assertTrue('18:30 时 09:00/09:30/18:00/18:30 均已过', JSON.stringify(passed) === JSON.stringify(['09:00', '09:30', '18:00', '18:30']), `got ${JSON.stringify(passed)}`);
     assertTrue('18:30 时 20:00 未过', passed.indexOf('20:00') < 0, 'got ' + JSON.stringify(passed));
+    const at0915 = new Date(2099, 0, 1, 9, 15);
+    assertTrue('09:15 时 09:00 已过但 09:30 未过（半点解析正确）', JSON.stringify(mock.getPassedSlots(sch, at0915)) === JSON.stringify(['09:00']), `got ${JSON.stringify(mock.getPassedSlots(sch, at0915))}`);
     const at0800 = new Date(2099, 0, 1, 8, 0);
     assertTrue('08:00 时无已过时段', mock.getPassedSlots(sch, at0800).length === 0, `got ${JSON.stringify(mock.getPassedSlots(sch, at0800))}`);
-    const at0900 = new Date(2099, 0, 1, 9, 0);
-    assertTrue('正好 09:00 时 09:00 视为已过（不能约当前整点）', mock.getPassedSlots(sch, at0900).indexOf('09:00') >= 0, 'still bookable');
+    const at0930 = new Date(2099, 0, 1, 9, 30);
+    assertTrue('正好 09:30 时 09:30 视为已过', mock.getPassedSlots(sch, at0930).indexOf('09:30') >= 0, 'still bookable');
     assertTrue('空排班返回空数组', mock.getPassedSlots([], at1830).length === 0, 'not empty');
   }
   console.log('');

@@ -189,9 +189,9 @@ Page({
       passed: passedSlots.indexOf(t) >= 0
     }));
 
-    const am = slots.filter(s => parseInt(s.time) < 12);
-    const pm = slots.filter(s => parseInt(s.time) >= 12 && parseInt(s.time) < 18);
-    const eve = slots.filter(s => parseInt(s.time) >= 18);
+    const am = slots.filter(s => mock.slotToMinutes(s.time) < 12 * 60);
+    const pm = slots.filter(s => mock.slotToMinutes(s.time) >= 12 * 60 && mock.slotToMinutes(s.time) < 18 * 60);
+    const eve = slots.filter(s => mock.slotToMinutes(s.time) >= 18 * 60);
 
     this.setData({
       timeSlots: { am, pm, eve },

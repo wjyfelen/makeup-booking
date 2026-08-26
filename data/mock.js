@@ -1,17 +1,53 @@
 // data/mock.js - 数据层（严格按 PRD v1.1 押金制）
-// 20 项服务（含原价/评分/销量/服务内容/温馨提示）+ 6 类场景分类 + 12 整点时段（09:00~20:00）+ 4 位化妆师
+// 20 项服务（含原价/评分/销量/服务内容/温馨提示）+ 6 类场景分类 + 34 个半小时时段（07:00~24:00）+ 4 位化妆师
 
-// ===== 时段常量（12 个整点，09:00~20:00，每格 1 小时）=====
-const SLOT_ALL = ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00', '19:00', '20:00'];
+// ===== 时段常量 =====
+// ===== 时段模型：07:00~24:00，30 分钟一格，共 34 格 =====
+// 区间末端 24:00 是最后一格（23:30~24:00）的结束时刻，因此起始格到 23:30。
+// 07:00 起是为了覆盖新娘早妆（价目表注明 07:00~08:00 套餐外加价）。
+const SLOT_MINUTES = 30;
+const SLOT_START_HOUR = 7;
+const SLOT_END_HOUR = 24;
+
+function buildSlots() {
+  const list = [];
+  for (let m = SLOT_START_HOUR * 60; m < SLOT_END_HOUR * 60; m += SLOT_MINUTES) {
+    list.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+  }
+  return list;
+}
+const SLOT_ALL = buildSlots();
+
+// 'HH:MM' → 从 00:00 起的分钟数
+function slotToMinutes(slot) {
+  const parts = String(slot).split(':');
+  const h = parseInt(parts[0], 10);
+  const mi = parseInt(parts[1] || '0', 10);
+  if (isNaN(h)) return NaN;
+  return h * 60 + (isNaN(mi) ? 0 : mi);
+}
+
+// 分钟数 → 'HH:MM'
+function minutesToSlot(minutes) {
+  return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+}
+
+// 服务时长（分钟）→ 占用格数，不足一格按一格算
+function slotsFromDuration(duration) {
+  const d = Number(duration) || SLOT_MINUTES;
+  return Math.max(1, Math.ceil(d / SLOT_MINUTES));
+}
 
 // 按段分组（上午 / 下午 / 晚间）
-const SLOT_AM = SLOT_ALL.filter(s => parseInt(s) < 12);                 // 09:00~11:00
-const SLOT_PM = SLOT_ALL.filter(s => parseInt(s) >= 12 && parseInt(s) < 18); // 12:00~17:00
-const SLOT_EVE = SLOT_ALL.filter(s => parseInt(s) >= 18);               // 18:00~20:00
+// 按段分组（上午 07:00~12:00 / 下午 12:00~18:00 / 晚间 18:00~24:00）
+// 一天 34 格在手机上一屏点不过来，排班页按这三段分组展示
+const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) < 12 * 60);
+const SLOT_PM = SLOT_ALL.filter(s => slotToMinutes(s) >= 12 * 60 && slotToMinutes(s) < 18 * 60);
+const SLOT_EVE = SLOT_ALL.filter(s => slotToMinutes(s) >= 18 * 60);
 
-// 排班缓存 key（v2：PRD v1.1 12 整点制）
-// v3：默认排班改为「全周开放、休息日由老板指定」，需与 v2 的旧缓存隔离，否则老设备仍读到硬编码休息日
-const SCHEDULE_KEY = 'artistSchedules_v3';
+// v4：时段模型由「1 小时 12 格 09:00~20:00」改为「30 分钟 34 格 07:00~24:00」，
+// 旧缓存里存的是整点字符串，与新格位不兼容，必须换 key 隔离。
+const SCHEDULE_KEY = 'artistSchedules_v4';
 
 // ===== 分类（6 大场景分类，PRD 3.1）=====
 const categories = [
@@ -24,7 +60,7 @@ const categories = [
 ];
 
 // ===== 服务库（18 项，PRD 3.2/3.3 字段：价格/划线原价/时长/评分/销量/标签/内容明细/温馨提示）=====
-// duration 单位分钟；slotCount = 占用的整点时段数（最小 1 格 = 1 小时）
+// duration 单位分钟；slotCount 由 duration 自动推导（见文件末尾的归一化），每格 30 分钟
 const services = [
   {
     id: 1, name: '吹干发', categoryId: 2, price: 10, originalPrice: 10, duration: 30, slotCount: 1,
@@ -228,7 +264,7 @@ const artists = [
   }
 ];
 
-// ===== 默认排班（12 整点制，周一~周日 × 09:00~20:00）=====
+// ===== 默认排班（周一~周日 × 07:00~24:00 全时段开放，休息日由老板指定）=====
 function makeDefaultSchedule(dayMap) {
   const s = {};
   for (let d = 0; d <= 6; d++) {
@@ -249,6 +285,13 @@ const scheduleHanhan = makeDefaultSchedule(ALL_OPEN);
 const scheduleXiaomin = makeDefaultSchedule(ALL_OPEN);
 const scheduleXiaowei = makeDefaultSchedule(ALL_OPEN);
 const scheduleXiaoA = makeDefaultSchedule(ALL_OPEN);
+
+// slotCount 一律由 duration 推导，不采用各项目里手写的值。
+// 手写值在 1 小时制下本就对不上：90 分钟的项目写成 2 格（=2 小时）、30 分钟的写成 1 格（=1 小时）。
+// 30 分钟粒度下 slotCount = ceil(duration / 30)，与真实耗时严格对应。
+services.forEach(function (s) {
+  s.slotCount = slotsFromDuration(s.duration);
+});
 
 artists[0].schedule = scheduleHanhan;
 artists[1].schedule = scheduleXiaomin;
@@ -339,18 +382,17 @@ function getPassedSlots(daySchedule, now) {
   if (!daySchedule || daySchedule.length === 0) return [];
   const cur = now || new Date();
   const nowMinutes = cur.getHours() * 60 + cur.getMinutes();
+  // 必须按 HH:MM 解析：原实现用 parseInt('09:30') 只取到小时，半点格会判错
   return daySchedule.filter(function (t) {
-    return parseInt(t, 10) * 60 <= nowMinutes;
+    return slotToMinutes(t) <= nowMinutes;
   });
 }
 
 function calcEndTime(startTime, n) {
-  // 按时钟推算，不按数组下标取值：
-  // 原实现越界时固定返回 '20:00'，会让 20:00 起的 1 格订单变成「20:00~20:00」零时长。
-  const startHour = parseInt(startTime, 10);
-  if (isNaN(startHour)) return startTime;
-  const endHour = startHour + Math.max(1, n || 1);
-  return String(endHour).padStart(2, '0') + ':00';
+  // 按分钟推算：支持 30 分钟格与半点起始，末格 23:30 + 1 格 = 24:00
+  const startMinutes = slotToMinutes(startTime);
+  if (isNaN(startMinutes)) return startTime;
+  return minutesToSlot(startMinutes + Math.max(1, n || 1) * SLOT_MINUTES);
 }
 
 module.exports = {
@@ -370,5 +412,9 @@ module.exports = {
   getAvailableSlots,
   getPassedSlots,
   formatDuration,
-  calcEndTime
+  calcEndTime,
+  SLOT_MINUTES,
+  slotToMinutes,
+  minutesToSlot,
+  slotsFromDuration
 };

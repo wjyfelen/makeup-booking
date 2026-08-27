@@ -55,66 +55,52 @@
       </view>
     </scroll-view>
 
-    <!-- 档期网格：纵轴时间 × 横轴化妆师，点格子同时定下时间与化妆师（PRD 3.6.2）-->
     <view class="grid-head-info">
       <text class="info-main">{{selectedDateLabel}}</text>
       <text class="info-sub">已选 {{selectedServiceIds.length}} 项 · 共 {{totalDuration}} 分钟 · 需连续 {{totalSlotCount}} 格</text>
     </view>
 
-    <!-- 路径 B（预约 TA）：单列 / 全列来回切 -->
-    <view class="entry-switch" wx:if="{{lockedArtistId > 0}}" bindtap="toggleEntryMode">
-      <text wx:if="{{entryMode === 'artist'}}">只看 {{selectedArtist.name}} 的档期 · 点此查看其他化妆师</text>
-      <text wx:else>正在看全部化妆师 · 点此只看 {{selectedArtist.name}}</text>
+    <!-- 路径 B（预约 TA 进来）：人已定，只显示 TA 的档期 + 「换人」入口 -->
+    <view class="picker-compact" wx:if="{{!showPicker}}">
+      <image wx:if="{{selectedArtist.avatarImage}}" class="pc-avatar" src="{{selectedArtist.avatarImage}}" mode="aspectFill" />
+      <text class="pc-name">{{selectedArtist.name}} 的可约时段</text>
+      <text class="pc-boss" wx:if="{{selectedArtist.isBoss}}">店长</text>
+      <text class="pc-switch" bindtap="showPickerRow">换人 ›</text>
     </view>
 
+    <!-- 选人行：先选化妆师（或谁都行），下方只显示 TA 的时段（2026-08-27 改版，替代 4 列平铺） -->
+    <scroll-view class="picker-bar" scroll-x="true" wx:if="{{showPicker}}">
+      <view class="picker-item t-fast {{pickerId === item.id ? 'active' : ''}}"
+            wx:for="{{pickerArtists}}" wx:key="id"
+            data-id="{{item.id}}" bindtap="pickArtistTab">
+        <image wx:if="{{item.avatarImage}}" class="picker-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
+        <view wx:else class="picker-avatar picker-avatar-text" style="background: {{item.avatarColor}};">{{item.avatar}}</view>
+        <text class="picker-name">{{item.name}}</text>
+        <text class="picker-boss" wx:if="{{item.isBoss}}">店长</text>
+      </view>
+    </scroll-view>
+
     <view class="grid-empty" wx:if="{{gridEmpty}}">
-      当天排不下所选项目（需连续 {{totalSlotCount}} 格），请换一天或减少项目
+      {{pickerId > 0 ? 'TA 当天排不下所选项目' : '当天排不下所选项目'}}（需连续 {{totalSlotCount}} 格），换一天、换个人或减少项目试试
     </view>
 
     <block wx:else>
-      <!-- 表头：化妆师头像 + 姓名 -->
-      <view class="grid-header">
-        <view class="grid-time-col">时间</view>
-        <view class="grid-artist-col" wx:for="{{gridArtists}}" wx:key="artistId">
-          <image wx:if="{{item.avatarImage}}" class="ga-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
-          <view wx:else class="ga-avatar" style="background: {{item.avatarColor || '#DCCBB6'}};">{{item.avatar}}</view>
-          <text class="ga-name">{{item.name}}</text>
-          <text class="ga-boss" wx:if="{{item.isBoss}}">店长</text>
-        </view>
-        <view class="grid-any-col">谁都行</view>
-      </view>
-
-      <!-- 三段分组，可折叠 -->
-      <view class="grid-group" wx:for="{{gridGroups}}" wx:for-item="g" wx:key="key">
+      <!-- 三段分组，可折叠；段内时段胶囊 4 列 -->
+      <view class="slot-section" wx:for="{{slotSections}}" wx:for-item="g" wx:key="key">
         <view class="grid-group-title" data-key="{{g.key}}" bindtap="toggleGroup">
           <text>{{g.label}}</text>
           <text class="ggt-count">{{g.okCount > 0 ? g.okCount + ' 个时段可约' : '无可约'}}</text>
           <text class="ggt-arrow">{{g.open ? '收起' : '展开'}}</text>
         </view>
-
-        <view class="grid-body" wx:if="{{g.open}}">
-          <view class="grid-row {{r.okCount === 0 ? 'row-none' : ''}}" wx:for="{{g.rows}}" wx:for-item="r" wx:key="time">
-            <view class="grid-time-col">{{r.time}}</view>
-            <view class="grid-cell t-fast cell-{{c.state}} {{selectedTime === r.time && selectedArtistId === c.artistId ? 'cell-picked' : ''}}"
-                  wx:for="{{r.cells}}" wx:for-item="c" wx:key="artistId"
-                  data-time="{{r.time}}" data-artistid="{{c.artistId}}" data-ok="{{c.ok}}"
-                  bindtap="selectCell">
-              <text wx:if="{{c.state === 'ok'}}">约</text>
-              <text wx:elif="{{c.state === 'booked'}}">满</text>
-              <text wx:elif="{{c.state === 'passed'}}">过</text>
-              <text wx:elif="{{c.state === 'nofit'}}">短</text>
-              <text wx:else>休</text>
-            </view>
-            <view class="grid-any-col">
-              <text class="any-btn" wx:if="{{r.okCount > 0}}" data-time="{{r.time}}" bindtap="pickAnyArtist">{{r.okCount}}人</text>
-              <text class="any-none" wx:else>—</text>
-            </view>
-          </view>
+        <view class="chip-grid" wx:if="{{g.open}}">
+          <view class="slot-chip t-fast {{c.ok ? 'ok' : 'off'}} {{selectedTime === c.time ? 'picked' : ''}}"
+                wx:for="{{g.slots}}" wx:for-item="c" wx:key="time"
+                data-time="{{c.time}}" data-ok="{{c.ok}}" bindtap="selectSlotChip">{{c.time}}</view>
         </view>
       </view>
 
       <view class="grid-legend">
-        <text>约 可预约</text><text>满 已被约</text><text>短 时长放不下</text><text>过 已过时间</text><text>休 休息</text>
+        <text>实心可约</text><text>灰色不可约（已满/休息/已过）</text>
       </view>
 
       <view class="grid-picked" wx:if="{{selectedTime}}">

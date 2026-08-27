@@ -55,7 +55,7 @@ function io_wxmlNoIndex() {
 let pass = 0, fail = 0;
 const results = [];
 /**
- * 页面 setData 桩：与真机一致地支持路径 key（如 'gridGroups[0].open'）。
+ * 页面 setData 桩：与真机一致地支持路径 key（如 'slotSections[0].open'）。
  * 官方《合理使用 setData》§5 要求只传变化字段，页面因此会用路径写法，
  * 桩必须跟上，否则测的是桩的能力而不是代码。
  */
@@ -669,72 +669,78 @@ async function main() {
 
     // 路径 A：时间优先，全列
     const a = mk({ serviceId: 9 });
-    assertTrue('路径 A：entryMode = time', a.data.entryMode === 'time', `got ${a.data.entryMode}`);
-    assertTrue('路径 A：带入 serviceId 后直接到选日期步骤', a.data.step === 2, `got ${a.data.step}`);
+    assertTrue('路径 A：默认「谁都行」', a.data.pickerId === -1, `got ${a.data.pickerId}`);
     a.goStep(2);
-    assertTrue('路径 A：网格列数 = 全部化妆师', a.data.gridArtists.length === mock.artists.length, `got ${a.data.gridArtists.length}`);
-    assertTrue('网格分三段', a.data.gridGroups.length === 3, `got ${a.data.gridGroups.length}`);
-    const totalRows = a.data.gridGroups.reduce((n, g) => n + g.rows.length, 0);
-    assertTrue('三段行数合计 = 34 格', totalRows === 34, `got ${totalRows}`);
-    assertTrue('默认展开一段（不是 34 行全摊开）', a.data.gridGroups.filter(g => g.open).length === 1, 'open groups != 1');
-    assertTrue('表头带头像与姓名', !!a.data.gridArtists[0].name, 'no name');
+    assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.artists.length + 1, `got ${a.data.pickerArtists.length}`);
+    assertTrue('时段分三段', a.data.slotSections.length === 3, `got ${a.data.slotSections.length}`);
+    const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
+    assertTrue('三段格数合计 = 34 格', totalSlots === 34, `got ${totalSlots}`);
+    assertTrue('默认展开一段（不是 34 格全摊开）', a.data.slotSections.filter(g => g.open).length === 1, 'open sections != 1');
+    assertTrue('选人行带姓名与头像字段', !!a.data.pickerArtists[1].name && 'avatarImage' in a.data.pickerArtists[1], 'no name/avatarImage');
 
-    // 点格子 = 同时定下时间与化妆师
-    let picked = null;
-    a.data.gridGroups.forEach(g => g.rows.forEach(r => r.cells.forEach(c => { if (!picked && c.ok) picked = { time: r.time, c: c }; })));
-    assertTrue('网格里存在可约格', !!picked, '全无可约格');
-    a.selectCell({ currentTarget: { dataset: { time: picked.time, artistid: String(picked.c.artistId), ok: true } } });
-    assertTrue('点格子后 selectedTime 已定', a.data.selectedTime === picked.time, `got ${a.data.selectedTime}`);
-    assertTrue('点格子后 selectedArtistId 同时已定', a.data.selectedArtistId === picked.c.artistId, `got ${a.data.selectedArtistId}`);
-    assertTrue('点格子后算出结束时间', a.data.endTime === mock.calcEndTime(picked.time, a.data.totalSlotCount), `got ${a.data.endTime}`);
-    assertTrue('手动选人不标记为自动分配', a.data.autoAssigned === false, 'autoAssigned true');
+    // 谁都行：点时段 → 自动分配化妆师
+    let anyTime = null;
+    a.data.slotSections.forEach(g => g.slots.forEach(c => { if (!anyTime && c.ok) anyTime = c.time; }));
+    assertTrue('谁都行视图存在可约时段', !!anyTime, '全无可约');
+    a.selectSlotChip({ currentTarget: { dataset: { time: anyTime, ok: true } } });
+    assertTrue('点时段后 selectedTime 已定', a.data.selectedTime === anyTime, `got ${a.data.selectedTime}`);
+    assertTrue('谁都行自动分配出化妆师', a.data.selectedArtistId > 0, `got ${a.data.selectedArtistId}`);
+    assertTrue('自动分配标记 autoAssigned', a.data.autoAssigned === true, 'not marked');
+    assertTrue('算出结束时间', a.data.endTime === mock.calcEndTime(anyTime, a.data.totalSlotCount), `got ${a.data.endTime}`);
 
-    // 不可点的格子不生效
+    // 指定化妆师：切人后时段按 TA 裁剪，已选时间作废
+    a.pickArtistTab({ currentTarget: { dataset: { id: '1' } } });
+    assertTrue('切人后已选时间作废', a.data.selectedTime === '', `got ${a.data.selectedTime}`);
+    assertTrue('pickerId 切到 1', a.data.pickerId === 1, `got ${a.data.pickerId}`);
+    let t1 = null;
+    a.data.slotSections.forEach(g => g.slots.forEach(c => { if (!t1 && c.ok) t1 = c.time; }));
+    a.selectSlotChip({ currentTarget: { dataset: { time: t1, ok: true } } });
+    assertTrue('指定人：时间与化妆师同时定下', a.data.selectedTime === t1 && a.data.selectedArtistId === 1, `got ${a.data.selectedTime}/${a.data.selectedArtistId}`);
+    assertTrue('指定人不标记自动分配', a.data.autoAssigned === false, 'autoAssigned true');
+
+    // 不可点的时段不生效
     const before = a.data.selectedTime;
-    a.selectCell({ currentTarget: { dataset: { time: '07:00', artistid: '1', ok: false } } });
-    assertTrue('不可约格点了无效', a.data.selectedTime === before, 'changed');
-
-    // 「谁都行」
-    const rowWithAny = (() => { for (const g of a.data.gridGroups) { const r = g.rows.find(x => x.okCount > 0); if (r) return r; } return null; })();
-    a.pickAnyArtist({ currentTarget: { dataset: { time: rowWithAny.time } } });
-    assertTrue('谁都行：分配出化妆师', rowWithAny.okArtistIds.indexOf(a.data.selectedArtistId) >= 0, `got ${a.data.selectedArtistId}`);
-    assertTrue('谁都行：标记 autoAssigned', a.data.autoAssigned === true, 'not marked');
+    a.selectSlotChip({ currentTarget: { dataset: { time: '07:00', ok: false } } });
+    assertTrue('不可约时段点了不生效', a.data.selectedTime === before, 'off chip took effect');
 
     // 步骤校验：时间与化妆师必须同时有值
     const b = mk({ serviceId: 9 });
     b.goStep(2);
     b.setData({ selectedTime: '', selectedArtistId: 0 });
     b.nextStep();
-    // 三步制下网格在第 2 步，未选时间应停在 2
+    // 三步制下时段在第 2 步，未选时间应停在 2
     assertTrue('未选时间时不能进下一步', b.data.step === 2, `got ${b.data.step}`);
 
-    // 路径 B：化妆师优先，单列
-    const target = mock.artists[1];
-    const c = mk({ serviceId: 9, artistId: String(target.id) });
-    assertTrue('路径 B：entryMode = artist', c.data.entryMode === 'artist', `got ${c.data.entryMode}`);
-    assertTrue('路径 B：记住带入的化妆师', c.data.lockedArtistId === target.id, `got ${c.data.lockedArtistId}`);
+    // 路径 B：带 artistId 进来 → 选人行预选 TA（可再切）
+    const target2 = mock.artists[1];
+    const c = mk({ artistId: String(target2.id) });
+    assertTrue('路径 B：选人行预选带入的人', c.data.pickerId === target2.id, `got ${c.data.pickerId}`);
+    assertTrue('路径 B：人已定不再整排选人（紧凑条+换人入口）', c.data.showPicker === false, `got ${c.data.showPicker}`);
+    assertTrue('路径 A：默认展示选人行', a.data.showPicker === true, `got ${a.data.showPicker}`);
     c.goStep(2);
-    assertTrue('路径 B：网格只有一列', c.data.gridArtists.length === 1, `got ${c.data.gridArtists.length}`);
-    assertTrue('路径 B：那一列就是带入的人', c.data.gridArtists[0].artistId === target.id, `got ${c.data.gridArtists[0].artistId}`);
-    c.toggleEntryMode();
-    assertTrue('路径 B：切「查看其他化妆师」后变全列', c.data.gridArtists.length === mock.artists.length, `got ${c.data.gridArtists.length}`);
-    c.toggleEntryMode();
-    assertTrue('再切回单列', c.data.gridArtists.length === 1, `got ${c.data.gridArtists.length}`);
+    let tb = null;
+    c.data.slotSections.forEach(g => g.slots.forEach(x => { if (!tb && x.ok) tb = x.time; }));
+    c.selectSlotChip({ currentTarget: { dataset: { time: tb, ok: true } } });
+    assertTrue('路径 B：定下的就是带入的人', c.data.selectedArtistId === target2.id, `got ${c.data.selectedArtistId}`);
+    c.showPickerRow();
+    assertTrue('路径 B：点「换人」展开选人行', c.data.showPicker === true, `got ${c.data.showPicker}`);
+    c.pickArtistTab({ currentTarget: { dataset: { id: '-1' } } });
+    assertTrue('路径 B：可切回谁都行', c.data.pickerId === -1, `got ${c.data.pickerId}`);
 
     // 换项目要重算档期（占格数变了）
     const d = mk({ serviceId: 1 });   // 30 分钟 = 1 格
     d.goStep(2);
-    const okCount1 = d.data.gridGroups.reduce((n, g) => n + g.rows.reduce((m, r) => m + r.okCount, 0), 0);
+    const okCount1 = d.data.slotSections.reduce((n, g) => n + g.okCount, 0);
     const long = mock.services.find(x => x.slotCount >= 4);
     d.toggleService({ currentTarget: { dataset: { id: String(long.id) } } });
-    const okCount4 = d.data.gridGroups.reduce((n, g) => n + g.rows.reduce((m, r) => m + r.okCount, 0), 0);
+    const okCount4 = d.data.slotSections.reduce((n, g) => n + g.okCount, 0);
     assertTrue('换成长项目后可约位次减少（档期已重算）', okCount4 < okCount1, `1格=${okCount1} / ${long.slotCount}格=${okCount4}`);
 
     // 折叠
-    const key = a.data.gridGroups[0].key;
-    const openBefore = a.data.gridGroups[0].open;
+    const key = a.data.slotSections[0].key;
+    const openBefore = a.data.slotSections[0].open;
     a.toggleGroup({ currentTarget: { dataset: { key: key } } });
-    assertTrue('折叠开关生效', a.data.gridGroups[0].open === !openBefore, 'toggle failed');
+    assertTrue('折叠开关生效', a.data.slotSections[0].open === !openBefore, 'toggle failed');
   }
   console.log('');
 
@@ -774,11 +780,12 @@ async function main() {
 
     // 改项目后已选时间作废（占格数变了）
     // 🔴 用「明天」的档期做断言：用「今天」会依赖挂钟——深夜只剩 1~2 格，
-    // 多项目组合放不下，全网格 okCount=0，row 取出 null（2026-08-27 22:40 实跑翻车）。
+    // 多项目组合放不下，全部时段不可约（2026-08-27 22:40 实跑翻车）。
     ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
     ctx.goStep(2);
-    const row = (() => { for (const g of ctx.data.gridGroups) { const r = g.rows.find(x => x.okCount > 0); if (r) return r; } return null; })();
-    ctx.pickAnyArtist({ currentTarget: { dataset: { time: row.time } } });
+    let anyT = null;
+    ctx.data.slotSections.forEach(g => g.slots.forEach(c => { if (!anyT && c.ok) anyT = c.time; }));
+    ctx.selectSlotChip({ currentTarget: { dataset: { time: anyT, ok: true } } });
     assertTrue('已选到时间与人', !!ctx.data.selectedTime && !!ctx.data.selectedArtistId, 'not picked');
     tap(jie.id);
     assertTrue('改项目后已选时间被清空（占格数变了必须重选）', ctx.data.selectedTime === '', `got ${ctx.data.selectedTime}`);
@@ -828,7 +835,7 @@ async function main() {
 
     // 1) 官方 setData §5：折叠分组只传路径 key，不整棵重传 gridGroups
     const bk = read('pages/booking/booking.js');
-    assertTrue('toggleGroup 用路径 key 局部更新', bk.indexOf("'gridGroups[' + idx + '].open'") >= 0, '疑似回退为整棵 gridGroups 重传');
+    assertTrue('toggleGroup 用路径 key 局部更新', bk.indexOf("'slotSections[' + idx + '].open'") >= 0, '疑似回退为整段 slotSections 重传');
 
     // 2) 官方 setData §4：渲染无关数据不进 data
     const svcJs = read('pages/services/services.js');

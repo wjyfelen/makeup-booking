@@ -57,12 +57,12 @@ Page({
     dates: [],
     selectedDateIdx: 0,
     selectedDateLabel: '',
-    // 步骤3：档期网格
-    entryMode: 'time',       // time 时间优先（全列） | artist 化妆师优先（单列）
-    lockedArtistId: 0,       // 路径 B 带入的化妆师，用于「查看其他化妆师」来回切
-    gridArtists: [],         // 网格表头：[{ artistId, name, avatar, isBoss }]
-    gridGroups: [],          // [{ key, label, open, rows: [{ time, okCount, cells: [{artistId,state,ok}] }] }]
-    gridEmpty: false,        // 当天全员都排不下所选项目
+    // 步骤2：选人 + 时段（2026-08-27 交互改版：先选化妆师，再看 TA 的时段，替代 4 列平铺网格）
+    pickerArtists: [],       // 选人行：[{ id, name, avatarImage, avatar, avatarColor, isBoss }]，首项 id=-1 谁都行
+    pickerId: -1,            // 当前选中的化妆师；-1 = 谁都行（时段并集，选时按接单量分配）
+    showPicker: true,        // 路径 B（预约 TA 进来）人已定 → false，只显示 TA 的时段 + 「换人」入口
+    slotSections: [],        // [{ key, label, open, okCount, slots: [{ time, ok }] }]
+    gridEmpty: false,        // 当天（按当前所选的人）排不下所选项目
     selectedTime: '',
     endTime: '',
     autoAssigned: false,     // 本次化妆师是否由「任意化妆师」自动分配
@@ -94,12 +94,12 @@ Page({
       const svc = mock.services.find(x => x.id === parseInt(opts.serviceId));
       if (svc) Object.assign(initial, this.buildSelection([svc.id]));
     }
-    // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 单列模式
+    // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 选人行预选 TA（仍可随时切别人）
     if (opts.artistId) {
       const aid = parseInt(opts.artistId);
       Object.assign(initial, {
-        entryMode: 'artist',
-        lockedArtistId: aid,
+        pickerId: aid,
+        showPicker: false,   // 人已定，选时间步不再展示整排选人（有「换人」入口）
         selectedArtistId: aid,
         selectedArtist: mock.artists.find(a => a.id === aid) || null
       });
@@ -211,9 +211,9 @@ Page({
     if (this.data.step === 2) this.loadGrid();
   },
 
-  // ===== 步骤3：档期网格（PRD 3.6.2）=====
-  // 纵轴时间、横轴化妆师，点格子同时选定时间与化妆师。
-  // 判定逻辑不在本页实现，一律走 mock.buildDayGrid —— 与服务端复核、与排班页共用同一套规则。
+  // ===== 步骤2：选人 + 时段（PRD 3.6.2 改版）=====
+  // 档期判定仍一律走 mock.buildDayGrid（与排班页共用同一套规则），页面只做视图裁剪：
+  // 全量网格存在 this._grid（渲染无关，不进 data），data 里只放当前所选化妆师的时段列表。
   loadGrid() {
     const date = this.data.dates[this.data.selectedDateIdx];
     if (!date) return;
@@ -221,16 +221,11 @@ Page({
     // 先清理超时未支付订单，避免过期单继续占着档期
     app.expireUnpaidOrders();
 
-    // 路径 B 只渲染带入的那一列；路径 A 渲染全部
-    const cols = this.data.entryMode === 'artist'
-      ? mock.artists.filter(a => a.id === this.data.lockedArtistId)
-      : mock.artists;
-
     const schedules = {};
-    cols.forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
+    mock.artists.forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
 
     const grid = mock.buildDayGrid({
-      artists: cols,
+      artists: mock.artists,
       schedules: schedules,
       bookings: app.globalData.bookings,
       date: date.date,
@@ -238,68 +233,82 @@ Page({
       isToday: date.isToday,
       now: new Date()
     });
+    // 渲染无关的全量结果挂实例（官方 setData §4：data 只放界面用到的数据）
+    this._grid = grid;
+    this._rowByTime = {};
+    grid.rows.forEach(r => { this._rowByTime[r.time] = r; });
+    this._cellsByArtist = {};
+    grid.columns.forEach(c => { this._cellsByArtist[c.artistId] = c.cells; });
 
-    const rowByTime = {};
-    grid.rows.forEach(r => { rowByTime[r.time] = r; });
+    const pickerArtists = [{ id: -1, name: '谁都行', avatarImage: '', avatar: '任', avatarColor: '#EFE7D9', isBoss: false }]
+      .concat(mock.artists.map(a => ({
+        id: a.id, name: a.name, avatarImage: a.avatarImage || '', avatar: a.avatar,
+        avatarColor: a.avatarColor, isBoss: a.isBoss
+      })));
 
-    const groups = GRID_GROUPS.map(g => {
-      const slots = g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE);
-      const rows = slots.map(t => ({
-        time: t,
-        okCount: rowByTime[t].okCount,
-        okArtistIds: rowByTime[t].okArtistIds,
-        cells: grid.columns.map(c => ({
-          artistId: c.artistId,
-          state: c.cells[t],
-          ok: c.cells[t] === CELL_OK
-        }))
-      }));
-      return {
-        key: g.key,
-        label: g.label,
-        okCount: rows.reduce((n, r) => n + (r.okCount > 0 ? 1 : 0), 0),
-        // 默认展开「有可约时段」的第一段，避免 34 行全摊开
-        open: false,
-        rows: rows
-      };
-    });
-    const firstOpen = groups.find(g => g.okCount > 0);
-    if (firstOpen) firstOpen.open = true;
-
-    this.setData({
-      gridArtists: grid.columns.map(c => ({ artistId: c.artistId, name: c.name, avatar: c.avatar, avatarColor: c.avatarColor, isBoss: c.isBoss })),
-      gridGroups: groups,
-      gridEmpty: grid.rows.every(r => r.okCount === 0),
-      selectedTime: '',
-      endTime: '',
-      autoAssigned: false
-    });
+    this.setData(Object.assign(
+      { pickerArtists: pickerArtists, selectedTime: '', endTime: '', autoAssigned: false },
+      this.buildSlotSections(this.data.pickerId)
+    ));
   },
 
   /**
-   * 折叠/展开某一段：只传变化的那一个字段。
-   * 原实现整棵 gridGroups（34 行 × N 列 ≈ 上百个 cell 对象）全量重传，只为翻一个布尔——
-   * 官方《合理使用 setData》§5：「setData 应只传入发生变化的字段」。
+   * 按当前所选化妆师裁剪时段视图 —— 纯计算，不碰 setData。
+   * pickerId = -1（谁都行）时 ok = 该时段有任意化妆师可约。
+   * @returns {Object} { slotSections, gridEmpty }
+   */
+  buildSlotSections(pickerId) {
+    const cells = pickerId > 0 ? this._cellsByArtist[pickerId] : null;
+    const sections = GRID_GROUPS.map(g => {
+      const slotList = g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE);
+      const slots = slotList.map(t => ({
+        time: t,
+        ok: cells ? cells[t] === CELL_OK : this._rowByTime[t].okCount > 0
+      }));
+      const okCount = slots.reduce((n, x) => n + (x.ok ? 1 : 0), 0);
+      return { key: g.key, label: g.label, okCount: okCount, open: false, slots: slots };
+    });
+    // 默认展开「有可约时段」的第一段，避免 34 格全摊开
+    const firstOpen = sections.find(x => x.okCount > 0);
+    if (firstOpen) firstOpen.open = true;
+    return { slotSections: sections, gridEmpty: sections.every(x => x.okCount === 0) };
+  },
+
+  // 「换人」入口：展开选人行（路径 B 进来默认收起）
+  showPickerRow() {
+    this.setData({ showPicker: true });
+  },
+
+  // 选人行：切化妆师（或谁都行）→ 只重算时段视图，已选时间作废
+  pickArtistTab(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    if (id === this.data.pickerId) return;
+    this.setData(Object.assign(
+      { pickerId: id, selectedTime: '', endTime: '', autoAssigned: false },
+      this.buildSlotSections(id)
+    ));
+  },
+
+  /**
+   * 折叠/展开某一段：只传变化的那一个字段
+   * （官方《合理使用 setData》§5：'slotSections[i].open' 路径 key 局部更新）。
    */
   toggleGroup(e) {
     const key = e.currentTarget.dataset.key;
-    const idx = this.data.gridGroups.findIndex(g => g.key === key);
+    const idx = this.data.slotSections.findIndex(g => g.key === key);
     if (idx < 0) return;
-    this.setData({ ['gridGroups[' + idx + '].open']: !this.data.gridGroups[idx].open });
+    this.setData({ ['slotSections[' + idx + '].open']: !this.data.slotSections[idx].open });
   },
 
-  // 点格子：同时定下时间与化妆师
-  selectCell(e) {
-    const { time, artistid, ok } = e.currentTarget.dataset;
+  // 点时段胶囊：指定人 → 直接定；谁都行 → 按当日接单量最少分配（PRD 5.2）
+  selectSlotChip(e) {
+    const { time, ok } = e.currentTarget.dataset;
     if (!ok) return;
-    const aid = parseInt(artistid);
-    this.applyPick(aid, time, false);
-  },
-
-  // 「该时间任意化妆师」：在有空的人里按当日接单量最少分配（PRD 5.2）
-  pickAnyArtist(e) {
-    const time = e.currentTarget.dataset.time;
-    const row = this.findRow(time);
+    if (this.data.pickerId > 0) {
+      this.applyPick(this.data.pickerId, time, false);
+      return;
+    }
+    const row = this._rowByTime[time];
     if (!row || row.okCount === 0) { util.showToast('该时间暂无化妆师有空'); return; }
     const date = this.data.dates[this.data.selectedDateIdx];
     const aid = mock.pickLeastLoadedArtist(app.globalData.bookings, date.date, row.okArtistIds, mock.artists);
@@ -307,14 +316,6 @@ Page({
     this.applyPick(aid, time, true);
     const artist = mock.artists.find(a => a.id === aid);
     util.showToast('已为你安排 ' + (artist ? artist.name : ''), 'success');
-  },
-
-  findRow(time) {
-    for (const g of this.data.gridGroups) {
-      const r = g.rows.find(x => x.time === time);
-      if (r) return r;
-    }
-    return null;
   },
 
   applyPick(artistId, time, auto) {
@@ -326,14 +327,6 @@ Page({
       endTime: mock.calcEndTime(time, slotCount),
       autoAssigned: !!auto
     });
-  },
-
-  // 路径 B 的「查看其他化妆师」/ 切回单列
-  toggleEntryMode() {
-    const next = this.data.entryMode === 'artist' ? 'time' : 'artist';
-    if (next === 'artist' && !this.data.lockedArtistId) return;
-    this.setData({ entryMode: next });
-    this.loadGrid();
   },
 
   // ===== 步骤4：备注 =====

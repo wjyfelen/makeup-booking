@@ -101,47 +101,17 @@
 
 /* ===== 档期网格（PRD 3.6.2）===== */
 .grid-head-info { padding: 16rpx 0 8rpx; }
-.entry-switch {
-  background: #F1EADF; color: #A2664A; font-size: 24rpx;
-  padding: 16rpx 20rpx; border-radius: 12rpx; margin-bottom: 16rpx; text-align: center;
-}
 .grid-empty {
   background: #FFF7E6; color: #D46B08; font-size: 26rpx;
   padding: 32rpx 24rpx; border-radius: 12rpx; text-align: center; line-height: 1.6;
 }
-.grid-header { display: flex; align-items: flex-end; padding: 12rpx 0; border-bottom: 1rpx solid #E7DECF; }
-.grid-time-col { width: 100rpx; flex: none; font-size: 22rpx; color: #A89C8D; text-align: center; }
-.grid-artist-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
-.ga-avatar {
-  width: 56rpx; height: 56rpx; line-height: 56rpx; border-radius: 50%;
-  text-align: center; font-size: 30rpx;
-}
-.ga-name { font-size: 22rpx; color: #2B2724; }
-.ga-boss { font-size: 18rpx; color: #A87F3D; }
-.grid-any-col { width: 88rpx; flex: none; font-size: 22rpx; color: #A89C8D; text-align: center; }
 
-.grid-group { margin-top: 16rpx; }
 .grid-group-title {
   display: flex; align-items: center; justify-content: space-between;
   background: #F7F2EB; padding: 16rpx 20rpx; border-radius: 10rpx; font-size: 26rpx; color: #2B2724;
 }
 .ggt-count { font-size: 22rpx; color: #A89C8D; }
 .ggt-arrow { font-size: 22rpx; color: #A2664A; }
-.grid-body { padding-top: 8rpx; }
-.grid-row { display: flex; align-items: center; padding: 6rpx 0; }
-.grid-row.row-none { opacity: 0.45; }
-.grid-cell {
-  flex: 1; margin: 0 4rpx; height: 56rpx; line-height: 56rpx;
-  text-align: center; border-radius: 8rpx; font-size: 22rpx;
-}
-.cell-ok { background: #FDE8EE; color: #A2664A; }
-.cell-booked { background: #f0f0f0; color: #bbb; text-decoration: line-through; }
-.cell-nofit { background: #F7F2EB; color: #C9BFB2; text-decoration: line-through; }
-.cell-passed { background: #F7F2EB; color: #C9BFB2; }
-.cell-rest { background: #fafafa; color: #ddd; }
-.cell-picked { background: #A2664A; color: #fff; font-weight: 600; }
-.any-btn { display: inline-block; background: #A87F3D; color: #fff; font-size: 20rpx; padding: 6rpx 10rpx; border-radius: 6rpx; }
-.any-none { color: #ddd; font-size: 22rpx; }
 .grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 0; font-size: 20rpx; color: #A89C8D; }
 .grid-picked {
   background: #F1EADF; color: #A2664A; font-size: 26rpx;
@@ -155,3 +125,44 @@
   background: #A2664A; color: #fff; font-size: 24rpx;
   padding: 20rpx 24rpx; border-radius: 12rpx; margin: 16rpx 0; text-align: center;
 }
+
+
+/* ===== 选人行 + 时段胶囊（2026-08-27 改版） ===== */
+.picker-bar { white-space: nowrap; margin: 16rpx 20rpx 4rpx; }
+.picker-item {
+  display: inline-flex; flex-direction: column; align-items: center; gap: 6rpx;
+  padding: 14rpx 18rpx; margin-right: 14rpx; border-radius: 14rpx;
+  background: #FFFFFF; border: 2rpx solid #E7DECF; vertical-align: top;
+}
+.picker-item.active { border-color: #A2664A; background: #F1EADF; }
+.picker-avatar { width: 76rpx; height: 76rpx; border-radius: 50%; }
+.picker-avatar-text {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 32rpx; font-family: 'Songti SC', 'Noto Serif SC', serif; color: #7E4E37;
+}
+.picker-name { font-size: 24rpx; color: #2B2724; }
+.picker-boss { font-size: 18rpx; color: #A87F3D; }
+
+.slot-section { margin: 0 20rpx; }
+.chip-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14rpx;
+  padding: 6rpx 0 18rpx;
+}
+.slot-chip {
+  height: 72rpx; display: flex; align-items: center; justify-content: center;
+  border-radius: 10rpx; font-size: 26rpx;
+}
+.slot-chip.ok { background: #FFFFFF; border: 2rpx solid #CDBBA4; color: #2B2724; }
+.slot-chip.off { background: #EFE7D9; color: #B7AC9C; }
+.slot-chip.picked { background: #2B2724; border-color: #2B2724; color: #F7F2EB; font-weight: 600; }
+
+/* 路径 B：人已定的紧凑条 */
+.picker-compact {
+  display: flex; align-items: center; gap: 14rpx;
+  margin: 16rpx 20rpx 4rpx; padding: 16rpx 20rpx;
+  background: #FFFFFF; border: 2rpx solid #E7DECF; border-radius: 14rpx;
+}
+.pc-avatar { width: 60rpx; height: 60rpx; border-radius: 50%; }
+.pc-name { font-size: 28rpx; font-weight: 600; color: #2B2724; }
+.pc-boss { font-size: 20rpx; color: #A87F3D; }
+.pc-switch { margin-left: auto; font-size: 24rpx; color: #A2664A; padding: 8rpx; }

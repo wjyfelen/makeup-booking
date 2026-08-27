@@ -1,7 +1,7 @@
 {
   "desc": "美妆预约小程序 - 化妆服务在线预约平台",
   "projectname": "makeup-booking",
-  "appid": "touristappid",
+  "appid": "wx4ac91885543c03d2",
   "setting": {
     "urlCheck": false,
     "es6": true,
@@ -16,37 +16,5 @@
   "libVersion": "3.3.4",
   "miniprogramRoot": "./",
   "cloudfunctionRoot": "cloudfunctions/",
-  "cloudfunctionTemplateRoot": "cloudfunctionTemplate/",
-  "packOptions": {
-    "ignore": [
-      {
-        "type": "glob",
-        "value": ".bak-*/**"
-      },
-      {
-        "type": "glob",
-        "value": ".git/**"
-      },
-      {
-        "type": "folder",
-        "value": "doc"
-      },
-      {
-        "type": "folder",
-        "value": "test"
-      },
-      {
-        "type": "suffix",
-        "value": ".md"
-      },
-      {
-        "type": "suffix",
-        "value": ".docx"
-      },
-      {
-        "type": "glob",
-        "value": "老板版速览.*"
-      }
-    ]
-  }
+  "cloudfunctionTemplateRoot": "cloudfunctionTemplate/"
 }

@@ -39,6 +39,9 @@ Page({
     activeCat: 0,
     // 步骤1：选项目（可多选，PRD 3.6.1）
     selectedServiceIds: [],
+    // WXML 模板表达式不支持 indexOf 等方法调用，选中态用 map 提供：
+    // selectedMap[item.id] 为 true 即已选（选中高亮与 ✓ 勾选都依赖它）
+    selectedMap: {},         // { [serviceId]: true }
     selectedServices: [],    // [{ id,name,price,duration,slotCount,image }]
     totalAmount: 0,          // 订单金额 = 所选项目价格之和
     totalDuration: 0,        // 总时长（分钟）
@@ -154,8 +157,12 @@ Page({
         duration: svc.duration, slotCount: svc.slotCount, image: svc.image
       }));
     const totalAmount = list.reduce((n, x) => n + (Number(x.price) || 0), 0);
+    // 选中态 map：WXML 里 selectedMap[item.id] 可直接参与表达式运算（indexOf 不可用）
+    const selectedMap = {};
+    list.forEach(x => { selectedMap[x.id] = true; });
     return {
       selectedServiceIds: list.map(x => x.id),
+      selectedMap: selectedMap,
       selectedServices: list,
       totalAmount: totalAmount,
       totalDuration: list.reduce((n, x) => n + (Number(x.duration) || 0), 0),

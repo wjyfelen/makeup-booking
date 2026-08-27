@@ -10,3 +10,6 @@
 .DS_Store
 node_modules/
 *.log
+
+# 开发者工具私有配置（本地专用，不入库）
+project.private.config.json

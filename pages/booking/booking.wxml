@@ -22,7 +22,7 @@
     </scroll-view>
 
     <view class="service-list">
-      <view class="service-item {{selectedServiceIds.indexOf(item.id) >= 0 ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
+      <view class="service-item {{selectedMap[item.id] ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
         <view class="svc-icon">{{item.image}}</view>
         <view class="svc-info">
           <view class="svc-name">{{item.name}}</view>
@@ -34,7 +34,7 @@
             <text class="svc-sales">已约{{item.sales}}</text>
           </view>
         </view>
-        <view class="svc-check {{selectedServiceIds.indexOf(item.id) >= 0 ? 'checked' : ''}}">{{selectedServiceIds.indexOf(item.id) >= 0 ? '✓' : ''}}</view>
+        <view class="svc-check {{selectedMap[item.id] ? 'checked' : ''}}">{{selectedMap[item.id] ? '✓' : ''}}</view>
       </view>
     </view>
   </view>

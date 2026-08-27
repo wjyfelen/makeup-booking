@@ -30,6 +30,28 @@ page {
   letter-spacing: 2rpx;
 }
 
+/* ====== 动画（官方《渲染性能优化》：用 CSS 动画，避免 setData 驱动） ====== */
+/* 内容入场：轻微上浮渐显。挂在页面首屏容器/步骤容器上；wx:if 重挂载时会重放 */
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(16rpx); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.anim-in {
+  animation: fade-in-up 0.28s ease-out both;
+}
+
+/* 按压态：配合 hover-class 使用，轻微下沉 */
+.press {
+  transform: scale(0.97);
+  opacity: 0.85;
+}
+
+/* 可交互小件的通用过渡（选中态颜色/位移平滑过渡） */
+.t-fast {
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.15s ease;
+}
+
 /* ====== 通用工具类 ====== */
 .container {
   padding: 24rpx;
@@ -101,6 +123,7 @@ page {
 
 /* ====== 按钮 ====== */
 .btn-primary {
+  transition: transform 0.15s ease, opacity 0.15s ease;
   background: var(--color-primary);
   color: #fff;
   border: none;

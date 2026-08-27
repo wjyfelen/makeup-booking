@@ -196,12 +196,12 @@ const services = [
   },
   ];
 
-// ===== 化妆师（4 位，涵涵=老板，PRD 3.4 字段）=====
+// ===== 化妆师（4 位，涵涵=店长；头衔只分两档：店长/高级化妆师）=====
 const artists = [
   {
     id: 1,
     name: '涵涵',
-    title: '首席化妆师 / 店主',
+    title: '店长',
     avatar: '👩‍🎨',
     intro: '8 年新娘跟妆经验，主攻自然轻透的高级感妆面。',
     avatarColor: '#DCCBB6',
@@ -231,7 +231,7 @@ const artists = [
   {
     id: 3,
     name: '小伟',
-    title: '造型师',
+    title: '高级化妆师',
     avatar: '👨‍🎨',
     intro: '造型出身，编发盘发一把好手，持久不塌。',
     avatarColor: '#CFC3B8',
@@ -246,7 +246,7 @@ const artists = [
   {
     id: 4,
     name: '小A',
-    title: '化妆师',
+    title: '高级化妆师',
     avatar: '🧑‍🎨',
     intro: '日常淡妆性价比之选，通勤约会都合适。',
     avatarColor: '#E0D2C2',
@@ -312,6 +312,7 @@ artists.forEach(a => { a.avatarImage = '/images/artist-' + a.id + '.jpg'; });
 // 分类图标（icons8 ios 线性风 PNG，焦糖色）与项目小图（暂用所属分类图标）
 // 🔴 定制素材到位后：覆盖 images/cat-<分类id>.png，或给 services[].imageIcon 换成实拍图路径
 categories.forEach(c => { c.iconImage = '/images/cat-' + c.id + '.png'; });
+categories.forEach(c => { c.photo = '/images/svc-' + c.id + '.jpg'; });   // 分类照片与该分类项目图同源
 services.forEach(s => { s.imageIcon = '/images/cat-' + s.categoryId + '.png'; });
 // 项目照片（loremflickr CC 素材，按分类配图）——🔴 涵涵的真实客片到位后按分类覆盖 images/svc-<分类id>.jpg
 services.forEach(s => { s.photo = '/images/svc-' + s.categoryId + '.jpg'; });

@@ -54,12 +54,12 @@ function getStatusText(status) {
 function getStatusColor(status) {
   var map = {
     unpaid: '#FF4D4F',
-    pending: '#FAAD14',
+    pending: '#A87F3D',
     confirmed: '#1890FF',
     completed: '#52C41A',
-    cancelled: '#999999'
+    cancelled: '#A89C8D'
   };
-  return map[status] || '#999999';
+  return map[status] || '#A89C8D';
 }
 
 // 定金状态文本（PRD 3.6：¥50 · 未支付 / 已支付 / 已退还 / 未退还）
@@ -78,11 +78,11 @@ function getDepositColor(status, payMode) {
   var map = {
     unpaid: '#FF4D4F',
     paid: '#52C41A',
-    refunding: '#FAAD14',
+    refunding: '#A87F3D',
     refunded: '#52C41A',
     unrefunded: '#FF4D4F'
   };
-  return map[status] || '#999999';
+  return map[status] || '#A89C8D';
 }
 
 // 退款说明（PRD 3.6 已取消订单：✅定金已退还 / ⚠️定金未退还 / ℹ️未涉及退款）

@@ -662,6 +662,8 @@ async function main() {
       const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
       Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
       ctx.onLoad(query || {});
+      // 🔴 统一切到「明天」再操作档期：用「今天」依赖挂钟，深夜 0 格可约，断言全翻车（同测试29）
+      ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
       return ctx;
     };
 
@@ -669,7 +671,7 @@ async function main() {
     const a = mk({ serviceId: 9 });
     assertTrue('路径 A：entryMode = time', a.data.entryMode === 'time', `got ${a.data.entryMode}`);
     assertTrue('路径 A：带入 serviceId 后直接到选日期步骤', a.data.step === 2, `got ${a.data.step}`);
-    a.goStep(3);
+    a.goStep(2);
     assertTrue('路径 A：网格列数 = 全部化妆师', a.data.gridArtists.length === mock.artists.length, `got ${a.data.gridArtists.length}`);
     assertTrue('网格分三段', a.data.gridGroups.length === 3, `got ${a.data.gridGroups.length}`);
     const totalRows = a.data.gridGroups.reduce((n, g) => n + g.rows.length, 0);
@@ -700,17 +702,18 @@ async function main() {
 
     // 步骤校验：时间与化妆师必须同时有值
     const b = mk({ serviceId: 9 });
-    b.goStep(3);
+    b.goStep(2);
     b.setData({ selectedTime: '', selectedArtistId: 0 });
     b.nextStep();
-    assertTrue('未选时间时不能进下一步', b.data.step === 3, `got ${b.data.step}`);
+    // 三步制下网格在第 2 步，未选时间应停在 2
+    assertTrue('未选时间时不能进下一步', b.data.step === 2, `got ${b.data.step}`);
 
     // 路径 B：化妆师优先，单列
     const target = mock.artists[1];
     const c = mk({ serviceId: 9, artistId: String(target.id) });
     assertTrue('路径 B：entryMode = artist', c.data.entryMode === 'artist', `got ${c.data.entryMode}`);
     assertTrue('路径 B：记住带入的化妆师', c.data.lockedArtistId === target.id, `got ${c.data.lockedArtistId}`);
-    c.goStep(3);
+    c.goStep(2);
     assertTrue('路径 B：网格只有一列', c.data.gridArtists.length === 1, `got ${c.data.gridArtists.length}`);
     assertTrue('路径 B：那一列就是带入的人', c.data.gridArtists[0].artistId === target.id, `got ${c.data.gridArtists[0].artistId}`);
     c.toggleEntryMode();
@@ -720,7 +723,7 @@ async function main() {
 
     // 换项目要重算档期（占格数变了）
     const d = mk({ serviceId: 1 });   // 30 分钟 = 1 格
-    d.goStep(3);
+    d.goStep(2);
     const okCount1 = d.data.gridGroups.reduce((n, g) => n + g.rows.reduce((m, r) => m + r.okCount, 0), 0);
     const long = mock.services.find(x => x.slotCount >= 4);
     d.toggleService({ currentTarget: { dataset: { id: String(long.id) } } });
@@ -773,7 +776,7 @@ async function main() {
     // 🔴 用「明天」的档期做断言：用「今天」会依赖挂钟——深夜只剩 1~2 格，
     // 多项目组合放不下，全网格 okCount=0，row 取出 null（2026-08-27 22:40 实跑翻车）。
     ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
-    ctx.goStep(3);
+    ctx.goStep(2);
     const row = (() => { for (const g of ctx.data.gridGroups) { const r = g.rows.find(x => x.okCount > 0); if (r) return r; } return null; })();
     ctx.pickAnyArtist({ currentTarget: { dataset: { time: row.time } } });
     assertTrue('已选到时间与人', !!ctx.data.selectedTime && !!ctx.data.selectedArtistId, 'not picked');

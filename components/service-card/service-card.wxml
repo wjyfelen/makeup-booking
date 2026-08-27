@@ -1,5 +1,5 @@
 <!--components/service-card/service-card.wxml - 服务卡片（PRD 3.2）-->
-<view class="service-card" bindtap="onTap">
+<view class="service-card" hover-class="press" hover-stay-time="80" bindtap="onTap">
   <view class="card-image" style="background: #F1EADF;">
     <image wx:if="{{service.photo}}" class="card-photo" src="{{service.photo}}" mode="aspectFill" />
     <view wx:else class="card-emoji"><image wx:if="{{service.imageIcon}}" class="card-icon-img" src="{{service.imageIcon}}" mode="aspectFit" /><text wx:else>{{service.image}}</text></view>
@@ -21,7 +21,7 @@
         <text class="price-num">{{service.price}}</text>
         <text class="price-original" wx:if="{{service.originalPrice > service.price}}">¥{{service.originalPrice}}</text>
       </view>
-      <view class="book-btn">预约</view>
+      <view class="book-btn" hover-class="press" hover-stay-time="80">预约</view>
     </view>
   </view>
 </view>

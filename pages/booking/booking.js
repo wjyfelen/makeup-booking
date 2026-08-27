@@ -1,5 +1,5 @@
 // pages/booking/booking.js - 预约下单页（PRD 3.6）
-// 四步：1 选项目（可多选）→ 2 选日期 → 3 档期网格（时间 + 化妆师一步选定）→ 4 备注并提交
+// 三步：1 选项目（可多选）→ 2 选时间（日期条 + 档期网格同屏，时间与化妆师一步选定）→ 3 备注并提交
 //
 // 两条入口路径（PRD 3.6，最终写入同一份订单，档期判定复用同一个函数）：
 //   A 时间优先（默认）：从首页/服务页进来，网格展示全部化妆师列，
@@ -12,11 +12,11 @@ const config = require('../../config.js');
 const util = require('../../utils/util.js');
 const app = getApp();
 
+// 三步：日期与档期网格同屏（选完日期直接在下方点时段，省一次「下一步」）
 const STEPS = [
   { key: 1, label: '项目' },
-  { key: 2, label: '日期' },
-  { key: 3, label: '时间与化妆师' },
-  { key: 4, label: '提交' }
+  { key: 2, label: '选时间' },
+  { key: 3, label: '提交' }
 ];
 
 // 档期网格的分组（与 PRD 3.6.2 一致）
@@ -178,7 +178,7 @@ Page({
   /** 应用项目选择：汇总走 buildSelection，本函数只负责 setData 与刷新网格 */
   applySelection(ids) {
     this.setData(this.buildSelection(ids));
-    if (this.data.step === 3) this.loadGrid();
+    if (this.data.step === 2) this.loadGrid();
   },
 
   // ===== 步骤2：选化妆师 =====
@@ -208,7 +208,7 @@ Page({
       endTime: '',
       autoAssigned: false
     });
-    if (this.data.step === 3) this.loadGrid();
+    if (this.data.step === 2) this.loadGrid();
   },
 
   // ===== 步骤3：档期网格（PRD 3.6.2）=====
@@ -339,10 +339,10 @@ Page({
   // ===== 步骤4：备注 =====
   onRemarkInput(e) { this.setData({ remark: e.detail.value }); },
 
-  // ===== 步骤控制（四步）=====
+  // ===== 步骤控制（三步）=====
   goStep(n) {
     this.setData({ step: n });
-    if (n === 3) this.loadGrid();
+    if (n === 2) this.loadGrid();
   },
 
   nextStep() {
@@ -351,11 +351,9 @@ Page({
       if (selectedServiceIds.length === 0) { util.showToast('请至少选择一个项目'); return; }
       this.goStep(2);
     } else if (step === 2) {
-      this.goStep(3);
-    } else if (step === 3) {
       // 时间与化妆师在网格里一次选定，两者必须同时有值
       if (!selectedTime || !selectedArtistId) { util.showToast('请在档期表里选择时间与化妆师'); return; }
-      this.goStep(4);
+      this.goStep(3);
     }
   },
 

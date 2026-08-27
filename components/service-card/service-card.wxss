@@ -1,5 +1,6 @@
 /* components/service-card/service-card.wxss */
 .service-card {
+  transition: transform 0.15s ease, opacity 0.15s ease;
   background: #fff;
   border-radius: 20rpx;
   overflow: hidden;

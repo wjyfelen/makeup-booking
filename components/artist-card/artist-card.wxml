@@ -8,7 +8,7 @@
   <view class="artist-info">
     <view class="artist-name-row">
       <text class="artist-name">{{artist.name}}</text>
-      <text wx:if="{{artist.isBoss}}" class="boss-badge">老板</text>
+      <text wx:if="{{artist.isBoss}}" class="boss-badge">店长</text>
       <text class="artist-title">{{artist.title}}</text>
     </view>
     <view class="artist-stats">

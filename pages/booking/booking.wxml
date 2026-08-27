@@ -1,7 +1,7 @@
 <!-- pages/booking/booking.wxml - 预约下单页（PRD 3.6 四步流程） -->
 <view class="booking-page">
 
-  <!-- 步骤指示器（4 步：项目/日期/时间与化妆师/提交，与 booking.js STEPS 一致） -->
+  <!-- 步骤指示器（3 步：项目/选时间/提交，与 booking.js STEPS 一致） -->
   <view class="steps-bar">
     <block wx:for="{{steps}}" wx:key="key">
       <view class="step {{step >= item.key ? 'active' : ''}}">
@@ -13,16 +13,16 @@
   </view>
 
   <!-- 步骤1：选服务（单选） -->
-  <view class="step-content" wx:if="{{step === 1}}">
+  <view class="step-content anim-in" wx:if="{{step === 1}}">
     <view class="section-tip">选择项目（可多选，时长自动累加）</view>
     <scroll-view class="cat-bar" scroll-x="true">
-      <view class="cat-item {{activeCat == item.id ? 'active' : ''}}" wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="switchCategory">
+      <view class="cat-item t-fast {{activeCat == item.id ? 'active' : ''}}" wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="switchCategory">
         <text>{{item.name}}</text>
       </view>
     </scroll-view>
 
     <view class="service-list">
-      <view class="service-item {{selectedMap[item.id] ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
+      <view class="service-item t-fast {{selectedMap[item.id] ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
         <image wx:if="{{item.photo}}" class="svc-icon svc-photo" src="{{item.photo}}" mode="aspectFill" />
         <view wx:else class="svc-icon"><image wx:if="{{item.imageIcon}}" class="svc-icon-img" src="{{item.imageIcon}}" mode="aspectFit" /><text wx:else>{{item.image}}</text></view>
         <view class="svc-info">
@@ -45,18 +45,16 @@
     已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{totalAmount}} ｜ 定金 ¥{{deposit}}
   </view>
 
-  <view class="step-content" wx:if="{{step === 2}}">
-    <view class="section-tip">选择预约日期（未来 {{dates.length}} 天内）</view>
+  <!-- 步骤2：选时间（日期条 + 档期网格同屏，点完日期直接在下方点时段） -->
+  <view class="step-content anim-in" wx:if="{{step === 2}}">
+    <view class="section-tip">选择日期，下方直接点时段（选完自动算出结束时间）</view>
     <scroll-view class="date-bar" scroll-x="true">
-      <view class="date-item {{selectedDateIdx == index ? 'active' : ''}}" wx:for="{{dates}}" wx:key="date" data-idx="{{index}}" bindtap="selectDate">
+      <view class="date-item t-fast {{selectedDateIdx == index ? 'active' : ''}}" wx:for="{{dates}}" wx:key="date" data-idx="{{index}}" bindtap="selectDate">
         <text class="date-day">{{item.day}}</text>
         <text class="date-week">{{item.isToday ? '今天' : item.isTomorrow ? '明天' : item.weekDay}}</text>
       </view>
     </scroll-view>
-  </view>
 
-  <!-- 步骤4：选时段 -->
-  <view class="step-content" wx:if="{{step === 3}}">
     <!-- 档期网格：纵轴时间 × 横轴化妆师，点格子同时定下时间与化妆师（PRD 3.6.2）-->
     <view class="grid-head-info">
       <text class="info-main">{{selectedDateLabel}}</text>
@@ -81,7 +79,7 @@
           <image wx:if="{{item.avatarImage}}" class="ga-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
           <view wx:else class="ga-avatar" style="background: {{item.avatarColor || '#DCCBB6'}};">{{item.avatar}}</view>
           <text class="ga-name">{{item.name}}</text>
-          <text class="ga-boss" wx:if="{{item.isBoss}}">老板</text>
+          <text class="ga-boss" wx:if="{{item.isBoss}}">店长</text>
         </view>
         <view class="grid-any-col">谁都行</view>
       </view>
@@ -97,7 +95,7 @@
         <view class="grid-body" wx:if="{{g.open}}">
           <view class="grid-row {{r.okCount === 0 ? 'row-none' : ''}}" wx:for="{{g.rows}}" wx:for-item="r" wx:key="time">
             <view class="grid-time-col">{{r.time}}</view>
-            <view class="grid-cell cell-{{c.state}} {{selectedTime === r.time && selectedArtistId === c.artistId ? 'cell-picked' : ''}}"
+            <view class="grid-cell t-fast cell-{{c.state}} {{selectedTime === r.time && selectedArtistId === c.artistId ? 'cell-picked' : ''}}"
                   wx:for="{{r.cells}}" wx:for-item="c" wx:key="artistId"
                   data-time="{{r.time}}" data-artistid="{{c.artistId}}" data-ok="{{c.ok}}"
                   bindtap="selectCell">
@@ -126,7 +124,7 @@
     </block>
   </view>
 
-  <view class="step-content" wx:if="{{step === 4}}">
+  <view class="step-content anim-in" wx:if="{{step === 3}}">
     <view class="section-tip">备注（选填，如妆面风格、特殊需求）</view>
     <view class="remark-card">
       <textarea class="remark-input" placeholder="例如：烟熏妆 / 领证妆 / 到店 / 上门 / 自带睫毛（注明款式）..." value="{{remark}}" bindinput="onRemarkInput" maxlength="200" />
@@ -159,14 +157,13 @@
 
   <!-- 底部操作条 -->
   <view class="bottom-bar">
-    <view class="deposit-tip" wx:if="{{step >= 4 && step <= 6}}">
+    <view class="deposit-tip" wx:if="{{step === 3}}">
       <text>定金 ¥{{deposit}} 抵扣尾款</text>
     </view>
     <view class="action-bar">
-      <view class="btn-back" wx:if="{{step > 1}}" bindtap="prevStep">上一步</view>
-      <view class="btn-next" wx:if="{{step < 5}}" bindtap="nextStep">下一步</view>
-      <view class="btn-next" wx:if="{{step === 3}}" bindtap="nextStep">下一步</view>
-      <view class="btn-submit" wx:if="{{step === 4}}" bindtap="submitOrder">确认预约 · 支付定金 ¥{{deposit}}</view>
+      <view class="btn-back" hover-class="press" hover-stay-time="80" wx:if="{{step > 1}}" bindtap="prevStep">上一步</view>
+      <view class="btn-next" hover-class="press" hover-stay-time="80" wx:if="{{step < 3}}" bindtap="nextStep">下一步</view>
+      <view class="btn-submit" hover-class="press" hover-stay-time="80" wx:if="{{step === 3}}" bindtap="submitOrder">确认预约 · 支付定金 ¥{{deposit}}</view>
     </view>
   </view>
 

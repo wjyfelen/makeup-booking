@@ -1,5 +1,5 @@
 <!-- pages/index/index.wxml - 首页（PRD 3.1 纯顾客版） -->
-<view class="page-index">
+<view class="page-index anim-in">
 
   <!-- ===== 轮播 Banner（3 张，点击跳对应服务）===== -->
   <swiper class="banner-swiper" indicator-dots circular autoplay interval="4000" duration="500" indicator-active-color="#A2664A">
@@ -20,7 +20,11 @@
   <view class="section">
     <view class="category-grid">
       <view wx:for="{{categories}}" wx:key="id" class="category-item" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onCategoryTap">
-        <view class="category-icon"><image wx:if="{{item.iconImage}}" class="category-icon-img" src="{{item.iconImage}}" mode="aspectFit" /><text wx:else>{{item.icon}}</text></view>
+        <view class="category-icon">
+          <image wx:if="{{item.photo}}" class="category-photo" src="{{item.photo}}" mode="aspectFill" />
+          <image wx:elif="{{item.iconImage}}" class="category-icon-img" src="{{item.iconImage}}" mode="aspectFit" />
+          <text wx:else>{{item.icon}}</text>
+        </view>
         <text class="category-name">{{item.name}}</text>
       </view>
     </view>
@@ -33,7 +37,7 @@
       <text class="section-more" bindtap="viewAllServices">查看全部 ›</text>
     </view>
     <view class="hot-grid">
-      <view class="hot-card" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="onServiceTap">
+      <view class="hot-card" hover-class="press" hover-stay-time="80" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="onServiceTap">
         <image wx:if="{{item.photo}}" class="hot-photo" src="{{item.photo}}" mode="aspectFill" />
         <view wx:else class="hot-icon"><image wx:if="{{item.imageIcon}}" class="hot-icon-img" src="{{item.imageIcon}}" mode="aspectFit" /><text wx:else>{{item.image}}</text></view>
         <view class="hot-tags" wx:if="{{item.tags.length > 0}}">
@@ -46,7 +50,7 @@
     </view>
   </view>
 
-  <!-- ===== 化妆师推荐（横向滚动，含「老板」标识）===== -->
+  <!-- ===== 化妆师推荐（横向滚动，含「店长」标识）===== -->
   <view class="section">
     <view class="section-header">
       <text class="section-title">推荐化妆师</text>
@@ -57,7 +61,7 @@
         <view class="mini-artist-card" data-id="{{item.id}}" bindtap="viewAllArtists">
           <image wx:if="{{item.avatarImage}}" class="mini-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
           <view wx:else class="mini-avatar" style="background:{{item.avatarColor}}">{{item.avatar}}</view>
-          <view class="mini-boss-tag" wx:if="{{item.isBoss}}">老板</view>
+          <view class="mini-boss-tag" wx:if="{{item.isBoss}}">店长</view>
           <text class="mini-name">{{item.name}}</text>
           <text class="mini-title">{{item.title}}</text>
           <text class="mini-rating">{{item.rating}} 分</text>

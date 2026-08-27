@@ -36,7 +36,7 @@
     <view class="slot-group">
       <view class="slot-group-title">上午 07:00~12:00</view>
       <view class="slot-grid">
-        <view wx:for="{{slotsAM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+        <view wx:for="{{slotsAM}}" wx:key="*this" class="slot-item t-fast {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>
           <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
         </view>
@@ -47,7 +47,7 @@
     <view class="slot-group">
       <view class="slot-group-title">下午 12:00~18:00</view>
       <view class="slot-grid">
-        <view wx:for="{{slotsPM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+        <view wx:for="{{slotsPM}}" wx:key="*this" class="slot-item t-fast {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>
           <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
         </view>
@@ -58,7 +58,7 @@
     <view class="slot-group">
       <view class="slot-group-title">晚间 18:00~24:00</view>
       <view class="slot-grid">
-        <view wx:for="{{slotsEVE}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+        <view wx:for="{{slotsEVE}}" wx:key="*this" class="slot-item t-fast {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>
           <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
         </view>

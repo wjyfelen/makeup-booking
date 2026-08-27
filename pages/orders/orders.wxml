@@ -54,19 +54,19 @@
       <!-- 操作按钮 -->
       <view class="order-actions">
         <!-- 顾客：待支付 → 去支付（红） -->
-        <view wx:if="{{item.status === 'unpaid' && !isBoss}}" class="action-btn pay" data-id="{{item.id}}" bindtap="onPayBooking">去支付</view>
+        <view wx:if="{{item.status === 'unpaid' && !isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn pay" data-id="{{item.id}}" bindtap="onPayBooking">去支付</view>
 
         <!-- 老板：待确认 → 接单（PRD 4.4） -->
-        <view wx:if="{{item.status === 'pending' && isBoss}}" class="action-btn accept" data-id="{{item.id}}" bindtap="onAcceptOrder">接单</view>
+        <view wx:if="{{item.status === 'pending' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn accept" data-id="{{item.id}}" bindtap="onAcceptOrder">接单</view>
 
         <!-- 顾客：已确认 → 确认完成（PRD 4.1） -->
-        <view wx:if="{{item.status === 'confirmed' && !isBoss}}" class="action-btn complete" data-id="{{item.id}}" bindtap="onCompleteBooking">完成</view>
+        <view wx:if="{{item.status === 'confirmed' && !isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn complete" data-id="{{item.id}}" bindtap="onCompleteBooking">完成</view>
 
         <!-- 待支付/待确认/已确认 → 取消预约 -->
-        <view wx:if="{{item.status === 'unpaid' || item.status === 'pending' || item.status === 'confirmed'}}" class="action-btn cancel" data-id="{{item.id}}" bindtap="onCancelBooking">取消</view>
+        <view wx:if="{{item.status === 'unpaid' || item.status === 'pending' || item.status === 'confirmed'}}" hover-class="press" hover-stay-time="80" class="action-btn cancel" data-id="{{item.id}}" bindtap="onCancelBooking">取消</view>
 
         <!-- 老板：已取消且定金未退 → 退定金（金，PRD 5.4） -->
-        <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退定金</view>
+        <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退定金</view>
       </view>
     </view>
 

@@ -20,9 +20,11 @@ Page({
     ]
   },
 
+  // 角色与订单列表合并为一次 setData
+  // （官方《合理使用 setData》§2「对连续的 setData 调用尽可能的进行合并」）。
   onShow() {
-    this.setData({ isBoss: app.isBoss() });
-    this.loadBookings();
+    app.loadBookings();
+    this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
   },
 
   loadBookings() {
@@ -30,12 +32,22 @@ Page({
     this.filterBookings();
   },
 
+  // 切 Tab 是高频操作：Tab 与列表一次传完，不拆成两次
   switchTab(e) {
-    this.setData({ activeTab: e.currentTarget.dataset.tab });
-    this.filterBookings();
+    const activeTab = e.currentTarget.dataset.tab;
+    this.setData(Object.assign({ activeTab }, this.buildBookingList(activeTab)));
   },
 
   filterBookings() {
+    this.setData(this.buildBookingList(this.data.activeTab));
+  },
+
+  /**
+   * 组装订单列表补丁 —— 纯计算，不碰 setData（规范 §2.1）
+   * @param {string} activeTab 当前状态 Tab
+   * @returns {Object} { bookings }
+   */
+  buildBookingList(activeTab) {
     const all = app.getOrdersByRole();
     const { activeTab } = this.data;
     const filtered = activeTab === 'all' ? all : all.filter(b => b.status === activeTab);
@@ -54,7 +66,7 @@ Page({
       balanceDue: util.orderBalanceDue(b)
     }));
 
-    this.setData({ bookings: list });
+    return { bookings: list };
   },
 
   // 顾客：支付定金（待支付 → 已支付待确认，PRD 3.6）

@@ -10,21 +10,26 @@ const WEEK_DAYS = [
 ];
 
 Page({
+  // data 只放 wxml 渲染要用的字段（官方《合理使用 setData》§4）。
+  // 该化妆师的整张排班表（7 天 × 34 格）wxml 用不到，挂在 this.scheduleMap 上，
+  // 不再随 setData 传到视图层。
   data: {
     artists: mock.artists,
     selectedArtistId: null,
-    selectedArtistName: '',
-    weekDays: WEEK_DAYS,
     selectedDay: 1,
     slotsAM: mock.SLOT_AM,
     slotsPM: mock.SLOT_PM,
     slotsEVE: mock.SLOT_EVE,
+    slotTotal: mock.SLOT_ALL.length,   // 每天可开放的时段总数，供「x/总数」展示
     slotStates: {},
     dayOpenCount: 0,
     weekSummary: [],
     bookedMap: {},          // 时段 -> true 已被预约（未来 14 天）
     hasDraft: false
   },
+
+  // 该化妆师的排班表：{ 星期几: [时段...] }，渲染无关，不进 data
+  scheduleMap: {},
 
   onLoad() {
     if (!app.isBoss()) {
@@ -72,37 +77,52 @@ Page({
     });
   },
 
+  /**
+   * 切换化妆师：排班表、周概览、当天时段一次性 setData。
+   * 原实现连续 setData 三次（基础字段 / refreshDay / 周概览）——
+   * 官方《合理使用 setData》§2「对连续的 setData 调用尽可能的进行合并」。
+   */
   selectArtist(id, day) {
-    const artist = this.data.artists.find(a => a.id === id);
     const schedule = mock.getArtistSchedule(id);
-    this.setData({
-      selectedArtistId: id,
-      selectedArtistName: artist ? artist.name : '',
-      scheduleMap: schedule
-    });
-    this.refreshDay(day);
-    this.setData({ weekSummary: this.buildWeekSummary(schedule, day), selectedDay: day });
+    this.scheduleMap = schedule;
+    this.setData(Object.assign(
+      {
+        selectedArtistId: id,
+        selectedDay: day,
+        weekSummary: this.buildWeekSummary(schedule, day)
+      },
+      this.buildDayPatch(schedule, day, id)
+    ));
   },
 
   onDayTap(e) {
     const day = Number(e.currentTarget.dataset.day);
     if (day === this.data.selectedDay) return;
     this.confirmDiscardDraft(() => {
-      this.setData({ selectedDay: day, weekSummary: this.buildWeekSummary(this.data.scheduleMap, day) });
-      this.refreshDay(day);
+      this.setData(Object.assign(
+        { selectedDay: day, weekSummary: this.buildWeekSummary(this.scheduleMap, day) },
+        this.buildDayPatch(this.scheduleMap, day, this.data.selectedArtistId)
+      ));
     });
   },
 
-  refreshDay(day) {
-    const schedule = this.data.scheduleMap;
+  /**
+   * 组装某天的时段视图补丁 —— 纯计算，不碰 setData（规范 §2.1）
+   * @returns {Object} { slotStates, dayOpenCount, bookedMap }
+   */
+  buildDayPatch(schedule, day, artistId) {
     const daySlots = (schedule[day] || []).slice();
     const slotStates = {};
     mock.SLOT_ALL.forEach(t => { slotStates[t] = daySlots.indexOf(t) !== -1; });
-    this.setData({
+    return {
       slotStates,
       dayOpenCount: daySlots.length,
-      bookedMap: this.getBookedMap(this.data.selectedArtistId, day)
-    });
+      bookedMap: this.getBookedMap(artistId, day)
+    };
+  },
+
+  refreshDay(day) {
+    this.setData(this.buildDayPatch(this.scheduleMap, day, this.data.selectedArtistId));
   },
 
   // 该化妆师在该星期几（未来 14 天内）已被预约的时段
@@ -163,11 +183,11 @@ Page({
   // 保存即生效（PRD 3.8）
   onSave() {
     if (!this.data.hasDraft) { util.showToast('排班没有改动'); return; }
-    const schedule = Object.assign({}, this.data.scheduleMap);
+    const schedule = Object.assign({}, this.scheduleMap);
     schedule[this.data.selectedDay] = mock.SLOT_ALL.filter(t => this.data.slotStates[t]);
     mock.saveArtistSchedule(this.data.selectedArtistId, schedule);
+    this.scheduleMap = schedule;
     this.setData({
-      scheduleMap: schedule,
       hasDraft: false,
       weekSummary: this.buildWeekSummary(schedule, this.data.selectedDay)
     });

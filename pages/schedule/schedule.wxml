@@ -19,7 +19,7 @@
     <view class="week-grid">
       <view wx:for="{{weekSummary}}" wx:key="key" class="week-item {{item.active ? 'active' : ''}} {{item.count === 0 ? 'rest' : ''}}" data-day="{{item.key}}" bindtap="onDayTap">
         <text class="week-name">{{item.name}}</text>
-        <text class="week-count">{{item.count === 0 ? '休' : item.count === 12 ? '全天' : item.count + '格'}}</text>
+        <text class="week-count">{{item.count === 0 ? '休' : item.count === slotTotal ? '全天' : item.count + '格'}}</text>
       </view>
     </view>
   </view>
@@ -28,12 +28,12 @@
   <view class="section">
     <view class="section-title-row">
       <view class="section-title">周{{['日','一','二','三','四','五','六'][selectedDay]}} 时段</view>
-      <view class="day-count">{{dayOpenCount}}/12</view>
+      <view class="day-count">{{dayOpenCount}}/{{slotTotal}}</view>
     </view>
 
-    <!-- 上午 09:00~11:00 -->
+    <!-- 上午 07:00~12:00 -->
     <view class="slot-group">
-      <view class="slot-group-title">上午 09:00~11:00</view>
+      <view class="slot-group-title">上午 07:00~12:00</view>
       <view class="slot-grid">
         <view wx:for="{{slotsAM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>
@@ -42,9 +42,9 @@
       </view>
     </view>
 
-    <!-- 下午 12:00~17:00 -->
+    <!-- 下午 12:00~18:00 -->
     <view class="slot-group">
-      <view class="slot-group-title">下午 12:00~17:00</view>
+      <view class="slot-group-title">下午 12:00~18:00</view>
       <view class="slot-grid">
         <view wx:for="{{slotsPM}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>
@@ -53,9 +53,9 @@
       </view>
     </view>
 
-    <!-- 晚间 18:00~20:00 -->
+    <!-- 晚间 18:00~24:00 -->
     <view class="slot-group">
-      <view class="slot-group-title">晚间 18:00~20:00</view>
+      <view class="slot-group-title">晚间 18:00~24:00</view>
       <view class="slot-grid">
         <view wx:for="{{slotsEVE}}" wx:key="*this" class="slot-item {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>

@@ -2,13 +2,17 @@
 const mock = require('../../data/mock.js');
 
 Page({
+  // wxml 只渲染 filteredServices，全量项目表不进 data
+  // （官方《合理使用 setData》§4「data 应只包括渲染相关的数据」）。
   data: {
     categories: [],
     activeCategory: 0,
-    services: [],
     filteredServices: [],
     sortBy: 'default' // default | price-asc | price-desc | rating（评分最高）
   },
+
+  // 全量项目表：仅用于筛选与排序，渲染无关，不进 data
+  allServices: [],
 
   onLoad(options) {
     const { categories, services } = mock;
@@ -22,11 +26,11 @@ Page({
       }
     }
 
+    this.allServices = services;
     const filteredServices = this.filterServices(services, activeCategory);
 
     this.setData({
       categories,
-      services,
       activeCategory,
       filteredServices
     });
@@ -41,7 +45,7 @@ Page({
   // 切换分类
   onCategoryChange(e) {
     const categoryId = e.currentTarget.dataset.id;
-    const filteredServices = this.filterServices(this.data.services, categoryId);
+    const filteredServices = this.filterServices(this.allServices, categoryId);
     this.setData({
       activeCategory: categoryId,
       filteredServices
@@ -64,7 +68,7 @@ Page({
         list.sort((a, b) => b.rating - a.rating);
         break;
       default:
-        list = this.filterServices(this.data.services, this.data.activeCategory);
+        list = this.filterServices(this.allServices, this.data.activeCategory);
     }
 
     this.setData({

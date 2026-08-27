@@ -1,7 +1,7 @@
-<!-- pages/booking/booking.wxml - 预约下单页（PRD 3.5 六步流程） -->
+<!-- pages/booking/booking.wxml - 预约下单页（PRD 3.6 四步流程） -->
 <view class="booking-page">
 
-  <!-- 步骤指示器（6 步：服务/化妆师/日期/时段/备注/提交） -->
+  <!-- 步骤指示器（4 步：项目/日期/时间与化妆师/提交，与 booking.js STEPS 一致） -->
   <view class="steps-bar">
     <block wx:for="{{steps}}" wx:key="key">
       <view class="step {{step >= item.key ? 'active' : ''}}">

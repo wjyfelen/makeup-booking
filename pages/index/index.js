@@ -12,10 +12,9 @@ Page({
     featuredArtists: []
   },
 
-  onLoad() {
-    this.loadData();
-  },
-
+  // 只在 onShow 取数：onShow 在首次进入时也会触发，且从详情页返回时需要刷新。
+  // 原来 onLoad 与 onShow 各调一次 loadData，进首页时同一份 setData 白跑两遍
+  // （官方《合理使用 setData》§2「避免不必要的数据更新调用」）。
   onShow() {
     this.loadData();
   },

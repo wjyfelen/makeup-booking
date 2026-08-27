@@ -16,10 +16,25 @@ App({
   },
 
   onLaunch() {
+    // 启动同步链只保留两次必要的 storage 读取（订单、角色）——storage 是本演示版
+    // 唯一持久层，这两份数据首屏就要用，无法省。排班表改为惰性初始化
+    // （mock.loadScheduleCache），不再占用启动链路。
+    // 依据：微信官方《启动性能优化 - 代码注入优化》§3「启动过程中减少同步 API 的调用」。
     this.loadBookings();
-    mock.initScheduleCache();
     this.loadRole();
     this.initCloud();
+    this.watchMemory();
+  },
+
+  /**
+   * 内存告警时释放可重建的缓存（官方《内存优化》§4）。
+   * App 级监听与小程序生命周期同寿，不需要解绑。
+   */
+  watchMemory() {
+    if (!wx.onMemoryWarning) return;
+    wx.onMemoryWarning(() => {
+      mock.resetScheduleCache();   // 下次访问会从 storage 重新载入
+    });
   },
 
   // ===== 角色管理（PRD 3.7 身份切换）=====
@@ -50,8 +65,18 @@ App({
   },
 
   // ===== 订单管理（PRD 3.6 / 4.4）=====
-  loadBookings() {
-    this.globalData.bookings = wx.getStorageSync('bookings') || [];
+  /**
+   * 载入订单。storage 只在首次读一次，之后直接用 globalData——
+   * 本进程是 bookings 的唯一写入方，globalData 始终是最新值。
+   * 原实现每次 orders/profile 页 onShow 都同步读一次 storage
+   * （官方《代码注入优化》§3.2：storage 不应用于运行时的数据传递）。
+   * @param {boolean} [force] 强制重新读 storage
+   */
+  loadBookings(force) {
+    if (force || !this._bookingsLoaded) {
+      this.globalData.bookings = wx.getStorageSync('bookings') || [];
+      this._bookingsLoaded = true;
+    }
     this.expireUnpaidOrders();
   },
 

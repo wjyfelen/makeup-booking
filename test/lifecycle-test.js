@@ -54,6 +54,21 @@ function io_wxmlNoIndex() {
 
 let pass = 0, fail = 0;
 const results = [];
+/**
+ * 页面 setData 桩：与真机一致地支持路径 key（如 'gridGroups[0].open'）。
+ * 官方《合理使用 setData》§5 要求只传变化字段，页面因此会用路径写法，
+ * 桩必须跟上，否则测的是桩的能力而不是代码。
+ */
+function stubSetData(o) {
+  Object.keys(o).forEach(k => {
+    if (k.indexOf('.') < 0 && k.indexOf('[') < 0) { this.data[k] = o[k]; return; }
+    const parts = k.replace(/\[(\d+)\]/g, '.$1').split('.');
+    let cur = this.data;
+    for (let i = 0; i < parts.length - 1; i++) cur = cur[parts[i]];
+    cur[parts[parts.length - 1]] = o[k];
+  });
+}
+
 function assertTrue(name, cond, detail) {
   if (cond) { pass++; results.push(`  ✅ ${name}`); }
   else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
@@ -423,14 +438,17 @@ async function main() {
 
     const ctx = {
       data: JSON.parse(JSON.stringify(pageOpts.data)),
-      setData(o) { Object.assign(this.data, o); }
+      setData: stubSetData
     };
     Object.keys(pageOpts).forEach(k => { if (typeof pageOpts[k] === 'function') ctx[k] = pageOpts[k].bind(ctx); });
 
     ctx.onLoad({});
-    assertTrue('onLoad 后 selectedDate 非空', !!ctx.data.selectedDate, `got "${ctx.data.selectedDate}"`);
+    // 需求：用户不点日期就下一步，确认页也必须显示日期（PRD 3.6.1）。
+    // 原来断言的中间字段 selectedDate 从未被任何地方读取，已删除；
+    // 这里改断真正对用户可见的两件事：确认页文案、以及下单取的是第一天。
     assertTrue('onLoad 后 selectedDateLabel 非空（确认页有日期）', !!ctx.data.selectedDateLabel, `got "${ctx.data.selectedDateLabel}"`);
-    assertTrue('selectedDate 等于 dates[0].date', ctx.data.selectedDate === ctx.data.dates[0].date, `got ${ctx.data.selectedDate}`);
+    assertTrue('onLoad 默认选中第一天', ctx.data.selectedDateIdx === 0, `got ${ctx.data.selectedDateIdx}`);
+    assertTrue('下单取用的日期就是 dates[0]', ctx.data.dates[ctx.data.selectedDateIdx].date === ctx.data.dates[0].date, 'selectedDateIdx 与 dates[0] 不一致');
 
     const target = mock.artists[mock.artists.length - 1];
     ctx.selectArtist({ currentTarget: { dataset: { id: String(target.id) } } });
@@ -498,8 +516,10 @@ async function main() {
     assertTrue('schedule 页有 confirmDiscardDraft', typeof pageOpts.confirmDiscardDraft === 'function', '缺少草稿保护方法');
 
     const ctx = {
-      data: Object.assign({}, pageOpts.data, { scheduleMap: { 1: mock.SLOT_ALL.slice(), 2: [] }, selectedDay: 1, selectedArtistId: 1 }),
-      setData(o) { Object.assign(this.data, o); }
+      data: Object.assign({}, pageOpts.data, { selectedDay: 1, selectedArtistId: 1 }),
+      // scheduleMap 是页面实例字段（渲染无关，不进 data），桩要挂在 ctx 上而不是 ctx.data
+      scheduleMap: { 1: mock.SLOT_ALL.slice(), 2: [], 3: ['09:00', '09:30'] },
+      setData: stubSetData
     };
     Object.keys(pageOpts).forEach(k => { if (typeof pageOpts[k] === 'function') ctx[k] = pageOpts[k].bind(ctx); });
 
@@ -530,6 +550,9 @@ async function main() {
     assertTrue('选择先保存后继续执行切换', ran === 1, `ran=${ran}`);
     const saved = mock.getArtistSchedule(1);
     assertTrue('先保存确实落盘了当天排班', (saved[1] || []).length === mock.SLOT_ALL.length, `got ${JSON.stringify(saved[1])}`);
+    // 回归：只写当天，不能把其他天的排班一起冲掉
+    assertTrue('保存不影响其他天的排班', (saved[3] || []).length === 2, `周三应保留 2 格，got ${JSON.stringify(saved[3])}`);
+    assertTrue('scheduleMap 不进 data（渲染无关字段）', ctx.data.scheduleMap === undefined, 'scheduleMap 仍在 data 里');
 
     wx.showModal = () => {};
   }
@@ -636,7 +659,7 @@ async function main() {
     global.Page = realPage;
 
     const mk = (query) => {
-      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData(o) { Object.assign(this.data, o); } };
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
       Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
       ctx.onLoad(query || {});
       return ctx;
@@ -721,7 +744,7 @@ async function main() {
     delete require.cache[require.resolve('../pages/booking/booking.js')];
     require('../pages/booking/booking.js');
     global.Page = realPage;
-    const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData(o) { Object.assign(this.data, o); } };
+    const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
     Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
     ctx.onLoad({});
 
@@ -755,7 +778,7 @@ async function main() {
     assertTrue('改项目后已选时间被清空（占格数变了必须重选）', ctx.data.selectedTime === '', `got ${ctx.data.selectedTime}`);
 
     // 一个项目都不选不能进下一步
-    const ctx2 = { data: JSON.parse(JSON.stringify(opts.data)), setData(o) { Object.assign(this.data, o); } };
+    const ctx2 = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
     Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx2[k] = opts[k].bind(ctx2); });
     ctx2.onLoad({});
     ctx2.nextStep();
@@ -787,6 +810,49 @@ async function main() {
     const booked = mock.getBookedSlots(bs, 1, date);
     assertTrue('新单按 totalSlotCount 占 3 格', ['10:00', '10:30', '11:00'].every(t => booked.indexOf(t) >= 0), `got ${JSON.stringify(booked)}`);
     assertTrue('旧单按 service.slotCount 占 2 格', ['14:00', '14:30'].every(t => booked.indexOf(t) >= 0), `got ${JSON.stringify(booked)}`);
+  }
+  console.log('');
+
+  // ===== 测试31: 性能规范回归（2026-08-27 微信官方性能 review）=====
+  // 依据微信官方《性能与体验》tips；防止已修复项被后续改动悄悄回退。
+  console.log('\n测试31: 性能规范回归');
+  {
+    const fs = require('fs');
+    const read = (f) => fs.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    // 1) 官方 setData §5：折叠分组只传路径 key，不整棵重传 gridGroups
+    const bk = read('pages/booking/booking.js');
+    assertTrue('toggleGroup 用路径 key 局部更新', bk.indexOf("'gridGroups[' + idx + '].open'") >= 0, '疑似回退为整棵 gridGroups 重传');
+
+    // 2) 官方 setData §4：渲染无关数据不进 data
+    const svcJs = read('pages/services/services.js');
+    assertTrue('services 页全量项目表不进 data', /data:\s*\{[^}]*\}/s.test(svcJs) && !/data:\s*\{[^}]*\bservices\s*:/s.test(svcJs), 'services 又回到 data 里了');
+    const schJs = read('pages/schedule/schedule.js');
+    assertTrue('schedule 页排班表不进 data', !/data:\s*\{[^}]*scheduleMap/s.test(schJs), 'scheduleMap 又回到 data 里了');
+
+    // 3) 官方《代码注入优化》§1：页面 JSON 不声明未使用的自定义组件
+    const idxJson = JSON.parse(read('pages/index/index.json'));
+    const idxWxml = read('pages/index/index.wxml');
+    const unused = Object.keys(idxJson.usingComponents || {}).filter(c => idxWxml.indexOf('<' + c) < 0);
+    assertTrue('index.json 无「声明未用」组件', unused.length === 0, `声明了未使用的: ${unused.join(',')}`);
+
+    // 4) 官方《代码包体积优化》§4：非运行时文件已声明打包忽略
+    const proj = JSON.parse(read('project.config.json'));
+    const ignores = ((proj.packOptions || {}).ignore || []).map(i => i.value);
+    ['.bak-*/**', 'doc', 'test'].forEach(v => {
+      assertTrue(`packOptions.ignore 含 ${v}`, ignores.indexOf(v) >= 0, `缺 ${v}，非运行时文件会被打进代码包`);
+    });
+
+    // 5) 官方《内存优化》§5.1：booking 页延时跳转在 onUnload 里清理
+    assertTrue('booking 页 onUnload 清理定时器', bk.indexOf('onUnload') >= 0 && bk.indexOf('clearTimeout') >= 0, '定时器无清理，页面销毁后仍会执行跳转');
+
+    // 6) 排班表 storage 热路径去重：同参数重复读不再次触碰 storage（规范 §1.1）
+    let reads = 0;
+    const realGet = wx.getStorageSync;
+    wx.getStorageSync = (k) => { if (k === mock.SCHEDULE_KEY) reads++; return realGet(k); };
+    mock.getArtistSchedule(1); mock.getArtistSchedule(2); mock.getArtistSchedule(1);
+    wx.getStorageSync = realGet;
+    assertTrue('getArtistSchedule 有内存缓存（3 次调用 0 次 storage 读）', reads === 0, `storage 被读了 ${reads} 次`);
   }
   console.log('');
 

@@ -5,20 +5,19 @@ const mock = require('../../data/mock.js');
 const util = require('../../utils/util.js');
 
 Page({
+  // role 与 shopInfo 不进 data：wxml 判角色用 isBoss，门店信息在弹窗里直接读 mock.shopInfo
+  // （官方《合理使用 setData》§4「避免在 data 中包含 WXML 中用不到的数据字段」）。
   data: {
     userInfo: null,
-    role: 'customer',
     isBoss: false,
     bookingCount: 0,
     pendingCount: 0,
     unpaidCount: 0,
-    shopInfo: mock.shopInfo,
     menuList: []
   },
 
   onShow() {
-    const role = app.globalData.role;
-    const isBoss = role === 'boss';
+    const isBoss = app.isBoss();
     app.loadBookings();
     const bookings = app.getOrdersByRole();
     const pendingCount = bookings.filter(b => b.status === 'pending').length;
@@ -37,7 +36,7 @@ Page({
     menuList.push({ icon: '📍', text: '门店地址', page: 'shop', isTab: false });
     menuList.push({ icon: '⚙️', text: '设置', page: '', isTab: false });
 
-    this.setData({ role, isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList });
+    this.setData({ isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList });
   },
 
   // 双角色切换（PRD 3.7 身份切换）
@@ -52,7 +51,7 @@ Page({
       success: (res) => {
         const role = roles[res.tapIndex];
         app.setRole(role);
-        this.setData({ role, isBoss: role === 'boss' });
+        this.setData({ isBoss: role === 'boss' });
         util.showToast(role === 'boss' ? '已切换为老板模式（涵涵）' : '已切换为顾客模式');
       }
     });

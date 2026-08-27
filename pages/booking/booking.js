@@ -45,13 +45,14 @@ Page({
     totalSlotCount: 0,       // 总占格数 = 各项目占格之和
     balanceDue: 0,           // 尾款 = 订单金额 − 定金（PRD 5.4 定金抵扣）
     // 化妆师
-    artists: mock.artists,
+    // 注：全量 mock.artists 不进 data —— 本页 wxml 渲染的是 gridArtists（网格表头），
+    // 用不到的字段进 data 会被深拷贝并传到视图层
+    // （官方《合理使用 setData》§4「data 应只包括渲染相关的数据」）。
     selectedArtistId: 0,
     selectedArtist: null,
     // 步骤2：选日期
     dates: [],
     selectedDateIdx: 0,
-    selectedDate: '',
     selectedDateLabel: '',
     // 步骤3：档期网格
     entryMode: 'time',       // time 时间优先（全列） | artist 化妆师优先（单列）
@@ -65,33 +66,35 @@ Page({
     // 步骤4：备注
     remark: '',
     // 定金制
-    deposit: config.deposit.amount,
-    payMode: 'simulate'
+    deposit: config.deposit.amount
   },
 
+  /**
+   * 首屏数据一次性组装后只 setData 一次。
+   * 原实现在 onLoad 里连续 setData 四次（基础数据 / 服务列表 / 入口化妆师 / 步骤），
+   * 官方《合理使用 setData》§2 要求「对连续的 setData 调用尽可能的进行合并」。
+   */
   onLoad(opts) {
     const dates = util.getFutureDates(config.booking.futureDays);
     const first = dates[0] || {};
-    this.setData({
+    const initial = {
       dates: dates,
-      // 默认选中第一天（今天）时必须同步 selectedDate / selectedDateLabel，
-      // 否则用户不点日期就下一步，确认页只显示时间、没有日期。
       selectedDateIdx: 0,
-      selectedDate: first.date || '',
+      // 默认选中第一天（今天）时必须同步 selectedDateLabel，
+      // 否则用户不点日期就下一步，确认页只显示时间、没有日期。
       selectedDateLabel: first.date ? (first.month + '月' + first.day + '日 ' + first.weekDay) : '',
-      payMode: app.getPayMode()
-    });
-    this.buildServiceList();
+      filteredServices: this.filterServices(this.data.activeCat)
+    };
 
     // 从项目详情页带入首个项目（仍可继续加选其他项目）
     if (opts.serviceId) {
       const svc = mock.services.find(x => x.id === parseInt(opts.serviceId));
-      if (svc) this.applySelection([svc.id]);
+      if (svc) Object.assign(initial, this.buildSelection([svc.id]));
     }
     // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 单列模式
     if (opts.artistId) {
       const aid = parseInt(opts.artistId);
-      this.setData({
+      Object.assign(initial, {
         entryMode: 'artist',
         lockedArtistId: aid,
         selectedArtistId: aid,
@@ -100,21 +103,31 @@ Page({
     }
 
     // 初始步骤：已带入服务就直接到选日期
-    this.setData({ step: this.data.selectedServiceIds.length > 0 ? 2 : 1 });
+    initial.step = (initial.selectedServiceIds || []).length > 0 ? 2 : 1;
+    this.setData(initial);
   },
 
-  // ===== 步骤1：选服务（单选）=====
+  // 页面销毁时清掉未触发的延时回调，避免销毁后仍持有页面实例并执行跳转
+  // （官方《内存优化》§5.1 案例三：页面实例被异步回调长时间引用）。
+  onUnload() {
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+  },
+
+  // ===== 步骤1：选服务（可多选）=====
+  /** 按分类筛选项目——纯计算，不碰 setData（规范 §2.1 逻辑下沉，可单测） */
+  filterServices(cat) {
+    return cat === 0 ? mock.services : mock.services.filter(s => s.categoryId === cat);
+  },
+
   buildServiceList() {
-    const cat = this.data.activeCat;
-    const list = cat === 0 ? mock.services : mock.services.filter(s => s.categoryId === cat);
-    this.setData({ filteredServices: list });
+    this.setData({ filteredServices: this.filterServices(this.data.activeCat) });
   },
 
   switchCategory(e) {
     const cat = parseInt(e.currentTarget.dataset.id);
     if (cat === this.data.activeCat) return;
-    this.setData({ activeCat: cat });
-    this.buildServiceList();
+    // 分类与列表合并为一次 setData（官方 setData §2）
+    this.setData({ activeCat: cat, filteredServices: this.filterServices(cat) });
   },
 
   // 点项目卡：已选则取消，未选则加上（PRD 3.6.1 可多选）
@@ -127,10 +140,12 @@ Page({
   },
 
   /**
-   * 应用项目选择并汇总 —— 汇总口径只在这一处，避免各处各算一遍
+   * 由所选项目 id 汇总出待写入 data 的补丁 —— 纯计算，不碰 setData。
+   * 汇总口径只在这一处，避免各处各算一遍。
    * 总时长/总占格/订单金额/尾款 全部由所选项目推导（PRD 3.6.1 步骤 2、5.4）
+   * @returns {Object} 可直接交给 setData 的补丁对象
    */
-  applySelection(ids) {
+  buildSelection(ids) {
     const list = ids
       .map(id => mock.services.find(x => x.id === id))
       .filter(Boolean)
@@ -139,20 +154,23 @@ Page({
         duration: svc.duration, slotCount: svc.slotCount, image: svc.image
       }));
     const totalAmount = list.reduce((n, x) => n + (Number(x.price) || 0), 0);
-    const totalDuration = list.reduce((n, x) => n + (Number(x.duration) || 0), 0);
-    const totalSlotCount = list.reduce((n, x) => n + (Number(x.slotCount) || 0), 0);
-    this.setData({
+    return {
       selectedServiceIds: list.map(x => x.id),
       selectedServices: list,
       totalAmount: totalAmount,
-      totalDuration: totalDuration,
-      totalSlotCount: totalSlotCount,
+      totalDuration: list.reduce((n, x) => n + (Number(x.duration) || 0), 0),
+      totalSlotCount: list.reduce((n, x) => n + (Number(x.slotCount) || 0), 0),
       balanceDue: Math.max(0, totalAmount - this.data.deposit),
       // 项目变了 → 占格数变了 → 已选时间与化妆师全部作废，必须重选
       selectedTime: '',
       endTime: '',
       autoAssigned: false
-    });
+    };
+  },
+
+  /** 应用项目选择：汇总走 buildSelection，本函数只负责 setData 与刷新网格 */
+  applySelection(ids) {
+    this.setData(this.buildSelection(ids));
     if (this.data.step === 3) this.loadGrid();
   },
 
@@ -178,7 +196,6 @@ Page({
     if (idx === this.data.selectedDateIdx) return;
     this.setData({
       selectedDateIdx: idx,
-      selectedDate: d.date,
       selectedDateLabel: d.month + '月' + d.day + '日 ' + d.weekDay,
       selectedTime: '',
       endTime: '',
@@ -252,11 +269,16 @@ Page({
     });
   },
 
-  // 折叠/展开某一段
+  /**
+   * 折叠/展开某一段：只传变化的那一个字段。
+   * 原实现整棵 gridGroups（34 行 × N 列 ≈ 上百个 cell 对象）全量重传，只为翻一个布尔——
+   * 官方《合理使用 setData》§5：「setData 应只传入发生变化的字段」。
+   */
   toggleGroup(e) {
     const key = e.currentTarget.dataset.key;
-    const groups = this.data.gridGroups.map(g => (g.key === key ? Object.assign({}, g, { open: !g.open }) : g));
-    this.setData({ gridGroups: groups });
+    const idx = this.data.gridGroups.findIndex(g => g.key === key);
+    if (idx < 0) return;
+    this.setData({ ['gridGroups[' + idx + '].open']: !this.data.gridGroups[idx].open });
   },
 
   // 点格子：同时定下时间与化妆师
@@ -363,7 +385,8 @@ Page({
     };
 
     util.showLoading('提交订单中...');
-    setTimeout(() => {
+    // 延时回调统一记 this._timer，onUnload 里清理（官方《内存优化》§5.1 案例三）
+    this._timer = setTimeout(() => {
       const saved = app.saveBooking(booking);
       util.hideLoading();
 
@@ -381,7 +404,7 @@ Page({
             this.doPay(saved);
           } else {
             util.showToast('订单已生成，可稍后在订单中支付定金');
-            setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
+            this._timer = setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
           }
         }
       });
@@ -394,7 +417,7 @@ Page({
       .then(() => {
         util.hideLoading();
         util.showToast('定金支付成功', 'success');
-        setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
+        this._timer = setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
       })
       .catch((err) => {
         util.hideLoading();

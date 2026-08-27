@@ -307,26 +307,53 @@ const shopInfo = {
 };
 
 // ===== 排班存取 =====
+//
+// storage 是本演示版的唯一持久层，无法直接换成异步 API（换了会引入并发写覆盖）。
+// 按团队规范 §1.1 的第一步做「热路径去重」：模块内存缓存 + 写时回写，
+// storage 只在**首次读取**和**每次写入**时访问。
+// 原实现 getArtistSchedule 每调一次读一次同步 storage，
+// booking 页渲染 N 列档期就是 N 次同步读，直接阻塞 JS 线程。
+// 依据：微信官方《启动性能优化 - 代码注入优化》§3.2
+//       「getStorageSync/setStorageSync 应只用来进行数据的持久化存储，
+//         不应用于运行时的数据传递」。
+let scheduleCache = null;
+
+/**
+ * 取排班缓存；首次访问时从 storage 载入，缺省时用化妆师默认排班补齐并落盘。
+ * 惰性初始化——不在 App.onLaunch 同步链上做，避免拖慢启动
+ * （官方《代码注入优化》§3：启动生命周期里应尽量减少同步 API 调用）。
+ */
+function loadScheduleCache() {
+  if (scheduleCache) return scheduleCache;
+  const stored = wx.getStorageSync(SCHEDULE_KEY);
+  scheduleCache = (stored && typeof stored === 'object') ? stored : {};
+  if (Object.keys(scheduleCache).length < artists.length) {
+    artists.forEach(a => { if (!scheduleCache[a.id]) scheduleCache[a.id] = a.schedule; });
+    wx.setStorageSync(SCHEDULE_KEY, scheduleCache);
+  }
+  return scheduleCache;
+}
 
 function initScheduleCache() {
-  const cache = wx.getStorageSync(SCHEDULE_KEY);
-  if (cache && Object.keys(cache).length >= artists.length) return;
-  const init = {};
-  artists.forEach(a => { init[a.id] = a.schedule; });
-  wx.setStorageSync(SCHEDULE_KEY, init);
+  loadScheduleCache();
 }
 
 function getArtistSchedule(artistId) {
-  const cache = wx.getStorageSync(SCHEDULE_KEY) || {};
+  const cache = loadScheduleCache();
   if (cache[artistId]) return cache[artistId];
   const artist = artists.find(a => a.id === artistId);
   return artist ? artist.schedule : {};
 }
 
 function saveArtistSchedule(artistId, schedule) {
-  const cache = wx.getStorageSync(SCHEDULE_KEY) || {};
+  const cache = loadScheduleCache();
   cache[artistId] = schedule;
   wx.setStorageSync(SCHEDULE_KEY, cache);
+}
+
+/** 仅供测试重置模块缓存——生产代码不要调用 */
+function resetScheduleCache() {
+  scheduleCache = null;
 }
 
 // ===== 工具方法 =====
@@ -502,6 +529,7 @@ module.exports = {
   SLOT_EVE,
   SCHEDULE_KEY,
   initScheduleCache,
+  resetScheduleCache,
   getArtistSchedule,
   saveArtistSchedule,
   getAvailableSlots,

@@ -286,6 +286,7 @@ Page({
   },
 
   // 点时段胶囊：指定人 → 直接定；谁都行 → 按当日接单量最少分配（PRD 5.2）
+  // 选完时段**不自动**进下一步（2026-08-28 用户拍板保持手动，便于反悔改时间）
   selectSlotChip(e) {
     const { time, ok } = e.currentTarget.dataset;
     if (!ok) return;

@@ -1,4 +1,4 @@
-<!-- pages/booking/booking.wxml - 预约下单页（PRD 3.6 四步流程） -->
+<!-- pages/booking/booking.wxml - 预约下单页（三步流程：项目多选 → 选时间[选人+时段] → 提交） -->
 <view class="booking-page">
 
   <!-- 步骤指示器（3 步：项目/选时间/提交，与 booking.js STEPS 一致） -->

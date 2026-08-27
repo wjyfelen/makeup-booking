@@ -3,7 +3,7 @@
  * 用法: node test/lifecycle-test.js
  *
  * 覆盖场景：
- * 1. 数据层：12 整点时段 / 6 类场景分类 / 18 项服务字段（原价/评分/销量/内容/温馨提示）
+ * 1. 数据层：34 个半小时时段（07:00~24:00）/ 7 个分类 / 18 项服务字段（原价/评分/销量/内容/温馨提示）
  * 2. 工具层：连续 N 格空闲过滤 / 结束时间计算 / 时长格式化 / 状态映射 / 退款说明
  * 3. 下单：多项目快照 → 定金 ¥50（抵扣尾款） → 待支付（unpaid）
  * 4. 支付定金：unpaid → pending（模拟支付即成功）
@@ -98,7 +98,7 @@ async function main() {
   console.log('========================================\n');
 
   // ===== 1. 数据层 =====
-  console.log('测试1: 数据层（12 整点 / 6 分类 / 20 服务）');
+  console.log('测试1: 数据层（34 半小时格 / 7 分类 / 18 服务）');
   assertTrue('SLOT_ALL 共 34 格（07:00~24:00，每格 30 分钟）', mock.SLOT_ALL.length === 34, `got ${mock.SLOT_ALL.length}`);
   assertTrue('首个时段 = 07:00', mock.SLOT_ALL[0] === '07:00', `got ${mock.SLOT_ALL[0]}`);
   assertTrue('末个起始格 = 23:30（末端 24:00 是结束时刻）', mock.SLOT_ALL[33] === '23:30', `got ${mock.SLOT_ALL[33]}`);
@@ -576,8 +576,8 @@ async function main() {
   }
   console.log('');
 
-  // ===== 测试26: 档期网格（PRD 3.6.2）=====
-  console.log('\n测试26: 档期网格');
+  // ===== 测试26: 选人 + 时段（PRD 3.6.2）=====
+  console.log('\n测试26: 选人 + 时段');
   {
     const artistsFix = [
       { id: 1, name: '涵涵', isBoss: true },
@@ -650,7 +650,7 @@ async function main() {
   console.log('');
 
   // ===== 测试28: 预约页双入口与档期网格接线（PRD 3.6）=====
-  console.log('\n测试28: 双入口预约');
+  console.log('\n测试28: 双入口预约（选人行 / 预约TA直达）');
   {
     const realPage = global.Page;
     let opts = null;

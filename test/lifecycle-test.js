@@ -450,9 +450,10 @@ async function main() {
     assertTrue('onLoad 默认选中第一天', ctx.data.selectedDateIdx === 0, `got ${ctx.data.selectedDateIdx}`);
     assertTrue('下单取用的日期就是 dates[0]', ctx.data.dates[ctx.data.selectedDateIdx].date === ctx.data.dates[0].date, 'selectedDateIdx 与 dates[0] 不一致');
 
+    // 定人职责收拢在 applyPick（旧 selectArtist 已随网格交互一起删除）
     const target = mock.artists[mock.artists.length - 1];
-    ctx.selectArtist({ currentTarget: { dataset: { id: String(target.id) } } });
-    assertTrue('selectArtist 写入 selectedArtist 对象', !!ctx.data.selectedArtist, 'selectedArtist 为空');
+    ctx.applyPick(target.id, '10:00', false);
+    assertTrue('applyPick 写入 selectedArtist 对象', !!ctx.data.selectedArtist, 'selectedArtist 为空');
     assertTrue('selectedArtist 是按 id 查到的那位', ctx.data.selectedArtist.id === target.id && ctx.data.selectedArtist.name === target.name, `got ${JSON.stringify(ctx.data.selectedArtist)}`);
     assertTrue('wxml 不再依赖 artists[id-1] 索引', io_wxmlNoIndex(), 'booking.wxml 仍在用 artists[selectedArtistId - 1]');
   }

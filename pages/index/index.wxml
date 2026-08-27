@@ -30,6 +30,11 @@
     </view>
   </view>
 
+  <!-- ===== 主 CTA：预约直达（首页不用绕服务详情才能约） ===== -->
+  <view class="section">
+    <view class="main-cta" hover-class="press" hover-stay-time="80" bindtap="goBooking">立即预约</view>
+  </view>
+
   <!-- ===== 热门服务推荐（4 个，含价格/销量/标签）===== -->
   <view class="section">
     <view class="section-header">
@@ -58,7 +63,7 @@
     </view>
     <scroll-view scroll-x class="artist-scroll" enhanced show-scrollbar="{{false}}">
       <view class="artist-scroll-item" wx:for="{{featuredArtists}}" wx:key="id">
-        <view class="mini-artist-card" data-id="{{item.id}}" bindtap="viewAllArtists">
+        <view class="mini-artist-card" hover-class="press" hover-stay-time="80" data-id="{{item.id}}" bindtap="onArtistBook">
           <image wx:if="{{item.avatarImage}}" class="mini-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
           <view wx:else class="mini-avatar" style="background:{{item.avatarColor}}">{{item.avatar}}</view>
           <view class="mini-boss-tag" wx:if="{{item.isBoss}}">店长</view>

@@ -60,6 +60,14 @@ Page({
   viewAllServices() { wx.switchTab({ url: '/pages/services/services' }); },
   viewAllArtists() { wx.navigateTo({ url: '/pages/artists/artists' }); },
 
+  // 首页主 CTA：直达预约（不用绕 服务→详情→立即预约）
+  goBooking() { wx.navigateTo({ url: '/pages/booking/booking' }); },
+
+  // 点化妆师小卡 = 预约 TA（原来跳列表页要再找一次人，反直觉）
+  onArtistBook(e) {
+    wx.navigateTo({ url: '/pages/booking/booking?artistId=' + e.currentTarget.dataset.id });
+  },
+
   onPullDownRefresh() {
     this.loadData();
     wx.stopPullDownRefresh();

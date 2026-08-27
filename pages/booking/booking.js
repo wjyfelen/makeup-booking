@@ -48,7 +48,7 @@ Page({
     totalSlotCount: 0,       // 总占格数 = 各项目占格之和
     balanceDue: 0,           // 尾款 = 订单金额 − 定金（PRD 5.4 定金抵扣）
     // 化妆师
-    // 注：全量 mock.artists 不进 data —— 本页 wxml 渲染的是 gridArtists（网格表头），
+    // 注：全量 mock.artists 不进 data —— 本页 wxml 渲染的是 pickerArtists（选人行），
     // 用不到的字段进 data 会被深拷贝并传到视图层
     // （官方《合理使用 setData》§4「data 应只包括渲染相关的数据」）。
     selectedArtistId: 0,
@@ -179,21 +179,6 @@ Page({
   applySelection(ids) {
     this.setData(this.buildSelection(ids));
     if (this.data.step === 2) this.loadGrid();
-  },
-
-  // ===== 步骤2：选化妆师 =====
-  // 仅供从化妆师卡片直接选人的场景保留；档期网格里选人走 selectCell
-  selectArtist(e) {
-    const id = parseInt(e.currentTarget.dataset.id);
-    if (id === this.data.selectedArtistId) return;
-    this.setData({
-      selectedArtistId: id,
-      // 存对象而不是让 wxml 用 artists[id-1] 索引：
-      // id-1 只在 id 恰好 1..N 且顺序不变时成立，增删化妆师后确认页会显示错的人。
-      selectedArtist: mock.artists.find(a => a.id === id) || null,
-      selectedTime: '',
-      endTime: ''
-    });
   },
 
   // ===== 步骤3：选日期 =====

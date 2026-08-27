@@ -29,7 +29,7 @@ function mockPay(order) {
     setTimeout(() => {
       util.hideLoading();
       resolve({ mock: true });
-    }, 800);
+    }, 300);   // 模拟支付不做长转圈，300ms 示意即可
   });
 }
 

@@ -6,7 +6,12 @@ module.exports = {
   //   'cloud'    = 真实微信支付（需要：云开发环境 + 绑定微信支付商户号 + 部署云函数）
   payMode: 'simulate',
 
-  // 2. 微信云开发环境ID（仅 payMode='cloud' 时需要）
+  // 1.5 数据模式（上云方案 doc/上云方案.md）
+  //   'local' = 演示版：订单/排班存本机 storage，各手机各一份，顾客下单老板看不见
+  //   'cloud' = 云数据库：订单走云函数读写，全端同一份数据（需云环境 + 部署云函数）
+  dataMode: 'local',
+
+  // 2. 微信云开发环境ID（payMode='cloud' 或 dataMode='cloud' 时需要）
   cloudEnv: '',
 
   // 3. 微信支付商户号（mchid）

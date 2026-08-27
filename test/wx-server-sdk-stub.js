@@ -1,0 +1,48 @@
+// 测试桩：内存版 wx-server-sdk —— 只实现三个云函数用到的 API 面
+// （init / getWXContext / database().collection 的 add/where.get/get/doc.get/doc.update / callFunction）
+const state = {
+  openid: 'o-customer-1',      // 当前调用者，测试里切换
+  collections: {},             // name -> [doc]
+  callFunctionHandler: null    // 云函数内部再调云函数（refund）时的路由
+};
+let seq = 0;
+
+function coll(name) {
+  if (!state.collections[name]) state.collections[name] = [];
+  return state.collections[name];
+}
+
+const dbApi = {
+  collection(name) {
+    const arr = coll(name);
+    return {
+      add: async ({ data }) => { const _id = 'doc' + (++seq); arr.push(Object.assign({}, data, { _id })); return { _id }; },
+      get: async () => ({ data: arr.map(d => Object.assign({}, d)) }),
+      where: (f) => ({
+        get: async () => ({
+          data: arr.filter(d => Object.keys(f || {}).every(k => d[k] === f[k])).map(d => Object.assign({}, d))
+        })
+      }),
+      doc: (id) => ({
+        get: async () => ({ data: Object.assign({}, arr.find(d => d._id === id)) }),
+        update: async ({ data }) => {
+          const t = arr.find(d => d._id === id);
+          if (t) Object.assign(t, data);
+          return { stats: { updated: t ? 1 : 0 } };
+        }
+      })
+    };
+  }
+};
+
+module.exports = {
+  init() {},
+  DYNAMIC_CURRENT_ENV: 'test-env',
+  getWXContext() { return { OPENID: state.openid }; },
+  database() { return dbApi; },
+  callFunction(opts) {
+    if (!state.callFunctionHandler) return Promise.reject(new Error('未配置 callFunctionHandler'));
+    return state.callFunctionHandler(opts);
+  },
+  __state: state
+};

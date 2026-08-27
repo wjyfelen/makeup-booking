@@ -23,13 +23,15 @@ Page({
   // 角色与订单列表合并为一次 setData
   // （官方《合理使用 setData》§2「对连续的 setData 调用尽可能的进行合并」）。
   onShow() {
-    app.loadBookings();
-    this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
+    // loadBookings 返回 Promise（云模式为异步拉取），渲染放在 then 里
+    app.loadBookings().then(() => {
+      this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
+    }).catch((err) => util.showToast(err.message || '订单加载失败'));
   },
 
   loadBookings() {
-    app.loadBookings();
-    this.filterBookings();
+    app.loadBookings().then(() => this.filterBookings())
+      .catch((err) => util.showToast(err.message || '订单加载失败'));
   },
 
   // 切 Tab 是高频操作：Tab 与列表一次传完，不拆成两次
@@ -49,7 +51,6 @@ Page({
    */
   buildBookingList(activeTab) {
     const all = app.getOrdersByRole();
-    const { activeTab } = this.data;
     const filtered = activeTab === 'all' ? all : all.filter(b => b.status === activeTab);
 
     const list = filtered.map(b => ({
@@ -118,9 +119,9 @@ Page({
       confirmColor: '#D4768E',
       success: (res) => {
         if (!res.confirm) return;
-        app.acceptOrder(id);
-        util.showToast('已接单', 'success');
-        this.loadBookings();
+        app.acceptOrder(id)
+          .then(() => { util.showToast('已接单', 'success'); this.loadBookings(); })
+          .catch((err) => util.showToast(err.message || '接单失败'));
       }
     });
   },
@@ -134,9 +135,9 @@ Page({
       confirmColor: '#D4768E',
       success: (res) => {
         if (!res.confirm) return;
-        app.completeOrder(id);
-        util.showToast('已完成', 'success');
-        this.loadBookings();
+        app.completeOrder(id)
+          .then(() => { util.showToast('已完成', 'success'); this.loadBookings(); })
+          .catch((err) => util.showToast(err.message || '操作失败'));
       }
     });
   },

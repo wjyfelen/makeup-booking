@@ -52,6 +52,35 @@ App({
   isBoss() { return this.globalData.role === 'boss'; },
   isCustomer() { return this.globalData.role === 'customer'; },
 
+  // ===== 数据模式（上云方案）=====
+  // 'cloud'：订单读写全部走云函数（createBooking/listBookings/updateBooking），
+  //          globalData.bookings 退化为「服务端可见集」的本地缓存；
+  // 'local'：演示版原逻辑，storage 为唯一持久层。
+  isCloudData() { return config.dataMode === 'cloud'; },
+
+  // 调数据类云函数，统一解包 { code, msg, ... }：code!==0 一律 reject
+  callData(name, data) {
+    return new Promise((resolve, reject) => {
+      wx.cloud.callFunction({
+        name: name,
+        data: data || {},
+        success: (res) => {
+          const r = res.result || {};
+          if (r.code === 0) resolve(r);
+          else reject(new Error(r.msg || (name + ' 调用失败')));
+        },
+        fail: () => reject(new Error('网络异常，请稍后重试'))
+      });
+    });
+  },
+
+  // 云模式下用服务端返回的订单刷新缓存中的同号订单
+  patchCache(order) {
+    const i = this.globalData.bookings.findIndex(b => b.id === order.id);
+    if (i >= 0) this.globalData.bookings[i] = order;
+    return order;
+  },
+
   // ===== 支付模式（PRD 3.9）=====
   // 支付模式由 utils/pay.js 统一解析（config.useCloudPay 或 config.payMode='cloud' 任一生效）
   getPayMode() {
@@ -59,7 +88,7 @@ App({
   },
 
   initCloud() {
-    if (this.getPayMode() !== 'cloud') return;
+    if (this.getPayMode() !== 'cloud' && !this.isCloudData()) return;
     if (!wx.cloud) { console.warn('当前基础库不支持云开发'); return; }
     wx.cloud.init({ env: config.cloudEnv || undefined, traceUser: true });
   },
@@ -73,11 +102,20 @@ App({
    * @param {boolean} [force] 强制重新读 storage
    */
   loadBookings(force) {
+    if (this.isCloudData()) {
+      // 服务端按角色裁剪可见集 + 过期清理；本地缓存整体替换
+      return this.callData('listBookings').then((r) => {
+        this.globalData.bookings = r.bookings || [];
+        this._bookingsLoaded = true;
+        return this.globalData.bookings;
+      });
+    }
     if (force || !this._bookingsLoaded) {
       this.globalData.bookings = wx.getStorageSync('bookings') || [];
       this._bookingsLoaded = true;
     }
     this.expireUnpaidOrders();
+    return Promise.resolve(this.globalData.bookings);
   },
 
   /**
@@ -86,6 +124,7 @@ App({
    * 未支付过定金，因此不涉及退款。
    */
   expireUnpaidOrders(now) {
+    if (this.isCloudData()) return false;   // 云模式过期清理在 listBookings 服务端做
     const MS_PER_MINUTE = 60 * 1000;
     const minutes = config.booking.unpaidExpireMinutes || DEFAULT_UNPAID_EXPIRE_MINUTES;
     const limit = minutes * MS_PER_MINUTE;
@@ -110,9 +149,25 @@ App({
    *   services: [{id,name,price,duration,slotCount,image}]  多选项目，PRD 3.6.1 步骤 1
    *   totalAmount, totalDuration, totalSlotCount               由所选项目汇总
    *   artistId, artistName, artistTitle, date, dateLabel, startTime, endTime, remark }
-   * @returns {Object} saved order
+   * @returns {Promise<Object>} saved order
    */
   saveBooking(booking) {
+    if (this.isCloudData()) {
+      // 订单号/金额/占格由服务端产出（doc/上云方案.md 四项安全整改），端上只传选择
+      return this.callData('createBooking', {
+        serviceIds: (booking.services || []).map(x => x.id),
+        artistId: booking.artistId,
+        artistName: booking.artistName,
+        artistTitle: booking.artistTitle,
+        date: booking.date,
+        dateLabel: booking.dateLabel,
+        startTime: booking.startTime,
+        remark: booking.remark
+      }).then((r) => {
+        this.globalData.bookings.unshift(r.order);
+        return r.order;
+      });
+    }
     booking.id = 'BK' + Date.now() + String(Math.floor(Math.random() * 900) + 100);
     booking.createdAt = new Date().toISOString();
 
@@ -135,7 +190,7 @@ App({
 
     this.globalData.bookings.unshift(booking);
     wx.setStorageSync('bookings', this.globalData.bookings);
-    return booking;
+    return Promise.resolve(booking);
   },
 
   updateBookingStatus(id, status) {
@@ -167,6 +222,11 @@ App({
       payAmount: item.deposit,
       serviceName: require('./utils/util.js').orderServicesText(item)
     }).then((res) => {
+      if (this.isCloudData()) {
+        // 收到钱后服务端落「已支付」；记录收款方式供退款走真退/模拟退
+        return this.callData('updateBooking', { id: item.id, action: 'pay', payMode: this.getPayMode() })
+          .then((r) => { this.patchCache(r.order); return res; });
+      }
       item.depositStatus = 'paid';
       item.status = 'pending';
       wx.setStorageSync('bookings', this.globalData.bookings);
@@ -179,6 +239,11 @@ App({
    * 已付定金 且 ≥2h：全额自动退；<2h：定金不退；未付定金：不涉及退款
    */
   cancelOrder(id, opts = {}) {
+    if (this.isCloudData()) {
+      // 退款资格用服务端时间判，先退款成功再落取消（updateBooking 内保证顺序）
+      return this.callData('updateBooking', { id: id, action: 'cancel', reason: opts.reason })
+        .then((r) => this.patchCache(r.order));
+    }
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));
     if (item.status === 'cancelled') return Promise.reject(new Error('订单已取消'));
@@ -217,22 +282,32 @@ App({
 
   // 确认完成（PRD 4.1：到店服务 → 顾客确认完成，尾款到店付清）
   completeOrder(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'complete' })
+        .then((r) => this.patchCache(r.order));
+    }
     const item = this.globalData.bookings.find(b => b.id === id);
-    if (!item) return;
-    if (item.status !== 'confirmed') return;
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (item.status !== 'confirmed') return Promise.reject(new Error('仅已确认订单可完成'));
     item.status = 'completed';
     wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
   },
 
   // ===== 老板操作 =====
 
   // 确认接单（PRD 4.4：待确认 → 已确认）
   acceptOrder(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'accept' })
+        .then((r) => this.patchCache(r.order));
+    }
     const item = this.globalData.bookings.find(b => b.id === id);
-    if (!item) return;
-    if (item.status !== 'pending') return;
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (item.status !== 'pending') return Promise.reject(new Error('仅待确认订单可接单'));
     item.status = 'confirmed';
     wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
   },
 
   // 老板取消订单（PRD 5.5：老板亦有取消权限，按规则退定金）
@@ -247,6 +322,10 @@ App({
    * 幂等：已退还禁止重复退款（服务端拦截）
    */
   refundDeposit(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'refund' })
+        .then((r) => this.patchCache(r.order));
+    }
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));
     if (item.depositStatus === 'refunded') return Promise.reject(new Error('定金已退还，请勿重复操作'));

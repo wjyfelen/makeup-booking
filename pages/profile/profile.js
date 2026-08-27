@@ -18,7 +18,11 @@ Page({
 
   onShow() {
     const isBoss = app.isBoss();
-    app.loadBookings();
+    app.loadBookings().then(() => this.renderCounts(isBoss))
+      .catch(() => this.renderCounts(isBoss));   // 拉取失败也渲染菜单，计数用缓存
+  },
+
+  renderCounts(isBoss) {
     const bookings = app.getOrdersByRole();
     const pendingCount = bookings.filter(b => b.status === 'pending').length;
     const unpaidCount = bookings.filter(b => b.status === 'unpaid').length;

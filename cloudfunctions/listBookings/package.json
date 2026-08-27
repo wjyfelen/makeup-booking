@@ -1,0 +1,9 @@
+{
+  "name": "listBookings",
+  "version": "1.0.0",
+  "description": "按角色查询订单（服务端裁剪可见范围）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

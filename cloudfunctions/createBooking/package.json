@@ -1,0 +1,9 @@
+{
+  "name": "createBooking",
+  "version": "1.0.0",
+  "description": "创建预约订单（服务端计价 + 档期冲突校验）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

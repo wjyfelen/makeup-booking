@@ -169,7 +169,7 @@ async function main() {
   // ===== 3. 下单（多项目 + 定金）=====
   console.log('测试4: 下单 → 定金制待支付');
   config.payMode = 'simulate';
-  const b1 = app.saveBooking(makeBooking());
+  const b1 = await app.saveBooking(makeBooking());
   assertTrue('订单号生成', !!b1.id && b1.id.indexOf('BK') === 0, `got ${b1.id}`);
   assertTrue('simulate 下单状态 = unpaid', b1.status === 'unpaid', `got ${b1.status}`);
   assertTrue('定金固定 ¥50', b1.deposit === 50, `got ${b1.deposit}`);
@@ -196,10 +196,10 @@ async function main() {
 
   // ===== 5. 接单 → 完成 =====
   console.log('测试6: 接单 → 完成');
-  app.acceptOrder(b1.id);
+  await app.acceptOrder(b1.id);
   const b1c = app.globalData.bookings.find(o => o.id === b1.id);
   assertTrue('接单后状态 = confirmed', b1c.status === 'confirmed', `got ${b1c.status}`);
-  app.completeOrder(b1.id);
+  await app.completeOrder(b1.id);
   const b1d = app.globalData.bookings.find(o => o.id === b1.id);
   assertTrue('完成后状态 = completed', b1d.status === 'completed', `got ${b1d.status}`);
   assertTrue('完成后定金状态保持 paid（到店抵扣尾款）', b1d.depositStatus === 'paid', `got ${b1d.depositStatus}`);
@@ -227,7 +227,7 @@ async function main() {
 
   // ===== 7. 顾客取消（远期 → 全额自动退）=====
   console.log('测试8: 顾客取消（远期 ≥2h → 全额自动退 + 留痕）');
-  const b2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '18:00' }));
+  const b2 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '18:00' }));
   await app.payDeposit(b2.id);
   const cancelResult = await app.cancelOrder(b2.id, { by: 'customer' });
   const b2b = app.globalData.bookings.find(o => o.id === b2.id);
@@ -247,7 +247,7 @@ async function main() {
   const soonDate = new Date(Date.now() + 60 * 60 * 1000); // 1 小时后
   const soonDateStr = soonDate.getFullYear() + '-' + String(soonDate.getMonth() + 1).padStart(2, '0') + '-' + String(soonDate.getDate()).padStart(2, '0');
   const soonTimeStr = String(soonDate.getHours()).padStart(2, '0') + ':' + String(soonDate.getMinutes()).padStart(2, '0');
-  const b3 = app.saveBooking(makeBooking({ date: soonDateStr, startTime: soonTimeStr }));
+  const b3 = await app.saveBooking(makeBooking({ date: soonDateStr, startTime: soonTimeStr }));
   await app.payDeposit(b3.id);
   const b3r = await app.cancelOrder(b3.id, { by: 'customer' });
   const b3b = app.globalData.bookings.find(o => o.id === b3.id);
@@ -272,7 +272,7 @@ async function main() {
 
   // ===== 10. 未付定金取消 =====
   console.log('测试11: 未付定金取消（不涉及退款）');
-  const b4 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
+  const b4 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
   await app.cancelOrder(b4.id, { by: 'customer' });
   const b4b = app.globalData.bookings.find(o => o.id === b4.id);
   assertTrue('未付取消后状态 = cancelled', b4b.status === 'cancelled', `got ${b4b.status}`);
@@ -282,7 +282,7 @@ async function main() {
 
   // ===== 11. 老板取消订单 =====
   console.log('测试12: 老板取消订单（按规则退定金）');
-  const b5 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '19:00' }));
+  const b5 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '19:00' }));
   await app.payDeposit(b5.id);
   await app.bossCancelOrder(b5.id, '临时闭店');
   const b5b = app.globalData.bookings.find(o => o.id === b5.id);
@@ -348,7 +348,7 @@ async function main() {
   // ===== 测试17: 未支付过定金的订单不可退款（回归：资金 bug）=====
   console.log('\n测试17: 退定金资格守卫');
   {
-    const u1 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
+    const u1 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
     await app.cancelOrder(u1.id);
     assertTrue('未付定金取消后 depositStatus = unpaid', u1.depositStatus === 'unpaid', `got ${u1.depositStatus}`);
     let rej1 = false;
@@ -356,9 +356,9 @@ async function main() {
     assertTrue('未付定金 → 手动退定金被拒绝', rej1, '放行了，会产生无对应支付的退款');
     assertTrue('拒绝后定金状态未被篡改', u1.depositStatus === 'unpaid', `got ${u1.depositStatus}`);
 
-    const u2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
+    const u2 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '10:00' }));
     await app.payDeposit(u2.id);
-    app.acceptOrder(u2.id);
+    await app.acceptOrder(u2.id);
     let rej2 = false;
     try { await app.refundDeposit(u2.id); } catch (e) { rej2 = true; }
     assertTrue('未取消的订单 → 手动退定金被拒绝', rej2, '未取消也能退');
@@ -370,10 +370,10 @@ async function main() {
   {
     const minutes = config.booking.unpaidExpireMinutes;
     assertTrue('config.booking.unpaidExpireMinutes = 15', minutes === 15, `got ${minutes}`);
-    const expired = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '11:00' }));
+    const expired = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '11:00' }));
     expired.createdAt = new Date(Date.now() - (minutes + 5) * 60000).toISOString();
-    const fresh = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '12:00' }));
-    const paid = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '13:00' }));
+    const fresh = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '12:00' }));
+    const paid = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '13:00' }));
     await app.payDeposit(paid.id);
     paid.createdAt = new Date(Date.now() - (minutes + 5) * 60000).toISOString();
 
@@ -392,9 +392,9 @@ async function main() {
   // ===== 测试19: 退款失败不释放档期（回归：先改状态后退款）=====
   console.log('\n测试19: 退款失败回滚');
   {
-    const o = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '15:00' }));
+    const o = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '15:00' }));
     await app.payDeposit(o.id);
-    app.acceptOrder(o.id);
+    await app.acceptOrder(o.id);
     const realDoRefund = app.doRefund;
     app.doRefund = () => Promise.reject(new Error('模拟退款接口失败'));
     let rej = false;
@@ -461,9 +461,9 @@ async function main() {
   // ===== 测试22: 退款 PROCESSING 落「退款中」（回归：2xx 一律报已退还）=====
   console.log('\n测试22: 退款状态映射');
   {
-    const o = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
+    const o = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '16:00' }));
     await app.payDeposit(o.id);
-    app.acceptOrder(o.id);
+    await app.acceptOrder(o.id);
     const realMode = app.getPayMode;
     app.getPayMode = () => 'cloud';
     wx.cloud.callFunction = (opt) => {
@@ -478,9 +478,9 @@ async function main() {
     try { await app.refundDeposit(o.id); } catch (e) { rej = true; }
     assertTrue('退款中的订单不可重复退', rej, '竟然放行了');
 
-    const o2 = app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '17:00' }));
+    const o2 = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '17:00' }));
     await app.payDeposit(o2.id);
-    app.acceptOrder(o2.id);
+    await app.acceptOrder(o2.id);
     wx.cloud.callFunction = (opt) => {
       opt.success({ result: { code: -1, status: 'ABNORMAL', msg: '退款异常，请在商户平台人工处理' } });
     };
@@ -853,6 +853,192 @@ async function main() {
     mock.getArtistSchedule(1); mock.getArtistSchedule(2); mock.getArtistSchedule(1);
     wx.getStorageSync = realGet;
     assertTrue('getArtistSchedule 有内存缓存（3 次调用 0 次 storage 读）', reads === 0, `storage 被读了 ${reads} 次`);
+  }
+  console.log('');
+
+  // ===== 测试32: 云函数（上云方案第 1/2 步服务端逻辑）=====
+  console.log('\n测试32: 云函数 createBooking / listBookings / updateBooking');
+  {
+    // 把云函数的 require('wx-server-sdk') 指到内存桩
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    const sdk = require('./wx-server-sdk-stub.js');
+    const createBooking = require('../cloudfunctions/createBooking/index.js');
+    const listBookings = require('../cloudfunctions/listBookings/index.js');
+    const updateBooking = require('../cloudfunctions/updateBooking/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    const as = (openid) => { st.openid = openid; };
+    st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+
+    // --- 一致性：服务端价目表/常量必须与端上同口径 ---
+    const serverTable = require('../cloudfunctions/createBooking/services-data.js');
+    const clientTable = mock.services.map(x => ({ id: x.id, name: x.name, price: x.price, duration: x.duration, slotCount: x.slotCount }));
+    assertTrue('云函数价目表与客户端一致', JSON.stringify(serverTable) === JSON.stringify(clientTable), '两张表内容不同，改价没有两处同步');
+
+    // --- createBooking：服务端计价 + 校验 ---
+    as('o-customer-1');
+    const mk = (over) => Object.assign({
+      serviceIds: [1], artistId: 1, artistName: '涵涵', artistTitle: '首席',
+      date: '2099-06-01', dateLabel: '6月1日 周一', startTime: '10:00', remark: ''
+    }, over);
+    let r = await createBooking.main(mk({}));
+    assertTrue('创建成功', r.code === 0, r.msg);
+    assertTrue('订单号服务端生成（BK 前缀）', /^BK\d+/.test(r.order.id), r.order.id);
+    assertTrue('金额按服务端价目表（¥' + serverTable[0].price + '）', r.order.totalAmount === serverTable[0].price, `got ${r.order.totalAmount}`);
+    assertTrue('定金常量与 config 一致', r.order.deposit === config.deposit.amount, `got ${r.order.deposit}`);
+    assertTrue('落库带 _openid', st.collections.bookings[0]._openid === 'o-customer-1', 'openid 未落');
+    assertTrue('endTime 服务端推导', r.order.endTime === '10:30', r.order.endTime);
+
+    assertTrue('项目重复被拒', (await createBooking.main(mk({ serviceIds: [1, 1], startTime: '20:00' }))).code === -1, '未拦');
+    assertTrue('项目不存在被拒', (await createBooking.main(mk({ serviceIds: [999], startTime: '20:00' }))).code === -1, '未拦');
+    assertTrue('营业时段外被拒', (await createBooking.main(mk({ startTime: '06:00' }))).code === -1, '未拦');
+    assertTrue('非整格时间被拒', (await createBooking.main(mk({ startTime: '10:15' }))).code === -1, '未拦');
+    assertTrue('同化妆师同时段冲突被拒', (await createBooking.main(mk({}))).code === -1, '撞单未拦');
+    assertTrue('同化妆师不重叠时段可约', (await createBooking.main(mk({ startTime: '12:00' }))).code === 0, '误拦');
+
+    // --- listBookings：角色可见范围 ---
+    as('o-customer-2');
+    r = await listBookings.main();
+    assertTrue('顾客2 看不到顾客1 的订单', r.bookings.length === 0, `got ${r.bookings.length}`);
+    as('o-customer-1');
+    r = await listBookings.main();
+    assertTrue('顾客1 看到自己 2 单', r.bookings.length === 2, `got ${r.bookings.length}`);
+    as('o-boss');
+    r = await listBookings.main();
+    assertTrue('老板看到全部订单', r.bookings.length === 2 && r.role === 'boss', `got ${r.bookings.length}/${r.role}`);
+
+    // --- listBookings：服务端过期清理（15 分钟口径与 config 一致）---
+    as('o-customer-1');
+    const stale = (await createBooking.main(mk({ startTime: '20:00' }))).order;
+    const doc = st.collections.bookings.find(d => d.id === stale.id);
+    doc.createdAt = new Date(Date.now() - (config.booking.unpaidExpireMinutes + 5) * 60000).toISOString();
+    r = await listBookings.main();
+    const expired = r.bookings.find(b => b.id === stale.id);
+    assertTrue('超时未支付被服务端置取消', expired.status === 'cancelled' && expired.cancelBy === 'system', JSON.stringify(expired.status));
+
+    // --- updateBooking：权限 + 状态机（用第一单）---
+    const oid = st.collections.bookings[0].id;
+    as('o-customer-2');
+    assertTrue('别人不能替我付款', (await updateBooking.main({ id: oid, action: 'pay' })).code === -1, '越权未拦');
+    as('o-customer-1');
+    r = await updateBooking.main({ id: oid, action: 'pay', payMode: 'simulate' });
+    assertTrue('本人支付 → pending', r.code === 0 && r.order.status === 'pending' && r.order.depositStatus === 'paid', r.msg);
+    assertTrue('收款方式已记录', r.order.payMode === 'simulate', r.order.payMode);
+    assertTrue('顾客不能接单', (await updateBooking.main({ id: oid, action: 'accept' })).code === -1, '越权未拦');
+    as('o-boss');
+    r = await updateBooking.main({ id: oid, action: 'accept' });
+    assertTrue('老板接单 → confirmed', r.code === 0 && r.order.status === 'confirmed', r.msg);
+    as('o-customer-1');
+    r = await updateBooking.main({ id: oid, action: 'complete' });
+    assertTrue('本人完成 → completed', r.code === 0 && r.order.status === 'completed', r.msg);
+    assertTrue('已完成不可取消', (await updateBooking.main({ id: oid, action: 'cancel' })).code === -1, '未拦');
+
+    // --- cancel：服务端时间判退款资格 ---
+    // 2099 年的单距开始远超 2 小时 → 规则内退；simulate 收款 → 模拟退，不碰 refund 云函数
+    const o2id = st.collections.bookings.find(d => d.startTime === '12:00').id;
+    await updateBooking.main({ id: o2id, action: 'pay', payMode: 'simulate' });
+    r = await updateBooking.main({ id: o2id, action: 'cancel', reason: '行程有变' });
+    assertTrue('规则内取消：已退还 + 已取消', r.code === 0 && r.order.depositStatus === 'refunded' && r.order.status === 'cancelled', r.msg);
+    assertTrue('模拟退不走 refund 云函数', r.order.refundRecord && r.order.refundRecord.mock === true, JSON.stringify(r.order.refundRecord));
+
+    // 临期单：把开始时刻改到 1 小时后 → 不退
+    as('o-customer-1');
+    const near = (await createBooking.main(mk({ startTime: '21:00' }))).order;
+    const nearDoc = st.collections.bookings.find(d => d.id === near.id);
+    const soon = new Date(Date.now() + 60 * 60000);
+    // 转成 +08:00 时区的 date/startTime（updateBooking 按 +08:00 解析）
+    const cn = new Date(soon.getTime() + 8 * 3600000);
+    nearDoc.date = cn.toISOString().slice(0, 10);
+    nearDoc.startTime = cn.toISOString().slice(11, 16);
+    await updateBooking.main({ id: near.id, action: 'pay', payMode: 'simulate' });
+    r = await updateBooking.main({ id: near.id, action: 'cancel' });
+    assertTrue('临期取消：定金不退（unrefunded）', r.code === 0 && r.order.depositStatus === 'unrefunded', JSON.stringify(r.order.depositStatus));
+    // 老板手动补退（不受 2 小时限制）
+    as('o-customer-2');
+    assertTrue('顾客不能手动退定金', (await updateBooking.main({ id: near.id, action: 'refund' })).code === -1, '越权未拦');
+    as('o-boss');
+    r = await updateBooking.main({ id: near.id, action: 'refund' });
+    assertTrue('老板手动退 → refunded', r.code === 0 && r.order.depositStatus === 'refunded', r.msg);
+    assertTrue('重复退被拦', (await updateBooking.main({ id: near.id, action: 'refund' })).code === -1, '幂等失效');
+
+    global.__cloudFns = { createBooking, listBookings, updateBooking, sdk };
+  }
+  console.log('');
+
+  // ===== 测试33: 端上云模式闭环（dataMode='cloud'）=====
+  console.log('\n测试33: 端上云模式（顾客下单 → 老板可见并接单）');
+  {
+    const { createBooking, listBookings, updateBooking, sdk } = global.__cloudFns;
+    const st = sdk.__state;
+    st.collections.bookings = [];   // 清场，users 保留老板
+
+    // wx.cloud.callFunction 路由到真实云函数模块（success/fail 回调风格）
+    const fns = { createBooking, listBookings, updateBooking };
+    wx.cloud.callFunction = (opts) => {
+      const fn = fns[opts.name];
+      if (!fn) { opts.fail && opts.fail(new Error('unknown fn ' + opts.name)); return; }
+      fn.main(opts.data || {}).then(
+        (result) => opts.success && opts.success({ result }),
+        (err) => opts.fail && opts.fail(err)
+      );
+    };
+
+    config.dataMode = 'cloud';
+    try {
+      // 顾客下单：订单号由服务端生成，价格按服务端表
+      st.openid = 'o-customer-9';
+      app.globalData.bookings = [];
+      const saved = await app.saveBooking({
+        services: [{ id: 2, price: 99999 }],   // 端上乱传价格，必须被忽略
+        artistId: 2, artistName: '小美', artistTitle: '化妆师',
+        date: '2099-07-01', dateLabel: '7月1日 周三', startTime: '14:00', remark: '测试'
+      });
+      const svc2 = mock.services.find(x => x.id === 2);
+      assertTrue('云模式下单成功且缓存已更新', app.globalData.bookings[0].id === saved.id, '缓存未更新');
+      assertTrue('端上传的价格被服务端忽略', saved.totalAmount === svc2.price, `got ${saved.totalAmount}`);
+
+      // 支付（simulate 收款 + 云数据落库）
+      await app.payDeposit(saved.id);
+      assertTrue('云模式支付后 pending', app.globalData.bookings.find(b => b.id === saved.id).status === 'pending', 'not pending');
+
+      // 老板端可见并接单 —— 这就是上云要解决的那件事
+      st.openid = 'o-boss';
+      const seen = await app.loadBookings();
+      assertTrue('★老板手机能看到顾客的订单', seen.length === 1 && seen[0].id === saved.id, `got ${seen.length}`);
+      await app.acceptOrder(saved.id);
+      assertTrue('老板接单 → confirmed', app.globalData.bookings.find(b => b.id === saved.id).status === 'confirmed', 'not confirmed');
+
+      // 顾客取消（2099 年，规则内）→ 模拟退款到账
+      st.openid = 'o-customer-9';
+      await app.loadBookings();
+      await app.cancelOrder(saved.id, { reason: '不去了' });
+      const fin = app.globalData.bookings.find(b => b.id === saved.id);
+      assertTrue('云模式取消：已取消且定金已退', fin.status === 'cancelled' && fin.depositStatus === 'refunded', JSON.stringify({ s: fin.status, d: fin.depositStatus }));
+    } finally {
+      config.dataMode = 'local';
+      app.globalData.bookings = [];
+      app._bookingsLoaded = false;
+    }
+  }
+  console.log('');
+
+  // ===== 测试34: 全部 JS 语法检查（页面/云函数/工具，防「测试没 require 到」的盲区）=====
+  console.log('\n测试34: 全部 JS 语法检查');
+  {
+    const { execSync } = require('child_process');
+    const files = execSync('git ls-files "*.js"', { cwd: __dirname + '/..' }).toString().trim().split('\n');
+    let bad = [];
+    files.forEach(f => {
+      try { execSync(`node --check "${f}"`, { cwd: __dirname + '/..', stdio: 'pipe' }); }
+      catch (e) { bad.push(f); }
+    });
+    assertTrue(`全部 ${files.length} 个 JS 通过 node --check`, bad.length === 0, '语法错: ' + bad.join(', '));
   }
   console.log('');
 

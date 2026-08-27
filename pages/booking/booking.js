@@ -385,9 +385,8 @@ Page({
     };
 
     util.showLoading('提交订单中...');
-    // 延时回调统一记 this._timer，onUnload 里清理（官方《内存优化》§5.1 案例三）
-    this._timer = setTimeout(() => {
-      const saved = app.saveBooking(booking);
+    // saveBooking 返回 Promise（云模式走 createBooking 云函数，订单号/金额由服务端产出）
+    app.saveBooking(booking).then((saved) => {
       util.hideLoading();
 
       // 弹起定金支付（PRD 3.6.1 步骤 5：生成待支付订单 + 定金 ¥50，抵扣尾款）
@@ -408,7 +407,10 @@ Page({
           }
         }
       });
-    }, 600);
+    }).catch((err) => {
+      util.hideLoading();
+      util.showToast(err.message || '下单失败，请重试');
+    });
   },
 
   doPay(order) {

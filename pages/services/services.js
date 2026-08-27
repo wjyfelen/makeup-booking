@@ -36,6 +36,19 @@ Page({
     });
   },
 
+  // 首页分类格跳转的参数经 globalData 中转（tab 页收不到 query），消费后即清
+  onShow() {
+    const app = getApp();
+    const pending = app && app.globalData ? app.globalData.pendingCategoryId : null;
+    if (pending === null || pending === undefined) return;
+    app.globalData.pendingCategoryId = null;
+    this.setData({
+      activeCategory: pending,
+      filteredServices: this.filterServices(this.allServices, pending),
+      sortBy: 'default'
+    });
+  },
+
   // 筛选服务
   filterServices(services, categoryId) {
     if (categoryId === 0) return services;

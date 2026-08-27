@@ -857,6 +857,17 @@ async function main() {
       assertTrue(`packOptions.ignore 含 ${v}`, ignores.indexOf(v) >= 0, `缺 ${v}，非运行时文件会被打进代码包`);
     });
 
+    // 4.5) tabBar 页只能 switchTab 进：redirectTo/navigateTo 到订单页会静默失败
+    //      （真机复现：支付完不跳转，2026-08-28）
+    const TABS = ['/pages/index/index', '/pages/services/services', '/pages/orders/orders', '/pages/profile/profile'];
+    ['pages/booking/booking.js', 'pages/detail/detail.js', 'pages/index/index.js', 'pages/orders/orders.js', 'pages/profile/profile.js'].forEach(f => {
+      const src = read(f);
+      TABS.forEach(t => {
+        const bad = (src.indexOf("redirectTo({ url: '" + t) >= 0) || (src.indexOf("navigateTo({ url: '" + t) >= 0);
+        assertTrue(`${f} 不用 redirectTo/navigateTo 进 tab 页 ${t.split('/').pop()}`, !bad, '会静默失败，须用 switchTab');
+      });
+    });
+
     // 5) 官方《内存优化》§5.1：booking 页延时跳转在 onUnload 里清理
     assertTrue('booking 页 onUnload 清理定时器', bk.indexOf('onUnload') >= 0 && bk.indexOf('clearTimeout') >= 0, '定时器无清理，页面销毁后仍会执行跳转');
 

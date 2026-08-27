@@ -47,10 +47,11 @@ Page({
     if (id) wx.navigateTo({ url: '/pages/detail/detail?serviceId=' + id });
   },
 
+  // 服务页在 tabBar 里：navigateTo 进 tab 页会静默失败，且 switchTab 不能带 query，
+  // 分类参数走 globalData 中转（services.onShow 消费后即清）
   onCategoryTap(e) {
-    const id = e.currentTarget.dataset.id;
-    const name = e.currentTarget.dataset.name;
-    wx.navigateTo({ url: '/pages/services/services?categoryId=' + id + '&name=' + name });
+    app.globalData.pendingCategoryId = Number(e.currentTarget.dataset.id);
+    wx.switchTab({ url: '/pages/services/services' });
   },
 
   onServiceTap(e) {

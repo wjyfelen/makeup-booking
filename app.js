@@ -12,6 +12,7 @@ App({
     userInfo: null,
     bookings: [],
     role: 'customer',       // customer | boss
+    pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
 

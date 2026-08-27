@@ -387,7 +387,7 @@ Page({
             this.doPay(saved);
           } else {
             util.showToast('订单已生成，可稍后在订单中支付定金');
-            this._timer = setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
+            this._timer = setTimeout(() => { wx.switchTab({ url: '/pages/orders/orders' }); }, 1200);
           }
         }
       });
@@ -403,7 +403,7 @@ Page({
       .then(() => {
         util.hideLoading();
         util.showToast('定金支付成功', 'success');
-        this._timer = setTimeout(() => { wx.redirectTo({ url: '/pages/orders/orders' }); }, 1200);
+        this._timer = setTimeout(() => { wx.switchTab({ url: '/pages/orders/orders' }); }, 1200);
       })
       .catch((err) => {
         util.hideLoading();

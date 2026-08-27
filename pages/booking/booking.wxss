@@ -1,53 +1,69 @@
 /* pages/booking/booking.wxss - 预约下单页（PRD 3.5 六步流程） */
-.booking-page { min-height: 100vh; background: #F7F7F7; padding-bottom: 160px; }
+.booking-page { min-height: 100vh; background: #F7F2EB; padding-bottom: 160px; }
 
 /* 步骤指示器（6 步） */
 .steps-bar { display: flex; align-items: flex-start; justify-content: center; padding: 24rpx 16rpx; background: #fff; }
 .step { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
-.step-num { width: 40rpx; height: 40rpx; line-height: 40rpx; text-align: center; border-radius: 50%; background: #E0E0E0; color: #999; font-size: 22rpx; font-weight: 600; }
-.step.active .step-num { background: #D4768E; color: #fff; }
-.step-label { font-size: 18rpx; color: #999; margin-top: 6rpx; white-space: nowrap; }
-.step.active .step-label { color: #D4768E; font-weight: 600; }
+.step-num { width: 40rpx; height: 40rpx; line-height: 40rpx; text-align: center; border-radius: 50%; background: #E0E0E0; color: #A89C8D; font-size: 22rpx; font-weight: 600; }
+.step.active .step-num { background: #A2664A; color: #fff; }
+.step-label { font-size: 18rpx; color: #A89C8D; margin-top: 6rpx; white-space: nowrap; }
+.step.active .step-label { color: #A2664A; font-weight: 600; }
 .step-line { flex: 1; height: 4rpx; background: #E0E0E0; margin: 18rpx 8rpx 0; min-width: 30rpx; max-width: 70rpx; }
-.step-line.active { background: #D4768E; }
+.step-line.active { background: #A2664A; }
 
 /* 区块说明 */
-.section-tip { padding: 20rpx 24rpx 8rpx; font-size: 24rpx; color: #999; }
+.section-tip { padding: 20rpx 24rpx 8rpx; font-size: 24rpx; color: #A89C8D; }
 
 /* 分类栏 */
 .cat-bar { white-space: nowrap; padding: 16rpx 20rpx; background: #fff; border-bottom: 1rpx solid #f0f0f0; }
-.cat-item { display: inline-flex; align-items: center; padding: 12rpx 24rpx; margin-right: 16rpx; border-radius: 30rpx; background: #f5f5f5; font-size: 26rpx; color: #666; }
-.cat-item.active { background: #D4768E; color: #fff; }
+.cat-item { display: inline-flex; align-items: center; padding: 12rpx 24rpx; margin-right: 16rpx; border-radius: 30rpx; background: #EFE7D9; font-size: 26rpx; color: #8C8378; }
+.cat-item.active { background: #A2664A; color: #fff; }
 .cat-icon { margin-right: 6rpx; }
 
 /* 服务列表（单选） */
 .service-list { padding: 16rpx 20rpx; }
 .service-item { display: flex; align-items: center; background: #fff; border-radius: 16rpx; padding: 24rpx; margin-bottom: 16rpx; border: 2rpx solid transparent; transition: all 0.2s; }
-.service-item.selected { border-color: #D4768E; background: #FFF5F7; }
-.svc-icon { font-size: 48rpx; margin-right: 16rpx; }
+.service-item.selected { border-color: #A2664A; background: #F1EADF; }
+.svc-icon {
+  /* 单字 monogram 占位 */
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 50%;
+  background: #F1EADF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34rpx;
+  font-family: 'Songti SC', 'Noto Serif SC', serif;
+  color: #A2664A;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+}
+.svc-photo { background: none; }
+.svc-icon-img { width: 40rpx; height: 40rpx; }
 .svc-info { flex: 1; }
-.svc-name { font-size: 30rpx; font-weight: 600; color: #333; }
+.svc-name { font-size: 30rpx; font-weight: 600; color: #2B2724; }
 .svc-tags { margin: 8rpx 0; }
-.svc-tag { display: inline-block; font-size: 20rpx; color: #D4768E; background: #FFF0F4; padding: 4rpx 12rpx; border-radius: 8rpx; margin-right: 8rpx; }
+.svc-tag { display: inline-block; font-size: 20rpx; color: #A2664A; background: #F1EADF; padding: 4rpx 12rpx; border-radius: 8rpx; margin-right: 8rpx; }
 .svc-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12rpx; }
-.svc-price { font-size: 32rpx; font-weight: 700; color: #D4768E; }
+.svc-price { font-size: 32rpx; font-weight: 700; color: #A2664A; }
 .svc-origin { font-size: 24rpx; color: #bbb; text-decoration: line-through; }
-.svc-dur { font-size: 22rpx; color: #999; }
-.svc-sales { font-size: 22rpx; color: #C9A96E; }
+.svc-dur { font-size: 22rpx; color: #A89C8D; }
+.svc-sales { font-size: 22rpx; color: #A87F3D; }
 .svc-check { width: 44rpx; height: 44rpx; border: 3rpx solid #ddd; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28rpx; color: #fff; margin-left: 12rpx; flex-shrink: 0; }
-.svc-check.checked { background: #D4768E; border-color: #D4768E; }
+.svc-check.checked { background: #A2664A; border-color: #A2664A; }
 
 /* 化妆师选择 */
 
 /* 日期栏 */
 .date-bar { white-space: nowrap; padding: 20rpx; background: #fff; }
-.date-item { display: inline-flex; flex-direction: column; align-items: center; width: 100rpx; padding: 16rpx 0; margin-right: 16rpx; border-radius: 12rpx; background: #f5f5f5; }
-.date-item.active { background: #D4768E; color: #fff; }
+.date-item { display: inline-flex; flex-direction: column; align-items: center; width: 100rpx; padding: 16rpx 0; margin-right: 16rpx; border-radius: 12rpx; background: #EFE7D9; }
+.date-item.active { background: #A2664A; color: #fff; }
 .date-day { font-size: 36rpx; font-weight: 700; }
 .date-week { font-size: 22rpx; opacity: 0.8; }
 
 /* 已选信息 */
-.info-sub { font-size: 24rpx; color: #999; margin-top: 4rpx; }
+.info-sub { font-size: 24rpx; color: #A89C8D; margin-top: 4rpx; }
 
 /* 时段网格 */
 
@@ -58,59 +74,59 @@
 
 /* 预约信息汇总卡 */
 .summary-card { margin: 20rpx; background: #fff; border-radius: 16rpx; padding: 24rpx; }
-.summary-title { font-size: 26rpx; font-weight: 600; color: #333; margin-bottom: 16rpx; }
-.summary-row { display: flex; justify-content: space-between; align-items: baseline; padding: 12rpx 0; font-size: 28rpx; color: #333; }
-.sum-label { color: #999; flex-shrink: 0; margin-right: 24rpx; }
+.summary-title { font-size: 26rpx; font-weight: 600; color: #2B2724; margin-bottom: 16rpx; }
+.summary-row { display: flex; justify-content: space-between; align-items: baseline; padding: 12rpx 0; font-size: 28rpx; color: #2B2724; }
+.sum-label { color: #A89C8D; flex-shrink: 0; margin-right: 24rpx; }
 .sum-remark { flex: 1; text-align: right; }
-.sum-deposit { color: #D4768E; font-weight: 700; }
+.sum-deposit { color: #A2664A; font-weight: 700; }
 
 /* 支付确认卡 */
 .pay-card { margin: 20rpx; background: #fff; border-radius: 16rpx; padding: 48rpx 24rpx; text-align: center; }
 .pay-icon { font-size: 64rpx; }
-.pay-title { font-size: 28rpx; color: #666; margin-top: 12rpx; }
-.pay-amount { font-size: 64rpx; font-weight: 700; color: #D4768E; margin: 12rpx 0; }
-.pay-note { font-size: 24rpx; color: #999; }
+.pay-title { font-size: 28rpx; color: #8C8378; margin-top: 12rpx; }
+.pay-amount { font-size: 64rpx; font-weight: 700; color: #A2664A; margin: 12rpx 0; }
+.pay-note { font-size: 24rpx; color: #A89C8D; }
 
 /* 支付提示 */
-.pay-tips { margin: 0 20rpx 20rpx; background: #FFF8E1; border-radius: 12rpx; padding: 20rpx 24rpx; }
+.pay-tips { margin: 0 20rpx 20rpx; background: #F5EDDC; border-radius: 12rpx; padding: 20rpx 24rpx; }
 .pay-tip { font-size: 24rpx; color: #8A6D3B; line-height: 1.8; }
 
 /* 底部操作条 */
 .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; box-shadow: 0 -4rpx 12rpx rgba(0,0,0,0.08); z-index: 100; }
-.deposit-tip { padding: 12rpx 24rpx; font-size: 24rpx; color: #C9A96E; background: #FFF8E1; text-align: center; }
+.deposit-tip { padding: 12rpx 24rpx; font-size: 24rpx; color: #A87F3D; background: #F5EDDC; text-align: center; }
 .action-bar { display: flex; padding: 16rpx 24rpx; gap: 16rpx; }
-.btn-back { flex: 1; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #f5f5f5; color: #666; font-size: 28rpx; }
-.btn-next { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #D4768E; color: #fff; font-size: 30rpx; font-weight: 600; }
-.btn-submit { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: linear-gradient(135deg, #D4768E, #E89AAA); color: #fff; font-size: 28rpx; font-weight: 600; }
+.btn-back { flex: 1; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #EFE7D9; color: #8C8378; font-size: 28rpx; }
+.btn-next { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #A2664A; color: #fff; font-size: 30rpx; font-weight: 600; }
+.btn-submit { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #2B2724; color: #fff; font-size: 28rpx; font-weight: 600; }
 
 /* ===== 档期网格（PRD 3.6.2）===== */
 .grid-head-info { padding: 16rpx 0 8rpx; }
 .entry-switch {
-  background: #FDF2F5; color: #D4768E; font-size: 24rpx;
+  background: #F1EADF; color: #A2664A; font-size: 24rpx;
   padding: 16rpx 20rpx; border-radius: 12rpx; margin-bottom: 16rpx; text-align: center;
 }
 .grid-empty {
   background: #FFF7E6; color: #D46B08; font-size: 26rpx;
   padding: 32rpx 24rpx; border-radius: 12rpx; text-align: center; line-height: 1.6;
 }
-.grid-header { display: flex; align-items: flex-end; padding: 12rpx 0; border-bottom: 1rpx solid #eee; }
-.grid-time-col { width: 100rpx; flex: none; font-size: 22rpx; color: #999; text-align: center; }
+.grid-header { display: flex; align-items: flex-end; padding: 12rpx 0; border-bottom: 1rpx solid #E7DECF; }
+.grid-time-col { width: 100rpx; flex: none; font-size: 22rpx; color: #A89C8D; text-align: center; }
 .grid-artist-col { flex: 1; display: flex; flex-direction: column; align-items: center; }
 .ga-avatar {
   width: 56rpx; height: 56rpx; line-height: 56rpx; border-radius: 50%;
   text-align: center; font-size: 30rpx;
 }
-.ga-name { font-size: 22rpx; color: #333; }
-.ga-boss { font-size: 18rpx; color: #C9A96E; }
-.grid-any-col { width: 88rpx; flex: none; font-size: 22rpx; color: #999; text-align: center; }
+.ga-name { font-size: 22rpx; color: #2B2724; }
+.ga-boss { font-size: 18rpx; color: #A87F3D; }
+.grid-any-col { width: 88rpx; flex: none; font-size: 22rpx; color: #A89C8D; text-align: center; }
 
 .grid-group { margin-top: 16rpx; }
 .grid-group-title {
   display: flex; align-items: center; justify-content: space-between;
-  background: #F7F7F7; padding: 16rpx 20rpx; border-radius: 10rpx; font-size: 26rpx; color: #333;
+  background: #F7F2EB; padding: 16rpx 20rpx; border-radius: 10rpx; font-size: 26rpx; color: #2B2724;
 }
-.ggt-count { font-size: 22rpx; color: #999; }
-.ggt-arrow { font-size: 22rpx; color: #D4768E; }
+.ggt-count { font-size: 22rpx; color: #A89C8D; }
+.ggt-arrow { font-size: 22rpx; color: #A2664A; }
 .grid-body { padding-top: 8rpx; }
 .grid-row { display: flex; align-items: center; padding: 6rpx 0; }
 .grid-row.row-none { opacity: 0.45; }
@@ -118,24 +134,24 @@
   flex: 1; margin: 0 4rpx; height: 56rpx; line-height: 56rpx;
   text-align: center; border-radius: 8rpx; font-size: 22rpx;
 }
-.cell-ok { background: #FDE8EE; color: #D4768E; }
+.cell-ok { background: #FDE8EE; color: #A2664A; }
 .cell-booked { background: #f0f0f0; color: #bbb; text-decoration: line-through; }
-.cell-nofit { background: #f7f7f7; color: #ccc; text-decoration: line-through; }
-.cell-passed { background: #f7f7f7; color: #ccc; }
+.cell-nofit { background: #F7F2EB; color: #C9BFB2; text-decoration: line-through; }
+.cell-passed { background: #F7F2EB; color: #C9BFB2; }
 .cell-rest { background: #fafafa; color: #ddd; }
-.cell-picked { background: #D4768E; color: #fff; font-weight: 600; }
-.any-btn { display: inline-block; background: #C9A96E; color: #fff; font-size: 20rpx; padding: 6rpx 10rpx; border-radius: 6rpx; }
+.cell-picked { background: #A2664A; color: #fff; font-weight: 600; }
+.any-btn { display: inline-block; background: #A87F3D; color: #fff; font-size: 20rpx; padding: 6rpx 10rpx; border-radius: 6rpx; }
 .any-none { color: #ddd; font-size: 22rpx; }
-.grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 0; font-size: 20rpx; color: #999; }
+.grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 0; font-size: 20rpx; color: #A89C8D; }
 .grid-picked {
-  background: #FDF2F5; color: #D4768E; font-size: 26rpx;
+  background: #F1EADF; color: #A2664A; font-size: 26rpx;
   padding: 20rpx; border-radius: 12rpx; margin-top: 8rpx;
 }
-.picked-auto { font-size: 22rpx; color: #C9A96E; }
+.picked-auto { font-size: 22rpx; color: #A87F3D; }
 
 /* 步骤1 底部汇总条（PRD 3.6.1 步骤 2）*/
 .sel-summary {
   position: sticky; bottom: 0;
-  background: #D4768E; color: #fff; font-size: 24rpx;
+  background: #A2664A; color: #fff; font-size: 24rpx;
   padding: 20rpx 24rpx; border-radius: 12rpx; margin: 16rpx 0; text-align: center;
 }

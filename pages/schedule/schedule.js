@@ -69,7 +69,7 @@ Page({
       content: '当前改动尚未保存，切换后将丢失。要先保存吗？',
       cancelText: '丢弃改动',
       confirmText: '先保存',
-      confirmColor: '#D4768E',
+      confirmColor: '#A2664A',
       success: (res) => {
         if (res.confirm) { this.onSave(); next(); }
         else { this.setData({ hasDraft: false }); next(); }
@@ -151,7 +151,7 @@ Page({
         title: '该时段已有预约',
         content: '关闭后该时段将无法再预约，请确认不影响已有预约后再操作。确定关闭？',
         confirmText: '确定关闭',
-        confirmColor: '#D4768E',
+        confirmColor: '#A2664A',
         success: (res) => { if (res.confirm) this.toggleSlot(time, false); }
       });
       return;

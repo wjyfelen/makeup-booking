@@ -32,11 +32,11 @@ Page({
       banners,
       categories,
       hotServices: list.map(s => ({
-        id: s.id, name: s.name, price: s.price, sales: s.sales, tags: s.tags, image: s.image,
+        id: s.id, name: s.name, price: s.price, sales: s.sales, tags: s.tags, image: s.image, photo: s.photo,
         durationText: mock.formatDuration(s.duration), rating: s.rating
       })),
       featuredArtists: artists.map(a => ({
-        id: a.id, name: a.name, title: a.title, avatar: a.avatar, avatarColor: a.avatarColor,
+        id: a.id, name: a.name, title: a.title, avatar: a.avatar, avatarColor: a.avatarColor, avatarImage: a.avatarImage,
         rating: a.rating, isBoss: a.isBoss
       }))
     });

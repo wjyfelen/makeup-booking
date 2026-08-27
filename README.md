@@ -59,7 +59,7 @@
 makeup-booking/
 ├── app.js                 # 入口：双角色管理、订单 5 态/押金 4 态核心方法、退款流转
 ├── app.json               # 全局配置（8 页面路由、TabBar）
-├── app.wxss               # 全局样式（玫瑰粉 #D4768E + 金色 #C9A96E）
+├── app.wxss               # 全局样式（日光原木：米白 #F7F2EB + 焦糖 #A2664A + 金 #A87F3D）
 ├── config.js              # 配置：支付模式、数据模式(local/cloud)、押金金额、取消截止时长、可约天数
 │
 ├── cloudfunctions/        # 云函数（真实支付时用）

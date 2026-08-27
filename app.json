@@ -11,21 +11,33 @@
   ],
   "window": {
     "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#D4768E",
+    "navigationBarBackgroundColor": "#F7F2EB",
     "navigationBarTitleText": "美妆预约",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#F7F7F7"
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F7F2EB"
   },
   "tabBar": {
-    "color": "#999999",
-    "selectedColor": "#D4768E",
-    "backgroundColor": "#ffffff",
+    "color": "#A89C8D",
+    "selectedColor": "#2B2724",
+    "backgroundColor": "#F7F2EB",
     "borderStyle": "white",
     "list": [
-      { "pagePath": "pages/index/index", "text": "首页" },
-      { "pagePath": "pages/services/services", "text": "服务" },
-      { "pagePath": "pages/orders/orders", "text": "订单" },
-      { "pagePath": "pages/profile/profile", "text": "我的" }
+      {
+        "pagePath": "pages/index/index",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/services/services",
+        "text": "服务"
+      },
+      {
+        "pagePath": "pages/orders/orders",
+        "text": "订单"
+      },
+      {
+        "pagePath": "pages/profile/profile",
+        "text": "我的"
+      }
     ]
   },
   "style": "v2",

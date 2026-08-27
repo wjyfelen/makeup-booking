@@ -8,7 +8,7 @@
   white-space: nowrap;
   background: #fff;
   padding: 16rpx 24rpx;
-  border-bottom: 1rpx solid #f5f5f5;
+  border-bottom: 1rpx solid #EFE7D9;
 }
 
 .cat-item {
@@ -19,13 +19,13 @@
   margin-right: 12rpx;
   border-radius: 32rpx;
   font-size: 26rpx;
-  color: #666;
-  background: #F5F5F5;
+  color: #8C8378;
+  background: #EFE7D9;
   transition: all 0.2s;
 }
 
 .cat-item.active {
-  background: #D4768E;
+  background: #A2664A;
   color: #fff;
 }
 
@@ -45,13 +45,13 @@
 
 .sort-item {
   font-size: 26rpx;
-  color: #666;
+  color: #8C8378;
   padding: 8rpx 20rpx;
   border-radius: 24rpx;
 }
 
 .sort-item.active {
-  color: #D4768E;
+  color: #A2664A;
   font-weight: 600;
 }
 

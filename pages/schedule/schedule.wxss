@@ -14,7 +14,7 @@
 .section-title {
   font-size: 30rpx;
   font-weight: 700;
-  color: #222;
+  color: #2B2724;
   margin-bottom: 24rpx;
 }
 
@@ -31,9 +31,9 @@
 
 .day-count {
   font-size: 26rpx;
-  color: #D4768E;
+  color: #A2664A;
   font-weight: 600;
-  background: #FDF0F3;
+  background: #F1EADF;
   padding: 6rpx 20rpx;
   border-radius: 24rpx;
 }
@@ -59,8 +59,8 @@
 }
 
 .artist-item.active {
-  background: #FDF0F3;
-  border-color: #D4768E;
+  background: #F1EADF;
+  border-color: #A2664A;
 }
 
 .artist-avatar {
@@ -76,16 +76,16 @@
 .artist-name {
   font-size: 26rpx;
   font-weight: 600;
-  color: #333;
+  color: #2B2724;
 }
 
 .artist-item.active .artist-name {
-  color: #D4768E;
+  color: #A2664A;
 }
 
 .artist-title {
   font-size: 20rpx;
-  color: #999;
+  color: #A89C8D;
 }
 
 /* 周概览 */
@@ -108,16 +108,16 @@
 }
 
 .week-item.active {
-  background: #D4768E;
+  background: #A2664A;
 }
 
 .week-item.rest {
-  background: #F5F5F5;
+  background: #EFE7D9;
 }
 
 .week-name {
   font-size: 24rpx;
-  color: #666;
+  color: #8C8378;
   font-weight: 500;
 }
 
@@ -128,11 +128,11 @@
 
 .week-count {
   font-size: 20rpx;
-  color: #999;
+  color: #A89C8D;
 }
 
 .week-item.active .week-count {
-  color: #FFE4E1;
+  color: #EFE3CC;
 }
 
 .week-dot {
@@ -169,15 +169,15 @@
 }
 
 .slot-item.open {
-  background: #FDF0F3;
-  color: #D4768E;
+  background: #F1EADF;
+  color: #A2664A;
   font-weight: 600;
   border: 2rpx solid #EBBCC8;
 }
 
 .slot-item.closed {
-  background: #F5F5F5;
-  color: #ccc;
+  background: #EFE7D9;
+  color: #C9BFB2;
   border: 2rpx solid transparent;
 }
 
@@ -205,14 +205,14 @@
   padding: 18rpx 0;
   border-radius: 40rpx;
   font-size: 26rpx;
-  background: #FDF0F3;
-  color: #D4768E;
+  background: #F1EADF;
+  color: #A2664A;
   font-weight: 600;
 }
 
 .quick-btn.danger {
-  background: #F5F5F5;
-  color: #999;
+  background: #EFE7D9;
+  color: #A89C8D;
 }
 
 /* 底部保存栏 */
@@ -240,12 +240,12 @@
 }
 
 .save-btn.active {
-  background: #D4768E;
+  background: #A2664A;
 }
 
 /* 34格分组 */
 .slot-group { margin-bottom: 24rpx; }
-.slot-group-title { font-size: 24rpx; font-weight: 600; color: #666; margin-bottom: 12rpx; }
+.slot-group-title { font-size: 24rpx; font-weight: 600; color: #8C8378; margin-bottom: 12rpx; }
 
 /* 已约标记（红角标 + 红色时段文字，角标保持白字） */
 .slot-item.booked { border-color: #FA5151 !important; background: #FFF0F0 !important; }

@@ -770,6 +770,9 @@ async function main() {
     assertTrue('取消后金额同步减少', ctx.data.totalAmount === dan.price + mei.price, `got ${ctx.data.totalAmount}`);
 
     // 改项目后已选时间作废（占格数变了）
+    // 🔴 用「明天」的档期做断言：用「今天」会依赖挂钟——深夜只剩 1~2 格，
+    // 多项目组合放不下，全网格 okCount=0，row 取出 null（2026-08-27 22:40 实跑翻车）。
+    ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
     ctx.goStep(3);
     const row = (() => { for (const g of ctx.data.gridGroups) { const r = g.rows.find(x => x.okCount > 0); if (r) return r; } return null; })();
     ctx.pickAnyArtist({ currentTarget: { dataset: { time: row.time } } });

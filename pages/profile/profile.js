@@ -1,5 +1,5 @@
 // pages/profile/profile.js - 个人中心（PRD 3.7）
-// 双角色：顾客（🙋）| 老板（👑 涵涵），顶部胶囊切换
+// 双角色：顾客 | 老板（涵涵），顶部胶囊切换
 const app = getApp();
 const mock = require('../../data/mock.js');
 const util = require('../../utils/util.js');
@@ -29,16 +29,16 @@ Page({
 
     // 菜单：排班管理仅老板可见（PRD 3.7 / 3.8）
     const menuList = [
-      { icon: '📋', text: '我的订单', page: '/pages/orders/orders', isTab: true }
+      { text: '我的订单', page: '/pages/orders/orders', isTab: true }
     ];
     if (isBoss) {
-      menuList.push({ icon: '🗓️', text: '排班管理', page: '/pages/schedule/schedule', isTab: false });
+      menuList.push({ text: '排班管理', page: '/pages/schedule/schedule', isTab: false });
     }
-    menuList.push({ icon: '⭐', text: '我的收藏', page: '', isTab: false });
-    menuList.push({ icon: '🎟️', text: '优惠券', page: '', isTab: false });
-    menuList.push({ icon: '📞', text: '联系客服', page: 'contact', isTab: false });
-    menuList.push({ icon: '📍', text: '门店地址', page: 'shop', isTab: false });
-    menuList.push({ icon: '⚙️', text: '设置', page: '', isTab: false });
+    menuList.push({ text: '我的收藏', page: '', isTab: false });
+    menuList.push({ text: '优惠券', page: '', isTab: false });
+    menuList.push({ text: '联系客服', page: 'contact', isTab: false });
+    menuList.push({ text: '门店地址', page: 'shop', isTab: false });
+    menuList.push({ text: '设置', page: '', isTab: false });
 
     this.setData({ isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList });
   },
@@ -47,8 +47,8 @@ Page({
   onRoleSwitch() {
     const current = this.data.isBoss ? 'boss' : 'customer';
     const itemList = current === 'boss'
-      ? ['🙋 顾客模式', '👑 老板模式（涵涵）']
-      : ['👑 老板模式（涵涵）', '🙋 顾客模式'];
+      ? ['顾客模式', '老板模式（涵涵）']
+      : ['老板模式（涵涵）', '顾客模式'];
     const roles = current === 'boss' ? ['customer', 'boss'] : ['boss', 'customer'];
     wx.showActionSheet({
       itemList,

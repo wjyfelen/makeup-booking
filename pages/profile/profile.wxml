@@ -4,7 +4,7 @@
   <view class="profile-header">
     <view class="user-info" bindtap="onLogin">
       <view class="avatar {{userInfo ? '' : 'default-avatar'}}">
-        <text wx:if="{{!userInfo}}" class="avatar-placeholder">👤</text>
+        <text wx:if="{{!userInfo}}" class="avatar-placeholder">客</text>
         <image wx:else src="{{userInfo.avatarUrl}}" class="avatar-img" mode="aspectFill" />
       </view>
       <view class="user-text">
@@ -14,7 +14,7 @@
     </view>
     <!-- 双角色切换胶囊 -->
     <view class="role-pill" bindtap="onRoleSwitch">
-      <text class="role-pill-text">{{isBoss ? '👑 老板模式（涵涵）' : '🙋 顾客模式'}}</text>
+      <text class="role-pill-text">{{isBoss ? '老板模式（涵涵）' : '顾客模式'}}</text>
       <text class="role-pill-arrow">切换 ›</text>
     </view>
   </view>
@@ -41,8 +41,7 @@
   <view class="menu-list card">
     <view wx:for="{{menuList}}" wx:key="text" class="menu-item" data-page="{{item.page}}" data-is-tab="{{item.isTab}}" bindtap="onMenuTap">
       <view class="menu-left">
-        <text class="menu-icon">{{item.icon}}</text>
-        <text class="menu-text">{{item.text}}</text>
+                <text class="menu-text">{{item.text}}</text>
       </view>
       <text class="menu-arrow">›</text>
     </view>

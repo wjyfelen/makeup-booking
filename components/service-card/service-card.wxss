@@ -15,8 +15,28 @@
   position: relative;
 }
 
+.card-photo {
+  width: 100%;
+  height: 100%;
+}
+
+.card-icon-img {
+  width: 56rpx;
+  height: 56rpx;
+}
+
 .card-emoji {
-  font-size: 80rpx;
+  /* 单字 monogram 占位：定制项目图到位后换 <image> */
+  width: 120rpx;
+  height: 120rpx;
+  border-radius: 50%;
+  background: #F1EADF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 52rpx;
+  font-family: 'Songti SC', 'Noto Serif SC', serif;
+  color: #A2664A;
 }
 
 .hot-badge {
@@ -38,7 +58,7 @@
 .card-title {
   font-size: 32rpx;
   font-weight: 600;
-  color: #222;
+  color: #2B2724;
   margin-bottom: 12rpx;
 }
 
@@ -50,8 +70,8 @@
 }
 
 .mini-tag {
-  background: #FBF0F3;
-  color: #D4768E;
+  background: #F1EADF;
+  color: #A2664A;
   font-size: 20rpx;
   padding: 4rpx 14rpx;
   border-radius: 8rpx;
@@ -63,7 +83,7 @@
   gap: 20rpx;
   margin-bottom: 20rpx;
   font-size: 22rpx;
-  color: #999;
+  color: #A89C8D;
 }
 
 .price-original {
@@ -87,18 +107,18 @@
 
 .price-symbol {
   font-size: 24rpx;
-  color: #D4768E;
+  color: #A2664A;
   font-weight: 600;
 }
 
 .price-num {
   font-size: 40rpx;
-  color: #D4768E;
+  color: #A2664A;
   font-weight: 700;
 }
 
 .book-btn {
-  background: #D4768E;
+  background: #A2664A;
   color: #fff;
   font-size: 24rpx;
   padding: 10rpx 32rpx;

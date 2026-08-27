@@ -72,7 +72,7 @@
 
     <!-- 空状态 -->
     <view class="empty-state" wx:if="{{bookings.length === 0}}">
-      <text class="empty-icon">📋</text>
+      <text class="empty-icon">单</text>
       <text class="empty-text">暂无相关订单</text>
     </view>
   </view>

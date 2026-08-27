@@ -56,13 +56,13 @@ const SCHEDULE_KEY = 'artistSchedules_v4';
 
 // ===== 分类（6 大场景分类，PRD 3.1）=====
 const categories = [
-  { id: 0, name: '全部', icon: '🎨' },
-  { id: 1, name: '化妆', icon: '💄' },
-  { id: 2, name: '套餐', icon: '🎁' },
-  { id: 3, name: '发型', icon: '💇' },
-  { id: 4, name: '睫毛', icon: '👁️' },
-  { id: 5, name: '修眉', icon: '✏️' },
-  { id: 6, name: '教学', icon: '📚' }
+  { id: 0, name: '全部', icon: '全' },
+  { id: 1, name: '化妆', icon: '妆' },
+  { id: 2, name: '套餐', icon: '套' },
+  { id: 3, name: '发型', icon: '发' },
+  { id: 4, name: '睫毛', icon: '睫' },
+  { id: 5, name: '修眉', icon: '眉' },
+  { id: 6, name: '教学', icon: '学' }
 ];
 
 // ===== 服务库（18 项，PRD 3.2/3.3 字段：价格/划线原价/时长/评分/销量/标签/内容明细/温馨提示）=====
@@ -203,7 +203,8 @@ const artists = [
     name: '涵涵',
     title: '首席化妆师 / 店主',
     avatar: '👩‍🎨',
-    avatarColor: '#FFB6C1',
+    intro: '8 年新娘跟妆经验，主攻自然轻透的高级感妆面。',
+    avatarColor: '#DCCBB6',
     rating: 5.0,
     experience: 9,
     orderCount: 2860,
@@ -217,7 +218,8 @@ const artists = [
     name: '小敏',
     title: '高级化妆师',
     avatar: '💁‍♀️',
-    avatarColor: '#DDA0DD',
+    intro: '精致妆与网感上镜妆担当，手速快、妆效稳。',
+    avatarColor: '#D6C9BC',
     rating: 4.9,
     experience: 6,
     orderCount: 1720,
@@ -231,7 +233,8 @@ const artists = [
     name: '小伟',
     title: '造型师',
     avatar: '👨‍🎨',
-    avatarColor: '#98FB98',
+    intro: '造型出身，编发盘发一把好手，持久不塌。',
+    avatarColor: '#CFC3B8',
     rating: 4.8,
     experience: 7,
     orderCount: 1380,
@@ -245,7 +248,8 @@ const artists = [
     name: '小A',
     title: '化妆师',
     avatar: '🧑‍🎨',
-    avatarColor: '#87CEEB',
+    intro: '日常淡妆性价比之选，通勤约会都合适。',
+    avatarColor: '#E0D2C2',
     rating: 4.7,
     experience: 4,
     orderCount: 760,
@@ -292,10 +296,25 @@ artists[3].schedule = scheduleXiaoA;
 
 // ===== 轮播 Banner（PRD 3.1）=====
 const banners = [
-  { id: 1, title: '新娘妆特惠', subtitle: '婚前试妆 · 全程跟妆', discount: '立减500元', bgColor: 'linear-gradient(135deg, #D4768E, #E89AAA)', icon: '👰', targetServiceId: 16 },
-  { id: 2, title: '新人首单', subtitle: '日常淡妆', discount: '仅¥128起', bgColor: 'linear-gradient(135deg, #C9A96E, #E8D4A0)', icon: '🌸', targetServiceId: 9 },
-  { id: 3, title: '派对季', subtitle: '精致妆 · 烟熏妆', discount: '8折优惠', bgColor: 'linear-gradient(135deg, #8E7CC3, #B8A4D9)', icon: '🎉', targetServiceId: 10 }
+  { id: 1, image: '/images/banner-1.jpg', title: '新娘妆特惠', subtitle: '婚前试妆 · 全程跟妆', discount: '立减500元', bgColor: '#E4D6C6', icon: '', targetServiceId: 16 },
+  { id: 2, image: '/images/banner-2.jpg', title: '新人首单', subtitle: '日常淡妆', discount: '仅¥128起', bgColor: '#EFE6DA', icon: '', targetServiceId: 9 },
+  { id: 3, image: '/images/banner-3.jpg', title: '派对季', subtitle: '精致妆 · 烟熏妆', discount: '8折优惠', bgColor: '#E7E0D2', icon: '', targetServiceId: 10 }
 ];
+
+// ===== 占位视觉（定制素材未到位前的统一口径） =====
+// 项目图 = 项目名首字、化妆师头像 = 名字末字（涵/敏/伟/A），配 avatarColor 暖色底。
+// 🔴 定制头像与项目图到位后：删掉下面两行，把 services[].image / artists[].avatar 换成图片路径。
+services.forEach(s => { s.image = (s.name || '').trim().charAt(0); });
+artists.forEach(a => { const n = (a.name || '').trim(); a.avatar = n.charAt(n.length - 1); });
+// 头像网图占位（randomuser.me 免费素材 128px，images/artist-<id>.jpg）
+// 🔴 定制头像拍好后直接覆盖同名文件即可，代码不用动
+artists.forEach(a => { a.avatarImage = '/images/artist-' + a.id + '.jpg'; });
+// 分类图标（icons8 ios 线性风 PNG，焦糖色）与项目小图（暂用所属分类图标）
+// 🔴 定制素材到位后：覆盖 images/cat-<分类id>.png，或给 services[].imageIcon 换成实拍图路径
+categories.forEach(c => { c.iconImage = '/images/cat-' + c.id + '.png'; });
+services.forEach(s => { s.imageIcon = '/images/cat-' + s.categoryId + '.png'; });
+// 项目照片（loremflickr CC 素材，按分类配图）——🔴 涵涵的真实客片到位后按分类覆盖 images/svc-<分类id>.jpg
+services.forEach(s => { s.photo = '/images/svc-' + s.categoryId + '.jpg'; });
 
 // ===== 门店信息 =====
 const shopInfo = {
@@ -476,6 +495,7 @@ function buildDayGrid(p) {
       avatar: a.avatar || '',
       // 头像底色：仓内 artist-card / index / schedule 三处都用 avatarColor 作背景，网格保持一致
       avatarColor: a.avatarColor || '',
+      avatarImage: a.avatarImage || '',
       isBoss: !!a.isBoss,
       cells: cells
     };

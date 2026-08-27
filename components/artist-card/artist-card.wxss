@@ -34,8 +34,17 @@
   margin-bottom: 16rpx;
 }
 
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
 .avatar-emoji {
-  font-size: 56rpx;
+  /* 姓氏字占位：定制头像到位后换 <image> */
+  font-size: 44rpx;
+  font-family: 'Songti SC', 'Noto Serif SC', serif;
+  color: #7E4E37;
 }
 
 .certified-badge {
@@ -44,7 +53,7 @@
   right: 4rpx;
   width: 32rpx;
   height: 32rpx;
-  background: #C9A96E;
+  background: #A87F3D;
   color: #fff;
   border-radius: 50%;
   font-size: 20rpx;
@@ -78,12 +87,12 @@
 .artist-name {
   font-size: 30rpx;
   font-weight: 600;
-  color: #222;
+  color: #2B2724;
 }
 
 .artist-title {
   font-size: 20rpx;
-  color: #C9A96E;
+  color: #A87F3D;
   background: rgba(201, 169, 110, 0.1);
   padding: 2rpx 12rpx;
   border-radius: 6rpx;
@@ -94,7 +103,7 @@
   font-size: 20rpx;
   font-weight: 600;
   color: #fff;
-  background: linear-gradient(135deg, #C9A96E, #E8D4A0);
+  background: #A87F3D;
   padding: 2rpx 14rpx;
   border-radius: 6rpx;
 }
@@ -104,7 +113,7 @@
   align-items: center;
   gap: 12rpx;
   font-size: 22rpx;
-  color: #999;
+  color: #A89C8D;
   margin-bottom: 12rpx;
 }
 
@@ -113,12 +122,12 @@
 }
 
 .stat-item:nth-child(1) {
-  color: #C9A96E;
+  color: #A87F3D;
   font-weight: 500;
 }
 
 .stat-divider {
-  color: #eee;
+  color: #E7DECF;
 }
 
 .artist-specialties {
@@ -133,8 +142,21 @@
 
 .spec-tag {
   font-size: 20rpx;
-  color: #D4768E;
-  background: #FBF0F3;
+  color: #A2664A;
+  background: #F1EADF;
   padding: 4rpx 14rpx;
   border-radius: 6rpx;
+}
+
+/* 一句话介绍（占位文案在 data/mock.js，等涵涵提供正式版） */
+.artist-intro {
+  font-size: 24rpx;
+  color: #8C8378;
+  line-height: 1.5;
+  margin-top: 8rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
 }

@@ -1,7 +1,8 @@
 <!--components/service-card/service-card.wxml - 服务卡片（PRD 3.2）-->
 <view class="service-card" bindtap="onTap">
-  <view class="card-image" style="background: #FFF0F5;">
-    <text class="card-emoji">{{service.image || '💄'}}</text>
+  <view class="card-image" style="background: #F1EADF;">
+    <image wx:if="{{service.photo}}" class="card-photo" src="{{service.photo}}" mode="aspectFill" />
+    <view wx:else class="card-emoji"><image wx:if="{{service.imageIcon}}" class="card-icon-img" src="{{service.imageIcon}}" mode="aspectFit" /><text wx:else>{{service.image}}</text></view>
     <view wx:if="{{service.hot}}" class="hot-badge">HOT</view>
   </view>
   <view class="card-body">
@@ -11,7 +12,7 @@
     </view>
     <view class="card-meta">
       <text>⏱ {{service.duration}}分钟</text>
-      <text>⭐{{service.rating}}</text>
+      <text>{{service.rating}} 分</text>
       <text>已约 {{service.sales}} 人</text>
     </view>
     <view class="card-footer">

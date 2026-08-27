@@ -1,10 +1,10 @@
 /* pages/orders/orders.wxss - 订单管理页（PRD 3.6） */
-.orders-page { min-height: 100vh; background: #F7F7F7; padding-bottom: 40rpx; }
+.orders-page { min-height: 100vh; background: #F7F2EB; padding-bottom: 40rpx; }
 
 /* Tab 筛选 */
 .tab-bar { white-space: nowrap; padding: 16rpx 20rpx; background: #fff; border-bottom: 1rpx solid #f0f0f0; position: sticky; top: 0; z-index: 10; }
-.tab-item { display: inline-block; padding: 12rpx 28rpx; margin-right: 12rpx; border-radius: 30rpx; font-size: 26rpx; color: #666; background: #f5f5f5; }
-.tab-item.active { background: #D4768E; color: #fff; }
+.tab-item { display: inline-block; padding: 12rpx 28rpx; margin-right: 12rpx; border-radius: 30rpx; font-size: 26rpx; color: #8C8378; background: #EFE7D9; }
+.tab-item.active { background: #A2664A; color: #fff; }
 
 /* 订单列表 */
 .order-list { padding: 16rpx 20rpx; }
@@ -19,45 +19,45 @@
 .order-service { display: flex; align-items: center; margin-bottom: 12rpx; }
 .svc-icon { font-size: 44rpx; margin-right: 16rpx; }
 .svc-info { display: flex; flex-direction: column; }
-.svc-name { font-size: 30rpx; font-weight: 600; color: #333; }
-.svc-sub { font-size: 22rpx; color: #999; margin-top: 4rpx; }
+.svc-name { font-size: 30rpx; font-weight: 600; color: #2B2724; }
+.svc-sub { font-size: 22rpx; color: #A89C8D; margin-top: 4rpx; }
 
 /* 元信息 */
-.order-meta { padding: 12rpx 0; border-top: 1rpx solid #f5f5f5; }
-.meta-row { display: flex; align-items: center; padding: 6rpx 0; font-size: 26rpx; color: #666; }
-.meta-label { width: 100rpx; color: #999; flex-shrink: 0; }
+.order-meta { padding: 12rpx 0; border-top: 1rpx solid #EFE7D9; }
+.meta-row { display: flex; align-items: center; padding: 6rpx 0; font-size: 26rpx; color: #8C8378; }
+.meta-label { width: 100rpx; color: #A89C8D; flex-shrink: 0; }
 
 /* 金额：定金为主金额，尾款到店付 */
-.order-money { padding: 12rpx 0; border-top: 1rpx solid #f5f5f5; }
+.order-money { padding: 12rpx 0; border-top: 1rpx solid #EFE7D9; }
 .money-row { display: flex; justify-content: space-between; align-items: center; padding: 6rpx 0; }
-.money-label { font-size: 24rpx; color: #999; }
+.money-label { font-size: 24rpx; color: #A89C8D; }
 .money-value { font-size: 30rpx; font-weight: 700; }
-.money-sub { font-size: 24rpx; color: #999; }
+.money-sub { font-size: 24rpx; color: #A89C8D; }
 
 /* 退款说明 */
 .refund-desc { padding: 12rpx 16rpx; border-radius: 8rpx; font-size: 24rpx; margin-top: 12rpx; }
 .refund-desc.ok { background: #E8F5E9; color: #2E7D32; }
 .refund-desc.no { background: #FFEBEE; color: #C62828; }
 .refund-desc.pending { background: #FFF7E6; color: #D46B08; }
-.refund-desc.none { background: #f5f5f5; color: #999; }
+.refund-desc.none { background: #EFE7D9; color: #A89C8D; }
 
 /* 备注 */
-.order-remark { font-size: 24rpx; color: #999; margin-top: 8rpx; }
+.order-remark { font-size: 24rpx; color: #A89C8D; margin-top: 8rpx; }
 
 /* 操作按钮 */
 .order-actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 20rpx; }
 .action-btn { padding: 14rpx 28rpx; border-radius: 30rpx; font-size: 26rpx; text-align: center; min-width: 120rpx; }
-.action-btn.pay { background: #D4768E; color: #fff; }
+.action-btn.pay { background: #A2664A; color: #fff; }
 .action-btn.accept { background: #52C41A; color: #fff; }
 .action-btn.complete { background: #1890FF; color: #fff; }
-.action-btn.cancel { background: #f5f5f5; color: #999; }
-.action-btn.boss-refund { background: linear-gradient(135deg, #C9A96E, #E8D4A0); color: #fff; }
+.action-btn.cancel { background: #EFE7D9; color: #A89C8D; }
+.action-btn.boss-refund { background: #A87F3D; color: #fff; }
 
 /* 空状态 */
 .empty-state { text-align: center; padding: 120rpx 0; }
 .empty-icon { font-size: 80rpx; display: block; }
-.empty-text { font-size: 28rpx; color: #999; margin-top: 16rpx; display: block; }
+.empty-text { font-size: 28rpx; color: #A89C8D; margin-top: 16rpx; display: block; }
 
 /* 多项目订单的明细行 */
 .order-items { padding: 4rpx 0 8rpx 52rpx; }
-.order-item-line { display: block; font-size: 22rpx; color: #999; line-height: 1.7; }
+.order-item-line { display: block; font-size: 22rpx; color: #A89C8D; line-height: 1.7; }

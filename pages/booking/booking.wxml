@@ -14,16 +14,17 @@
 
   <!-- 步骤1：选服务（单选） -->
   <view class="step-content" wx:if="{{step === 1}}">
-    <view class="section-tip">选择一项服务（单选）</view>
+    <view class="section-tip">选择项目（可多选，时长自动累加）</view>
     <scroll-view class="cat-bar" scroll-x="true">
       <view class="cat-item {{activeCat == item.id ? 'active' : ''}}" wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="switchCategory">
-        <text class="cat-icon">{{item.icon}}</text><text>{{item.name}}</text>
+        <text>{{item.name}}</text>
       </view>
     </scroll-view>
 
     <view class="service-list">
       <view class="service-item {{selectedMap[item.id] ? 'selected' : ''}}" wx:for="{{filteredServices}}" wx:key="id" data-id="{{item.id}}" bindtap="toggleService">
-        <view class="svc-icon">{{item.image}}</view>
+        <image wx:if="{{item.photo}}" class="svc-icon svc-photo" src="{{item.photo}}" mode="aspectFill" />
+        <view wx:else class="svc-icon"><image wx:if="{{item.imageIcon}}" class="svc-icon-img" src="{{item.imageIcon}}" mode="aspectFit" /><text wx:else>{{item.image}}</text></view>
         <view class="svc-info">
           <view class="svc-name">{{item.name}}</view>
           <view class="svc-tags"><text class="svc-tag" wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text></view>
@@ -77,7 +78,8 @@
       <view class="grid-header">
         <view class="grid-time-col">时间</view>
         <view class="grid-artist-col" wx:for="{{gridArtists}}" wx:key="artistId">
-          <view class="ga-avatar" style="background: {{item.avatarColor || '#FFB6C1'}};">{{item.avatar}}</view>
+          <image wx:if="{{item.avatarImage}}" class="ga-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
+          <view wx:else class="ga-avatar" style="background: {{item.avatarColor || '#DCCBB6'}};">{{item.avatar}}</view>
           <text class="ga-name">{{item.name}}</text>
           <text class="ga-boss" wx:if="{{item.isBoss}}">老板</text>
         </view>
@@ -143,8 +145,7 @@
       <view class="summary-row" wx:if="{{remark}}"><text class="sum-label">备注</text><text class="sum-remark">{{remark}}</text></view>
     </view>
     <view class="pay-card">
-      <view class="pay-icon">💳</view>
-      <view class="pay-title">确认预约并支付定金</view>
+            <view class="pay-title">确认预约并支付定金</view>
       <view class="pay-amount">¥{{deposit}}</view>
       <view class="pay-note">定金 ¥{{deposit}} 抵扣尾款，到店应付 ¥{{balanceDue}}</view>
     </view>

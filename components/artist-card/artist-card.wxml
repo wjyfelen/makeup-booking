@@ -1,7 +1,8 @@
 <!--components/artist-card/artist-card.wxml-->
 <view class="artist-card {{layout === 'vertical' ? 'vertical' : 'horizontal'}}" bindtap="onTap">
-  <view class="artist-avatar" style="background: {{artist.avatarColor || '#FFB6C1'}};">
-    <text class="avatar-emoji">{{artist.avatar || '👩‍🎨'}}</text>
+  <view class="artist-avatar" style="background: {{artist.avatarColor || '#DCCBB6'}};">
+    <image wx:if="{{artist.avatarImage}}" class="avatar-img" src="{{artist.avatarImage}}" mode="aspectFill" />
+    <text wx:else class="avatar-emoji">{{artist.avatar}}</text>
     <view wx:if="{{artist.certified}}" class="certified-badge">✓</view>
   </view>
   <view class="artist-info">
@@ -17,6 +18,7 @@
       <text class="stat-divider">|</text>
       <text class="stat-item">{{artist.orderCount}}单</text>
     </view>
+    <view wx:if="{{artist.intro}}" class="artist-intro">{{artist.intro}}</view>
     <view class="artist-specialties" wx:if="{{artist.specialties.length}}">
       <text wx:for="{{artist.specialties}}" wx:key="*this" class="spec-tag">{{item}}</text>
     </view>

@@ -1,9 +1,10 @@
 <!--pages/detail/detail.wxml - 服务详情页（PRD 3.3）-->
 <view class="page-detail" wx:if="{{service}}">
   <!-- 顶部图片区 -->
-  <view class="detail-hero" style="background: #FFF0F5;">
-    <text class="hero-emoji">{{service.image || '💄'}}</text>
-    <view wx:if="{{service.hot}}" class="hero-badge">🔥 热门</view>
+  <view class="detail-hero" style="background: #F1EADF;">
+    <image wx:if="{{service.photo}}" class="hero-photo" src="{{service.photo}}" mode="aspectFill" />
+    <view wx:else class="hero-emoji"><image wx:if="{{service.imageIcon}}" class="hero-icon-img" src="{{service.imageIcon}}" mode="aspectFit" /><text wx:else>{{service.image}}</text></view>
+    <view wx:if="{{service.hot}}" class="hero-badge">热门</view>
   </view>
 
   <!-- 服务信息（名称/价格/原价/时长/评分/销量/标签） -->
@@ -19,7 +20,7 @@
       </view>
       <view class="meta-item">
         <text class="meta-label">评分</text>
-        <text class="meta-value">⭐{{service.rating}}</text>
+        <text class="meta-value">{{service.rating}} 分</text>
       </view>
       <view class="meta-item">
         <text class="meta-label">已约</text>

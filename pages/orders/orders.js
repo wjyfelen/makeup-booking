@@ -94,7 +94,7 @@ Page({
       content: tips.content,
       confirmText: tips.actionText,
       cancelText: '再想想',
-      confirmColor: tips.danger ? '#FF4D4F' : '#D4768E',
+      confirmColor: tips.danger ? '#FF4D4F' : '#A2664A',
       success: (res) => {
         if (!res.confirm) return;
         const by = this.data.isBoss ? 'boss' : 'customer';
@@ -116,7 +116,7 @@ Page({
     wx.showModal({
       title: '确认接单',
       content: '确认接下此单？',
-      confirmColor: '#D4768E',
+      confirmColor: '#A2664A',
       success: (res) => {
         if (!res.confirm) return;
         app.acceptOrder(id)
@@ -132,7 +132,7 @@ Page({
     wx.showModal({
       title: '确认完成',
       content: '服务已完成？确认后订单完成，尾款已到店付清。',
-      confirmColor: '#D4768E',
+      confirmColor: '#A2664A',
       success: (res) => {
         if (!res.confirm) return;
         app.completeOrder(id)
@@ -150,7 +150,7 @@ Page({
     wx.showModal({
       title: '老板退定金',
       content: '确认将定金 ¥' + (order.deposit || 50) + ' 退还给顾客？\n（老板手动操作，不受 2 小时规则限制）',
-      confirmColor: '#C9A96E',
+      confirmColor: '#A87F3D',
       confirmText: '确认退还',
       success: (res) => {
         if (!res.confirm) return;

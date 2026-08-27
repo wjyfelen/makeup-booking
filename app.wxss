@@ -2,18 +2,18 @@
 
 /* ====== 设计变量 ====== */
 page {
-  --color-primary: #D4768E;        /* 品牌主色：玫瑰粉 */
-  --color-primary-light: #FBF0F3;  /* 主色浅底 */
-  --color-primary-dark: #B85F77;    /* 主色深色 */
-  --color-gold: #C9A96E;            /* 金色点缀 */
-  --color-text: #222222;            /* 主文字 */
-  --color-text-secondary: #666666;  /* 次文字 */
-  --color-text-tertiary: #999999;   /* 辅助文字 */
-  --color-bg: #F7F7F7;              /* 页面背景 */
+  --color-primary: #A2664A;        /* 品牌主色：焦糖（方向 A 日光原木） */
+  --color-primary-light: #F1EADF;  /* 主色浅底 */
+  --color-primary-dark: #7E4E37;    /* 主色深色 */
+  --color-gold: #A87F3D;            /* 金色点缀（新娘线） */
+  --color-text: #2B2724;            /* 主文字 */
+  --color-text-secondary: #8C8378;  /* 次文字 */
+  --color-text-tertiary: #A89C8D;   /* 辅助文字 */
+  --color-bg: #F7F2EB;              /* 页面背景：米白 */
   --color-card: #FFFFFF;            /* 卡片背景 */
-  --color-border: #EEEEEE;          /* 边框 */
+  --color-border: #E7DECF;          /* 边框 */
   --color-success: #52C41A;         /* 成功 */
-  --color-warning: #FAAD14;         /* 警告 */
+  --color-warning: #A87F3D;         /* 警告 */
   --color-danger: #FF4D4F;          /* 危险 */
 
   background-color: var(--color-bg);
@@ -21,6 +21,13 @@ page {
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
   font-size: 28rpx;
   line-height: 1.6;
+}
+
+/* ====== 标题字体（方向 A：宋体标题） ====== */
+.font-display,
+.section-title {
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', serif;
+  letter-spacing: 2rpx;
 }
 
 /* ====== 通用工具类 ====== */

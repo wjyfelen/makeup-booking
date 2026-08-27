@@ -6,9 +6,10 @@
     <view class="section-title">选择化妆师</view>
     <scroll-view scroll-x class="artist-scroll" enhanced show-scrollbar="{{false}}">
       <view wx:for="{{artists}}" wx:key="id" class="artist-item {{selectedArtistId === item.id ? 'active' : ''}}" data-id="{{item.id}}" bindtap="onArtistTap">
-        <view class="artist-avatar" style="background: {{item.avatarColor}};">{{item.avatar}}</view>
+        <image wx:if="{{item.avatarImage}}" class="artist-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
+        <view wx:else class="artist-avatar" style="background: {{item.avatarColor}};">{{item.avatar}}</view>
         <text class="artist-name">{{item.name}}</text>
-        <text class="artist-title">{{item.isBoss ? '👑 ' : ''}}{{item.title}}</text>
+        <text class="artist-title">{{item.title}}</text>
       </view>
     </scroll-view>
   </view>

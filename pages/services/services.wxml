@@ -9,7 +9,6 @@
       data-id="{{item.id}}"
       bindtap="onCategoryChange"
     >
-      <text class="cat-icon">{{item.icon}}</text>
       <text>{{item.name}}</text>
     </view>
   </scroll-view>
@@ -33,7 +32,7 @@
 
   <!-- 空状态 -->
   <view wx:if="{{filteredServices.length === 0}}" class="empty-state">
-    <view class="empty-icon">💄</view>
+    <view class="empty-icon">妆</view>
     <text class="empty-text">该分类暂无服务</text>
   </view>
 

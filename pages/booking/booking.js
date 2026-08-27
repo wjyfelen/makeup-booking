@@ -404,7 +404,7 @@ Page({
           + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime,
         confirmText: '立即支付',
         cancelText: '稍后支付',
-        confirmColor: '#D4768E',
+        confirmColor: '#A2664A',
         success: (res) => {
           if (res.confirm) {
             this.doPay(saved);

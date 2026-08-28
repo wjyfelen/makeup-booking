@@ -1,4 +1,5 @@
 // utils/util.js - 工具函数（严格按 PRD v1.1）
+var _config = require('../config.js');
 
 function formatDate(date, fmt) {
   if (!date) return '';
@@ -142,7 +143,38 @@ function hideLoading() {
   wx.hideLoading();
 }
 
+
+/**
+ * 预收金额（定金）口径 —— 唯一实现在这里，别处一律调它
+ *
+ * 规则（2026-08-28 用户拍板）：
+ *   订单金额 > 定金上限（config.deposit.amount，默认 ¥50） → 收定金，尾款到店付
+ *   订单金额 ≤ 定金上限                                   → **全额预收**，尾款 ¥0
+ *
+ * 为什么：¥38 的卷发收 ¥50 定金比项目本身还贵，顾客会觉得被坑。
+ * 低价项目直接全额预付更干净，也省了到店再收零钱。
+ *
+ * 🔴 云函数 cloudfunctions/createBooking/index.js 有一份同口径实现（云函数不能 require ../utils），
+ *    两边一致由 test/lifecycle-test.js「定金口径端云一致」断言守着，改一处必须改两处。
+ *
+ * @param {number} totalAmount 订单金额（元）
+ * @returns {number} 本次应预收金额（元）
+ */
+function calcDeposit(totalAmount) {
+  var amt = Number(totalAmount) || 0;
+  if (amt <= 0) return 0;
+  return Math.min(_config.deposit.amount, amt);
+}
+
+/** 本单是否为「全额预收」（订单金额 ≤ 定金上限）——文案要区分「定金」与「全额预付」 */
+function isFullPrepay(totalAmount) {
+  var amt = Number(totalAmount) || 0;
+  return amt > 0 && amt <= _config.deposit.amount;
+}
+
 module.exports = {
+  calcDeposit: calcDeposit,
+  isFullPrepay: isFullPrepay,
   orderServices: orderServices,
   orderServicesText: orderServicesText,
   orderAmount: orderAmount,

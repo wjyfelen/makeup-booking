@@ -42,7 +42,7 @@
 
   <!-- 步骤2：选化妆师 -->
   <view class="sel-summary" wx:if="{{step === 1 && selectedServiceIds.length > 0}}">
-    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{totalAmount}} ｜ 定金 ¥{{deposit}}
+    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{totalAmount}} ｜ {{fullPrepay ? '全额预付' : '定金'}} ¥{{deposit}}
   </view>
 
   <!-- 步骤2：选时间（日期条 + 档期网格同屏，点完日期直接在下方点时段） -->
@@ -126,19 +126,21 @@
       <view class="summary-row"><text class="sum-label">化妆师</text><text>{{selectedArtist.name}}（{{selectedArtist.title}}）</text></view>
       <view class="summary-row"><text class="sum-label">时间</text><text>{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text></view>
       <view class="summary-row"><text class="sum-label">订单金额</text><text>¥{{totalAmount}}</text></view>
-      <view class="summary-row"><text class="sum-label">定金（抵扣尾款）</text><text class="sum-deposit">¥{{deposit}}</text></view>
-      <view class="summary-row"><text class="sum-label">尾款（到店付）</text><text class="sum-deposit">¥{{balanceDue}}</text></view>
+      <!-- 金额 ≤ 定金上限时是全额预收，说「定金抵扣尾款」会让顾客以为到店还要付钱 -->
+      <view class="summary-row"><text class="sum-label">{{fullPrepay ? '全额预付' : '定金（抵扣尾款）'}}</text><text class="sum-deposit">¥{{deposit}}</text></view>
+      <view class="summary-row" wx:if="{{!fullPrepay}}"><text class="sum-label">尾款（到店付）</text><text class="sum-deposit">¥{{balanceDue}}</text></view>
+      <view class="summary-row" wx:else><text class="sum-label">到店还需支付</text><text class="sum-deposit">¥0</text></view>
       <view class="summary-row" wx:if="{{remark}}"><text class="sum-label">备注</text><text class="sum-remark">{{remark}}</text></view>
     </view>
     <view class="pay-card">
-            <view class="pay-title">确认预约并支付定金</view>
+            <view class="pay-title">{{fullPrepay ? '确认预约并支付全款' : '确认预约并支付定金'}}</view>
       <view class="pay-amount">¥{{deposit}}</view>
-      <view class="pay-note">定金 ¥{{deposit}} 抵扣尾款，到店应付 ¥{{balanceDue}}</view>
+      <view class="pay-note">{{fullPrepay ? '本单金额 ¥' + totalAmount + '，已全额预付，到店无需再付' : '定金 ¥' + deposit + ' 抵扣尾款，到店应付 ¥' + balanceDue}}</view>
     </view>
     <view class="pay-tips">
       <view class="pay-tip">· 支付定金后订单进入「待确认」，老板确认后生效</view>
-      <view class="pay-tip">· 提前 2 小时以上取消，定金全额自动退还</view>
-      <view class="pay-tip">· 临期（不足 2 小时）取消，定金不退</view>
+      <view class="pay-tip">· 提前 2 小时以上取消，已付金额全额自动退还</view>
+      <view class="pay-tip">· 临期（不足 2 小时）取消，已付金额不退</view>
     </view>
   </view>
 
@@ -146,12 +148,12 @@
   <!-- 底部操作条 -->
   <view class="bottom-bar">
     <view class="deposit-tip" wx:if="{{step === 3}}">
-      <text>定金 ¥{{deposit}} 抵扣尾款</text>
+      <text>{{fullPrepay ? '全额预付 ¥' + deposit : '定金 ¥' + deposit + ' 抵扣尾款'}}</text>
     </view>
     <view class="action-bar">
       <view class="btn-back" hover-class="press" hover-stay-time="80" wx:if="{{step > 1}}" bindtap="prevStep">上一步</view>
       <view class="btn-next" hover-class="press" hover-stay-time="80" wx:if="{{step < 3}}" bindtap="nextStep">下一步</view>
-      <view class="btn-submit" hover-class="press" hover-stay-time="80" wx:if="{{step === 3}}" bindtap="submitOrder">确认预约 · 支付定金 ¥{{deposit}}</view>
+      <view class="btn-submit" hover-class="press" hover-stay-time="80" wx:if="{{step === 3}}" bindtap="submitOrder">确认预约 · {{fullPrepay ? '支付' : '支付定金'}} ¥{{deposit}}</view>
     </view>
   </view>
 

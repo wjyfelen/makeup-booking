@@ -6,6 +6,8 @@
 // 区间末端 24:00 是最后一格（23:30~24:00）的结束时刻，因此起始格到 23:30。
 // 全时段开放（2026-08-28 用户拍板）：新娘妆常有凌晨 4~5 点起妆，不做营业时间硬限制；
 // 实际可约与否一律由化妆师排班决定（默认排班不开凌晨，店长按需自行开）。
+const serviceCatalog = require('./service-catalog.js');
+
 const SLOT_MINUTES = 30;
 const SLOT_START_HOUR = 0;
 const SLOT_END_HOUR = 24;
@@ -558,9 +560,28 @@ function calcEndTime(startTime, n) {
   return minutesToSlot(startMinutes + Math.max(1, n || 1) * SLOT_MINUTES);
 }
 
+
+// ── 上下架派生表（配置在 data/service-catalog.js）────────────────────
+// services / categories 是全量表：历史订单要靠它查当时的项目名与价格，不能因为下架就查不到。
+// activeServices / activeCategories 是「顾客能看到、能约的」那一份，浏览面一律用这两个。
+const activeServices = services.filter(function (s) { return serviceCatalog.isEnabled(s.id); });
+
+// 分类里一个上架项目都没有的，别在筛选栏里露出来（点进去空列表是反人类的）
+const activeCategories = categories.filter(function (c) {
+  if (c.id === 0) return true;   // 「全部」常在
+  return activeServices.some(function (s) { return s.categoryId === c.id; });
+});
+
+/** 该项目是否上架（可浏览、可新约）；历史订单展示不受此限 */
+function isServiceEnabled(id) { return serviceCatalog.isEnabled(id); }
+
 module.exports = {
   categories,
   services,
+  activeCategories,
+  activeServices,
+  isServiceEnabled,
+  SHOP_NOTES: serviceCatalog.SHOP_NOTES,
   artists,
   banners,
   shopInfo,

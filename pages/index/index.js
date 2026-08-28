@@ -20,7 +20,11 @@ Page({
   },
 
   loadData() {
-    const { banners, categories, services, artists } = mock;
+    // 首页只出「上架」项目与「有上架项目」的分类（上下架配置见 data/service-catalog.js）。
+    // 全量 mock.services 只留给历史订单查名字，浏览面不能用它，否则会露出已下架项目。
+    const { banners, artists } = mock;
+    const categories = mock.activeCategories;
+    const services = mock.activeServices;
     // 热门服务：hot=true 的优先，不足 4 个补满
     const hot = services.filter(s => s.hot);
     let list = hot.slice(0, 4);

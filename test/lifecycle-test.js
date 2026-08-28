@@ -44,6 +44,12 @@ global.getApp = () => _appInstance;
 
 // ===== 加载模块 =====
 const mock = require('../data/mock.js');
+
+// 上下架配置（data/service-catalog.js）会变，用例不许写死项目 id ——
+// 一律引用「当前上架的第一项 / 已下架的第一项」，配置一改用例自动跟随。
+const SERVER_TABLE = require('../cloudfunctions/createBooking/services-data.js');
+const onRow = SERVER_TABLE.find((x) => x.enabled !== false);
+const offRow = SERVER_TABLE.find((x) => x.enabled === false);
 const config = require('../config.js');
 // 🔴 测试不依赖 config 的出厂默认值：部署后 dataMode 会被改成 'cloud'，
 // 若不显式钉住，本地模式那批用例会全部走云分支崩掉（2026-08-28 切云模式时实际发生）。
@@ -800,8 +806,11 @@ async function main() {
     ctx.onLoad({});
 
     const tap = (id) => ctx.toggleService({ currentTarget: { dataset: { id: String(id) } } });
-    const byName = (n) => mock.services.find(x => x.name === n);
-    const dan = byName('日常淡妆'), jie = byName('自带睫毛（1 对）'), mei = byName('修眉');
+    // 🔴 别写死项目名：上下架配置（data/service-catalog.js）一变，写死的项目会被过滤掉，
+    //    整组断言假失败（2026-08-28 圈定红框项目时实际踩到）。一律从当前上架表取前三项。
+    const [dan, jie, mei] = mock.activeServices.slice(0, 3);
+    assertTrue('上架项目够 3 个（多选用例前提）', !!(dan && jie && mei),
+      `当前只上架 ${mock.activeServices.length} 项，多选用例需要至少 3 项`);
 
     assertTrue('初始未选任何项目', ctx.data.selectedServiceIds.length === 0, 'not empty');
     tap(dan.id);
@@ -987,25 +996,50 @@ async function main() {
 
     // --- 一致性：服务端价目表/常量必须与端上同口径 ---
     const serverTable = require('../cloudfunctions/createBooking/services-data.js');
-    const clientTable = mock.services.map(x => ({ id: x.id, name: x.name, price: x.price, duration: x.duration, slotCount: x.slotCount }));
-    assertTrue('云函数价目表与客户端一致', JSON.stringify(serverTable) === JSON.stringify(clientTable), '两张表内容不同，改价没有两处同步');
+    const clientTable = mock.services.map(x => ({
+      id: x.id, name: x.name, price: x.price, duration: x.duration, slotCount: x.slotCount,
+      enabled: mock.isServiceEnabled(x.id)
+    }));
+    assertTrue('云函数价目表与客户端一致', JSON.stringify(serverTable) === JSON.stringify(clientTable),
+      '两张表内容不同 —— 跑 node tools/sync-services.js 重新生成云端价目表');
+    // 用例一律引用「当前上架的第一项」，别写死 id：上下架配置一变，写死 id 的用例会莫名挂掉
+    assertTrue('价目表里有上架项目', !!onRow, '全下架了，下面的用例没法跑');
 
     // --- createBooking：服务端计价 + 校验 ---
     as('o-customer-1');
     const mk = (over) => Object.assign({
-      serviceIds: [1], artistId: 1, artistName: '涵涵', artistTitle: '首席',
+      serviceIds: [onRow.id], artistId: 1, artistName: '涵涵', artistTitle: '首席',
       date: TMR, dateLabel: '明天', startTime: '10:00', remark: ''
     }, over);
     let r = await createBooking.main(mk({}));
     assertTrue('创建成功', r.code === 0, r.msg);
     assertTrue('订单号服务端生成（BK 前缀）', /^BK\d+/.test(r.order.id), r.order.id);
-    assertTrue('金额按服务端价目表（¥' + serverTable[0].price + '）', r.order.totalAmount === serverTable[0].price, `got ${r.order.totalAmount}`);
-    assertTrue('定金常量与 config 一致', r.order.deposit === config.deposit.amount, `got ${r.order.deposit}`);
+    assertTrue('金额按服务端价目表（¥' + onRow.price + '）', r.order.totalAmount === onRow.price, `got ${r.order.totalAmount}`);
+    // 预收金额 = min(定金上限, 订单金额)：低价项目全额预收（2026-08-28 用户拍板）
+    assertTrue('预收金额 = min(定金上限, 金额)',
+      r.order.deposit === Math.min(config.deposit.amount, onRow.price),
+      `金额 ¥${onRow.price} 应预收 ¥${Math.min(config.deposit.amount, onRow.price)}，got ¥${r.order.deposit}`);
+    assertTrue('尾款 = 金额 − 预收', r.order.balanceDue === Math.max(0, onRow.price - r.order.deposit),
+      `got ¥${r.order.balanceDue}`);
     assertTrue('落库带 _openid', st.collections.bookings[0]._openid === 'o-customer-1', 'openid 未落');
-    assertTrue('endTime 服务端推导', r.order.endTime === '10:30', r.order.endTime);
+    {
+      const expEnd = (() => {
+        const end = 10 * 60 + onRow.slotCount * 30;
+        return String(Math.floor(end / 60)).padStart(2, '0') + ':' + String(end % 60).padStart(2, '0');
+      })();
+      assertTrue('endTime 服务端推导', r.order.endTime === expEnd, `期望 ${expEnd}，got ${r.order.endTime}`);
+    }
 
-    assertTrue('项目重复被拒', (await createBooking.main(mk({ serviceIds: [1, 1], startTime: '20:00' }))).code === -1, '未拦');
+    assertTrue('项目重复被拒', (await createBooking.main(mk({ serviceIds: [onRow.id, onRow.id], startTime: '20:00' }))).code === -1, '未拦');
     assertTrue('项目不存在被拒', (await createBooking.main(mk({ serviceIds: [999], startTime: '20:00' }))).code === -1, '未拦');
+    if (offRow) {
+      const offRes = await createBooking.main(mk({ serviceIds: [offRow.id], startTime: '20:00' }));
+      assertTrue('下架项目被服务端拒', offRes.code === -1 && /已下架/.test(offRes.msg || ''),
+        `直接调云函数约已下架项目「${offRow.name}」应被拒，got ${JSON.stringify(offRes)}`);
+      const mixRes = await createBooking.main(mk({ serviceIds: [onRow.id, offRow.id], startTime: '20:30' }));
+      assertTrue('上架+下架混选被拒', mixRes.code === -1 && /已下架/.test(mixRes.msg || ''),
+        `混选里夹一个下架项目也要整单拒，got ${JSON.stringify(mixRes)}`);
+    }
     // 全时段开放后 06:00 合法；越界改用 24:00（已超末格）与非整格 10:15
     assertTrue('超出末格（24:00）被拒', (await createBooking.main(mk({ startTime: '24:00' }))).code === -1, '未拦');
     assertTrue('非整格时间被拒', (await createBooking.main(mk({ startTime: '10:15' }))).code === -1, '未拦');
@@ -1106,11 +1140,11 @@ async function main() {
       st.openid = 'o-customer-9';
       app.globalData.bookings = [];
       const saved = await app.saveBooking({
-        services: [{ id: 2, price: 99999 }],   // 端上乱传价格，必须被忽略
+        services: [{ id: onRow.id, price: 99999 }],   // 端上乱传价格，必须被忽略
         artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
         date: TMR33, dateLabel: '明天', startTime: '14:00', remark: '测试'
       });
-      const svc2 = mock.services.find(x => x.id === 2);
+      const svc2 = mock.services.find(x => x.id === onRow.id);
       assertTrue('云模式下单成功且缓存已更新', app.globalData.bookings[0].id === saved.id, '缓存未更新');
       assertTrue('端上传的价格被服务端忽略', saved.totalAmount === svc2.price, `got ${saved.totalAmount}`);
 
@@ -1218,7 +1252,7 @@ async function main() {
     // 43101（授权次数不足）不影响订单流转
     st.openid = 'o-cust-n2';
     const o2 = (await createBooking.main({
-      serviceIds: [3], artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
+      serviceIds: [onRow.id], artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
       date: TMR35, dateLabel: '明天', startTime: '14:00', remark: ''
     })).order;
     st.sendShouldFail = true;
@@ -2006,6 +2040,328 @@ async function main() {
     app.saveBooking = realSave; app.payDeposit = realPayDep; app.abandonBooking = realAbandon;
     util.showToast = realToast; util.showLoading = realLoading; util.hideLoading = realHide;
     wx.showModal = () => {};
+  }
+  console.log('');
+
+  // ===== 测试42: wx.showModal 按钮文案 4 字上限（2026-08-28 线上 bug 门禁）=====
+  // 微信对 showModal 的 confirmText/cancelText 限长 4 个字符，超出时弹窗「静默不弹」且无报错，
+  // 表现为「按钮点了没反应」。utils/refund.js 的 '确认取消并退定金'（8 字）害得「≥2 小时的单取消不了」，
+  // 排查了三轮；pages/schedule/schedule.js 的 '仅 06:00 后'（9 字）让「全天可约」弹窗一直没弹出来。
+  // 这一类只能靠机械扫描守住 —— 人眼看不出 8 个汉字超了限。
+  console.log('\n测试42: 弹窗按钮文案长度门禁');
+  {
+    const fs = require('fs');
+    const path = require('path');
+    const MAX = 4;
+    const roots = ['pages', 'utils', 'cloudfunctions', 'app.js', 'config.js', 'data'];
+    const files = [];
+    const walk = (d) => {
+      if (!fs.existsSync(d)) return;
+      if (fs.statSync(d).isFile()) { if (d.endsWith('.js')) files.push(d); return; }
+      fs.readdirSync(d).forEach((f) => {
+        if (f === 'node_modules' || f.startsWith('.bak')) return;
+        walk(path.join(d, f));
+      });
+    };
+    roots.forEach((r) => walk(path.join(__dirname, '..', r)));
+    assertTrue('扫描到源文件', files.length > 5, `只扫到 ${files.length} 个文件，路径可能不对`);
+
+    const offenders = [];
+    files.forEach((f) => {
+      fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        // confirmText / cancelText 直接进 showModal；actionText 是 buildCancelTips 传给 confirmText 的中间变量
+        const m = line.match(/(confirmText|cancelText|actionText)\s*:\s*(['"`])([^'"`]*)\2/);
+        if (!m) return;
+        const len = Array.from(m[3]).length;   // 按码点数，中文一字算一个
+        if (len > MAX) {
+          offenders.push(`${path.relative(path.join(__dirname, '..'), f)}:${i + 1} ${m[1]}="${m[3]}"(${len}字)`);
+        }
+      });
+    });
+    assertTrue('无按钮文案超 4 字', offenders.length === 0,
+      `showModal 按钮文案超限会导致弹窗静默不弹：\n      ${offenders.join('\n      ')}`);
+
+    // 门禁自身有效性：故意造一个超长文案，扫描逻辑必须能抓到
+    const probe = "      confirmText: '确认取消并退定金',";
+    const probeHit = probe.match(/(confirmText|cancelText|actionText)\s*:\s*(['"`])([^'"`]*)\2/);
+    assertTrue('门禁能抓到超长文案', probeHit && Array.from(probeHit[3]).length > MAX,
+      '扫描正则失效了，这条门禁等于没有');
+
+    // 取消口径：任何未开始的订单都能取消，2 小时只决定押金退不退（2026-08-28 用户澄清）
+    const refundUtil = require('../utils/refund.js');
+    const far = new Date(Date.now() + 5 * 3600000);
+    const near = new Date(Date.now() + 30 * 60000);
+    const mkOrder = (d) => ({
+      date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
+      startTime: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+      depositStatus: 'paid', deposit: 50
+    });
+    const tipsFar = refundUtil.buildCancelTips(mkOrder(far));
+    const tipsNear = refundUtil.buildCancelTips(mkOrder(near));
+    assertTrue('≥2h 按钮文案合法', Array.from(tipsFar.actionText).length <= MAX,
+      `≥2 小时分支 actionText="${tipsFar.actionText}" 超 ${MAX} 字，弹窗不会弹`);
+    assertTrue('<2h 按钮文案合法', Array.from(tipsNear.actionText).length <= MAX,
+      `<2 小时分支 actionText="${tipsNear.actionText}" 超 ${MAX} 字`);
+    assertTrue('≥2h 提示全额退', tipsFar.content.indexOf('全额退还') >= 0, `≥2h 文案不对: ${tipsFar.content}`);
+    assertTrue('≥2h 文案方向没写反', tipsFar.content.indexOf('未超过') < 0,
+      `≥2 小时却说「未超过 2 小时」，方向写反了: ${tipsFar.content}`);
+    assertTrue('<2h 提示不退', tipsNear.content.indexOf('不退') >= 0, `<2h 文案不对: ${tipsNear.content}`);
+    assertTrue('两档都可取消', !!tipsFar.actionText && !!tipsNear.actionText,
+      '2 小时只决定押金退不退，不决定能不能取消');
+  }
+  console.log('');
+
+  // ===== 测试43: 服务上下架配置（data/service-catalog.js 为唯一真源）=====
+  // 口径（2026-08-28 用户按店内价目表红框圈定）：只上架 ¥38 卷发 ~ ¥188 私人定制妆。
+  // 上下架必须同时在「端上看不见」和「服务端约不到」两侧生效 ——
+  // 只藏端上入口不算数，直接调云函数就能绕过（和排班校验是同一类漏洞）。
+  console.log('\n测试43: 服务项目上下架配置');
+  {
+    const fs = require('fs');
+    const catalog = require('../data/service-catalog.js');
+
+    // --- 配置本身 ---
+    assertTrue('上架清单非空', catalog.ENABLED_IDS.length > 0, '一个都没上架，小程序会是空的');
+    assertTrue('上架清单无重复',
+      new Set(catalog.ENABLED_IDS).size === catalog.ENABLED_IDS.length,
+      `ENABLED_IDS 有重复: ${catalog.ENABLED_IDS.join(',')}`);
+    const unknown = catalog.ENABLED_IDS.filter((id) => !mock.services.some((s) => s.id === id));
+    assertTrue('上架清单里没有不存在的 id', unknown.length === 0,
+      `这些 id 在 data/mock.js 里查不到: ${unknown.join(',')}`);
+
+    // --- 派生表 ---
+    assertTrue('上架表 = 配置数量', mock.activeServices.length === catalog.ENABLED_IDS.length,
+      `activeServices ${mock.activeServices.length} ≠ 配置 ${catalog.ENABLED_IDS.length}`);
+    assertTrue('上架表不含下架项',
+      mock.activeServices.every((s) => catalog.isEnabled(s.id)), '上架表里混进了下架项目');
+    assertTrue('全量表仍是全量', mock.services.length >= mock.activeServices.length,
+      '全量表被裁了 —— 历史订单会查不到当时的项目名与价格');
+    // 分类栏里不该出现点进去是空列表的分类
+    mock.activeCategories.forEach((c) => {
+      if (c.id === 0) return;
+      assertTrue(`分类「${c.name}」有上架项目`,
+        mock.activeServices.some((s) => s.categoryId === c.id), '空分类不该出现在筛选栏');
+    });
+    const leaked = mock.categories.filter((c) => c.id !== 0
+      && !mock.activeCategories.some((a) => a.id === c.id)
+      && mock.activeServices.some((s) => s.categoryId === c.id));
+    assertTrue('没有被误藏的分类', leaked.length === 0,
+      `这些分类有上架项目却没露出: ${leaked.map((c) => c.name).join('、')}`);
+
+    // --- 云端价目表与生成脚本同步（--check 不写文件）---
+    const syncCheck = require('child_process').spawnSync(
+      process.execPath, [__dirname + '/../tools/sync-services.js', '--check'], { encoding: 'utf8' });
+    assertTrue('云端价目表已由脚本同步', syncCheck.status === 0,
+      `跑 node tools/sync-services.js 重新生成：${(syncCheck.stderr || syncCheck.stdout || '').trim()}`);
+    const srvTable = require('../cloudfunctions/createBooking/services-data.js');
+    assertTrue('云端 enabled 与端上一致',
+      srvTable.every((r) => r.enabled === mock.isServiceEnabled(r.id)),
+      '云端 enabled 标记与 data/service-catalog.js 不一致，服务端会放过已下架项目');
+
+    // --- 浏览面不许用全量表（这是最容易回归的一处）---
+    const rd = (f) => fs.readFileSync(__dirname + '/../' + f, 'utf8');
+    [['pages/index/index.js', '首页'], ['pages/services/services.js', '服务列表页'],
+     ['pages/booking/booking.js', '预约页']].forEach(([f, label]) => {
+      const src = rd(f);
+      assertTrue(`${label}用上架表`, src.indexOf('activeServices') >= 0, `${f} 没用 mock.activeServices`);
+      // 允许注释里提到 mock.services，只拦真实取数
+      const realUse = src.split('\n').filter((l) => /(^|[^/*])\bmock\.services\b/.test(l)
+        && l.trim().indexOf('//') !== 0);
+      assertTrue(`${label}不直接取全量表`, realUse.length === 0,
+        `${f} 仍在用 mock.services 取数，会露出已下架项目：\n      ${realUse.map((l) => l.trim()).join('\n      ')}`);
+    });
+    assertTrue('分类栏用上架分类',
+      rd('pages/index/index.js').indexOf('activeCategories') >= 0
+      && rd('pages/services/services.js').indexOf('activeCategories') >= 0
+      && rd('pages/booking/booking.js').indexOf('activeCategories') >= 0,
+      '有页面仍在渲染全量分类');
+
+    // --- 详情页：老分享卡片点进来能看，但不给约 ---
+    const dj = rd('pages/detail/detail.js');
+    assertTrue('详情页判下架', dj.indexOf('isServiceEnabled') >= 0, 'detail.js 没判上下架');
+    assertTrue('详情页仍能看下架项', dj.indexOf('mock.services.find') >= 0,
+      '详情页应按全量表查（老分享卡片会点进来），只是不给预约入口');
+    assertTrue('详情页预约入口双保险', (dj.match(/this\.data\.offline/g) || []).length >= 2,
+      'goBooking / goBookingWithArtist 都要挡（wxml 条件会被页面栈绕过）');
+    assertTrue('详情页 wxml 隐藏预约按钮',
+      rd('pages/detail/detail.wxml').indexOf('offline') >= 0, 'detail.wxml 没按 offline 切换按钮');
+    // 预约页深链只认上架项（老分享卡片带 serviceId 进来）
+    assertTrue('预约页深链只认上架项',
+      /activeServices\.find\(x => x\.id === parseInt\(opts\.serviceId\)\)/.test(rd('pages/booking/booking.js')),
+      'booking.js 深链仍按全量表取，等于绕过上下架配置');
+
+    // --- 服务端拒绝（测试32 已用真云函数验过 code/msg，这里守住标记存在）---
+    assertTrue('服务端有下架拦截',
+      rd('cloudfunctions/createBooking/index.js').indexOf('enabled === false') >= 0,
+      'createBooking 没拦下架项目，直接调云函数可绕过');
+  }
+  console.log('');
+
+  // ===== 测试44: 预收金额口径（低价项目全额预收）=====
+  // 规则（2026-08-28 用户）：金额 > 定金上限 → 收定金、尾款到店付；
+  //                        金额 ≤ 定金上限 → 全额预收、尾款 0。
+  // 起因：¥38 的卷发收 ¥50 定金，比项目本身还贵。
+  console.log('\n测试44: 预收金额口径与端云一致');
+  {
+    const cap = config.deposit.amount;
+    // --- 规则本身 ---
+    assertTrue('金额 0 → 预收 0', util.calcDeposit(0) === 0, `got ${util.calcDeposit(0)}`);
+    assertTrue('金额 < 上限 → 全额预收', util.calcDeposit(cap - 12) === cap - 12, `got ${util.calcDeposit(cap - 12)}`);
+    assertTrue('金额 = 上限 → 全额预收', util.calcDeposit(cap) === cap, `got ${util.calcDeposit(cap)}`);
+    assertTrue('金额 > 上限 → 收上限', util.calcDeposit(cap + 38) === cap, `got ${util.calcDeposit(cap + 38)}`);
+    assertTrue('脏输入不炸', util.calcDeposit(undefined) === 0 && util.calcDeposit(null) === 0
+      && util.calcDeposit('abc') === 0 && util.calcDeposit(-10) === 0, '脏输入应一律得 0');
+    assertTrue('全额预收判定', util.isFullPrepay(cap) === true && util.isFullPrepay(cap + 1) === false
+      && util.isFullPrepay(0) === false, 'isFullPrepay 边界不对');
+    // 尾款永不为负
+    [0, 1, cap - 1, cap, cap + 1, 999].forEach((a) => {
+      assertTrue(`金额 ¥${a} 尾款不为负`, a - util.calcDeposit(a) >= 0, `got ${a - util.calcDeposit(a)}`);
+    });
+
+    // --- 端云一致：云函数各写一份实现，必须逐档对得上 ---
+    // 云函数的 require('wx-server-sdk') 指到内存桩（同测试32 的做法）
+    const Module44 = require('module');
+    const origResolve44 = Module44._resolveFilename;
+    Module44._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve44.call(this, request, ...rest);
+    };
+    const sdk = require('./wx-server-sdk-stub.js');
+    const createBooking = require('../cloudfunctions/createBooking/index.js');
+    Module44._resolveFilename = origResolve44;
+    const st = sdk.__state;
+    if (!st.collections || !st.collections.bookings) sdk.__createCollection('bookings');
+    // 前面的用例往 schedules 里写过限制性排班，这里只测钱的口径，把排班清空
+    // （云函数对「未配置排班」是跳过校验的降级分支）
+    if (st.collections && st.collections.schedules) st.collections.schedules.length = 0;
+    // 用真实的项目组合凑出不同金额（含「单项低于上限」和「多项高于上限」两侧）
+    const sorted = mock.activeServices.slice().sort((a, b) => a.price - b.price);
+    const combos = [[sorted[0]], [sorted[sorted.length - 1]], [sorted[0], sorted[1]]];
+    const TMR44 = new Date(Date.now() + 2 * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    st.openid = 'o-customer-dep';
+    let slot = 8;
+    for (const combo of combos) {
+      const total = combo.reduce((n, x) => n + x.price, 0);
+      const res = await createBooking.main({
+        serviceIds: combo.map((x) => x.id), artistId: 4, artistName: '小A', artistTitle: '化妆师',
+        date: TMR44, dateLabel: 'T+2', startTime: String(slot).padStart(2, '0') + ':00', remark: ''
+      });
+      slot += 2;
+      const label = combo.map((x) => x.name).join('+') + `（¥${total}）`;
+      assertTrue(`云端预收与端上一致 ${label}`,
+        res.code === 0 && res.order.deposit === util.calcDeposit(total),
+        `端上算 ¥${util.calcDeposit(total)}，云端 ${res.code === 0 ? '¥' + res.order.deposit : JSON.stringify(res)}`);
+      if (res.code === 0) {
+        assertTrue(`云端尾款自洽 ${label}`,
+          res.order.balanceDue === Math.max(0, total - res.order.deposit),
+          `got ¥${res.order.balanceDue}`);
+        assertTrue(`云端不多收 ${label}`, res.order.deposit <= total,
+          `预收 ¥${res.order.deposit} 超过订单金额 ¥${total}，这就是本次要修的问题`);
+      }
+    }
+
+    // --- 端上页面：定金随所选项目重算，且文案区分「定金/全额预付」---
+    const bkSrc = require('fs').readFileSync(__dirname + '/../pages/booking/booking.js', 'utf8');
+    assertTrue('预约页用 calcDeposit', bkSrc.indexOf('util.calcDeposit(totalAmount)') >= 0,
+      'booking.js 没按所选项目重算预收金额，会一直显示 ¥50');
+    assertTrue('预约页给出 fullPrepay', bkSrc.indexOf('util.isFullPrepay(totalAmount)') >= 0,
+      'booking.js 没下发 fullPrepay，文案分不清定金/全额预付');
+    const bkWxml = require('fs').readFileSync(__dirname + '/../pages/booking/booking.wxml', 'utf8');
+    assertTrue('预约页文案区分全额预付', (bkWxml.match(/fullPrepay/g) || []).length >= 4,
+      '全额预收时仍写「定金抵扣尾款」，顾客会以为到店还要付钱');
+    assertTrue('详情页按单项算预收',
+      require('fs').readFileSync(__dirname + '/../pages/detail/detail.js', 'utf8')
+        .indexOf('util.calcDeposit(service.price)') >= 0, 'detail.js 仍写死定金上限');
+    assertTrue('本地下单也按新口径',
+      require('fs').readFileSync(__dirname + '/../app.js', 'utf8')
+        .indexOf('util.calcDeposit(booking.amount)') >= 0, 'app.js 本地模式仍写死定金上限');
+  }
+  console.log('');
+
+  // ===== 测试45: 从化妆师入口进来，选人必须一路保持（2026-08-28 用户报障）=====
+  // 报障原文：「我明明点击的是小伟化妆师 但是为什么选时间的时候还是涵涵呢」
+  // 三个入口都会带 ?artistId= 进预约页：首页化妆师推荐、化妆师列表、服务详情的推荐化妆师。
+  // 关键是「先选人、后选项目」这条路：进来时没带项目会落在第 1 步，
+  // 选完项目再进第 2 步 —— 中间任何一次 setData 把 pickerId 冲掉，就会退化成「谁都行」自动分配。
+  console.log('\n测试45: 化妆师入口的选人保持');
+  {
+    const realPage = global.Page;
+    let opts = null;
+    global.Page = (o) => { opts = o; };
+    delete require.cache[require.resolve('../pages/booking/booking.js')];
+    require('../pages/booking/booking.js');
+    global.Page = realPage;
+    // 前面的用例调过 saveArtistSchedule，排班缓存是模块级的，不复位会带着限制性排班进来
+    mock.resetScheduleCache();
+    // 云模式下 loadGrid 是异步拉档期，同步断言拿不到时段；本组只验选人保持，固定走本地模式
+    const prevMode45 = config.dataMode;
+    config.dataMode = 'local';
+    const app45 = getApp();
+    app45.globalData.bookings = [];
+    const newCtx = () => {
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+      return ctx;
+    };
+    // 挑一个「不是第一个」的化妆师，否则自动分配也可能碰巧选到他，断言等于没测
+    const target = mock.artists[mock.artists.length - 1];
+    assertTrue('测试用化妆师不是列表首位', target.id !== mock.artists[0].id, '换个人做断言');
+
+    // 路径 1：只带 artistId（首页化妆师推荐 / 化妆师列表）→ 落第 1 步
+    const c1 = newCtx();
+    c1.onLoad({ artistId: String(target.id) });
+    assertTrue('只带 artistId：落在第 1 步选项目', c1.data.step === 1, `got ${c1.data.step}`);
+    assertTrue('只带 artistId：pickerId 已预选', c1.data.pickerId === target.id, `got ${c1.data.pickerId}`);
+    assertTrue('只带 artistId：选人行收起（人已定）', c1.data.showPicker === false, `got ${c1.data.showPicker}`);
+    assertTrue('只带 artistId：显示的是 TA', c1.data.selectedArtist && c1.data.selectedArtist.id === target.id,
+      `got ${c1.data.selectedArtist && c1.data.selectedArtist.name}`);
+
+    // 选项目 → 进第 2 步：这一段是最容易把 pickerId 冲掉的地方
+    const svc44 = mock.activeServices[0];
+    c1.toggleService({ currentTarget: { dataset: { id: String(svc44.id) } } });
+    assertTrue('选完项目 pickerId 仍是 TA', c1.data.pickerId === target.id, `got ${c1.data.pickerId}`);
+    assertTrue('选完项目 selectedArtist 仍是 TA',
+      c1.data.selectedArtistId === target.id, `got ${c1.data.selectedArtistId}`);
+    c1.nextStep();   // 走真实的「下一步」按钮（goStep 收的是数字，不是事件对象）
+    assertTrue('进第 2 步 pickerId 仍是 TA', c1.data.pickerId === target.id, `got ${c1.data.pickerId}`);
+    assertTrue('进第 2 步选人行仍收起', c1.data.showPicker === false, `got ${c1.data.showPicker}`);
+
+    // 点时段 → 定下来的必须还是 TA，而不是「谁都行」按接单量分配出来的人
+    c1.selectDate({ currentTarget: { dataset: { idx: 1 } } });   // 切「明天」，不依赖挂钟
+    const sec = (c1.data.slotSections || []).find(x => x.okCount > 0);
+    const chip = sec && sec.slots.find(x => x.ok);
+    assertTrue('明天有可约时段（断言前提）', !!chip, '没有可约时段，下面的断言无从谈起');
+    if (chip) {
+      c1.selectSlotChip({ currentTarget: { dataset: { time: chip.time, ok: true } } });
+      assertTrue('点时段后定的人还是 TA', c1.data.selectedArtistId === target.id,
+        `点了 ${chip.time}，期望 ${target.name}(${target.id})，实际 ${c1.data.selectedArtistId}`);
+      assertTrue('不是自动分配来的', c1.data.autoAssigned === false,
+        '走了「谁都行」的自动分配分支 —— 说明 pickerId 在中途丢了');
+    }
+
+    // 路径 2：带 serviceId + artistId（服务详情「预约 TA」）→ 直落第 2 步
+    const c2 = newCtx();
+    c2.onLoad({ serviceId: String(svc44.id), artistId: String(target.id) });
+    assertTrue('带项目+人：直落第 2 步', c2.data.step === 2, `got ${c2.data.step}`);
+    assertTrue('带项目+人：pickerId 已预选', c2.data.pickerId === target.id, `got ${c2.data.pickerId}`);
+
+    // 路径 3：不带人（首页「立即预约」）→ 保持「谁都行」，由自动分配兜底
+    const c3 = newCtx();
+    c3.onLoad({ serviceId: String(svc44.id) });
+    assertTrue('不带人时才是「谁都行」', c3.data.pickerId === -1, `got ${c3.data.pickerId}`);
+    assertTrue('不带人时选人行展开', c3.data.showPicker === true, `got ${c3.data.showPicker}`);
+
+    // 三个入口的 URL 都必须带上 artistId，否则页面再对也白搭
+    const fs45 = require('fs');
+    [['pages/index/index.js', '首页化妆师推荐'],
+     ['pages/artists/artists.js', '化妆师列表'],
+     ['pages/detail/detail.js', '服务详情推荐化妆师']].forEach(([f, label]) => {
+      const src45 = fs45.readFileSync(__dirname + '/../' + f, 'utf8');
+      assertTrue(`${label}入口带 artistId`,
+        src45.indexOf('/pages/booking/booking') >= 0 && src45.indexOf('artistId=') >= 0,
+        `${f} 跳预约页没带 artistId，预选必然失效`);
+    });
+    config.dataMode = prevMode45;
   }
   console.log('');
 

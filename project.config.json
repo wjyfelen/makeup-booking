@@ -58,6 +58,14 @@
       {
         "type": "file",
         "value": "coverage.sh"
+      },
+      {
+        "type": "folder",
+        "value": "tools"
+      },
+      {
+        "type": "file",
+        "value": "run-tests.sh"
       }
     ]
   }

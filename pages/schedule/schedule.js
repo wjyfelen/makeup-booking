@@ -225,9 +225,10 @@ Page({
     };
     wx.showModal({
       title: '全天可约',
-      content: '是否连凌晨 00:00~06:00 一起开放？\n（凌晨常用于新娘早妆，不开则只放开 06:00 之后）',
+      content: '是否连凌晨 00:00~06:00 一起开放？\n（凌晨常用于新娘早妆；选「不含凌晨」则只放开 06:00 之后）',
+      // ⚠️ confirmText/cancelText 最多 4 个字符，超出 showModal 会静默不弹（原「仅 06:00 后」9 字，本弹窗一直没弹出来）
       confirmText: '含凌晨',
-      cancelText: '仅 06:00 后',
+      cancelText: '不含凌晨',
       confirmColor: '#A2664A',
       success: (res) => { if (res.confirm) openAllIncludingDawn(); else openDay(); }
     });

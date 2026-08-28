@@ -3,6 +3,7 @@
 const mock = require('./data/mock.js');
 const config = require('./config.js');
 const pay = require('./utils/pay.js');
+const util = require('./utils/util.js');
 
 // 待支付订单锁定档期的兜底时长（config 未配置时使用）
 const DEFAULT_UNPAID_EXPIRE_MINUTES = 3;
@@ -242,9 +243,11 @@ App({
 
     // 定金制（PRD 5.4）：固定 ¥50，且**抵扣**服务尾款 —— 到店应付 = 订单金额 − 定金。
     // 原实现 serviceFee = 项目原价，等于顾客先付 50 定金、到店再付全款，多付了 50。
-    booking.deposit = config.deposit.amount;
-    booking.depositStatus = 'unpaid';      // unpaid未支付 | paid已支付 | refunding退款中 | refunded已退还 | unrefunded未退还
     booking.amount = Number(booking.totalAmount) || 0;             // 订单金额 = 所选项目之和
+    // 🔴 必须先算出 amount 再算预收金额 —— calcDeposit(undefined) 会得到 0
+    // 预收金额口径与云函数一致：金额 ≤ 定金上限则全额预收（utils/util.js calcDeposit）
+    booking.deposit = util.calcDeposit(booking.amount);
+    booking.depositStatus = 'unpaid';      // unpaid未支付 | paid已支付 | refunding退款中 | refunded已退还 | unrefunded未退还
     booking.balanceDue = Math.max(0, booking.amount - booking.deposit); // 尾款（到店付）
     booking.refundRecord = null;
     booking.cancelBy = null;
@@ -303,7 +306,7 @@ App({
       id: item.id,
       deposit: item.deposit,
       payAmount: item.deposit,
-      serviceName: require('./utils/util.js').orderServicesText(item)
+      serviceName: util.orderServicesText(item)
     }).then((res) => {
       if (this.isCloudData()) {
         // 收到钱后服务端落「已支付」；记录收款方式供退款走真退/模拟退

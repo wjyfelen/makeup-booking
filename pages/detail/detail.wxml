@@ -76,9 +76,10 @@
     <view class="bottom-price">
       <text class="price-symbol">¥</text>
       <text class="price-num">{{service.price}}</text>
-      <text class="bottom-deposit">定金 ¥{{deposit}}</text>
+      <text class="bottom-deposit">{{fullPrepay ? '全额预付' : '定金'}} ¥{{deposit}}</text>
     </view>
-    <view class="bottom-btn" bindtap="goBooking">立即预约</view>
+    <view wx:if="{{offline}}" class="bottom-btn disabled">该项目已下架</view>
+    <view wx:else class="bottom-btn" bindtap="goBooking">立即预约</view>
   </view>
 
   <!-- 底部占位 -->

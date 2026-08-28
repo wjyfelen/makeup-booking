@@ -6,6 +6,9 @@
 //   4. 已退还的订单禁止重复退款（幂等，服务端拦截）
 //   5. 未支付定金的订单取消不涉及退款
 //   6. 取消截止时长可在 config.js → deposit.cancelDeadlineHours 配置（默认 2 小时，边界含等于：恰好 2 小时视为可退）
+// 🔴 口径澄清（2026-08-28 用户）：任何未开始的订单都能取消，2 小时只决定「押金退不退」，不决定「能不能取消」。
+// 🔴 actionText 最长 4 个字符：它会作为 wx.showModal 的 confirmText，微信对该字段限长 4 字，
+//    超出时 showModal 直接失败且不报错，表现为「点取消没反应」——正是 2026-08-28 排查了三轮的那个 bug。
 const config = require('../config.js');
 
 function getStartTime(order) {
@@ -54,8 +57,10 @@ function buildCancelTips(order) {
     if (canAutoRefund(order)) {
       return {
         title: '取消预约',
-        content: remainText + '，未超过 ' + deadlineHours + ' 小时，取消后将全额退还定金 ¥' + deposit + '。确定取消吗？',
-        actionText: '确认取消并退定金',
+        content: remainText + '，超过 ' + deadlineHours + ' 小时，取消后将全额退还定金 ¥' + deposit + '。确定取消吗？',
+        // ⚠️ actionText 会传给 wx.showModal 的 confirmText，微信限制最多 4 个字符，
+        // 超出会导致弹窗「静默不弹」——退款说明写在 content 里，按钮只留 4 字。
+        actionText: '确认取消',
         danger: false
       };
     }

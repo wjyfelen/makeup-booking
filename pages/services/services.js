@@ -15,7 +15,9 @@ Page({
   allServices: [],
 
   onLoad(options) {
-    const { categories, services } = mock;
+    // 只列上架项目与有上架项目的分类（配置见 data/service-catalog.js）
+    const categories = mock.activeCategories;
+    const services = mock.activeServices;
     let activeCategory = 0;
 
     // 从首页分类入口跳转过来

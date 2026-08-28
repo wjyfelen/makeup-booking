@@ -35,7 +35,7 @@ Page({
     steps: STEPS,
     step: 1,
     // 步骤1：选服务（单选）
-    categories: mock.categories,
+    categories: mock.activeCategories,   // 只出有上架项目的分类（配置见 data/service-catalog.js）
     filteredServices: [],
     activeCat: 0,
     // 步骤1：选项目（可多选，PRD 3.6.1）
@@ -47,7 +47,8 @@ Page({
     totalAmount: 0,          // 订单金额 = 所选项目价格之和
     totalDuration: 0,        // 总时长（分钟）
     totalSlotCount: 0,       // 总占格数 = 各项目占格之和
-    balanceDue: 0,           // 尾款 = 订单金额 − 定金（PRD 5.4 定金抵扣）
+    balanceDue: 0,           // 尾款 = 订单金额 − 预收（PRD 5.4 定金抵扣）
+    fullPrepay: false,       // 金额 ≤ 定金上限 → 全额预收，文案改说「全额预付」
     // 化妆师
     // 注：全量 mock.artists 不进 data —— 本页 wxml 渲染的是 pickerArtists（选人行），
     // 用不到的字段进 data 会被深拷贝并传到视图层
@@ -71,6 +72,8 @@ Page({
     // 步骤4：备注
     remark: '',
     // 定金制
+    // 预收金额随所选项目重算（低价项目全额预收，见 util.calcDeposit）；
+    // 未选项目时先摆定金上限，选完立刻被 buildSelection 覆盖
     deposit: config.deposit.amount
   },
 
@@ -93,7 +96,8 @@ Page({
 
     // 从项目详情页带入首个项目（仍可继续加选其他项目）
     if (opts.serviceId) {
-      const svc = mock.services.find(x => x.id === parseInt(opts.serviceId));
+      // 深链可能指向已下架项目（老分享卡片），只认上架的，否则等于绕过上下架配置
+      const svc = mock.activeServices.find(x => x.id === parseInt(opts.serviceId));
       if (svc) Object.assign(initial, this.buildSelection([svc.id]));
     }
     // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 选人行预选 TA（仍可随时切别人）
@@ -129,7 +133,7 @@ Page({
   // ===== 步骤1：选服务（可多选）=====
   /** 按分类筛选项目——纯计算，不碰 setData（规范 §2.1 逻辑下沉，可单测） */
   filterServices(cat) {
-    return cat === 0 ? mock.services : mock.services.filter(s => s.categoryId === cat);
+    return cat === 0 ? mock.activeServices : mock.activeServices.filter(s => s.categoryId === cat);
   },
 
   buildServiceList() {
@@ -160,13 +164,18 @@ Page({
    */
   buildSelection(ids) {
     const list = ids
-      .map(id => mock.services.find(x => x.id === id))
+      // 只按上架表取：选中来源（分类筛选/深链）都已过滤，这里再兜一层，
+      // 万一有下架 id 混进来直接被 filter(Boolean) 丢掉，不会带进订单
+      .map(id => mock.activeServices.find(x => x.id === id))
       .filter(Boolean)
       .map(svc => ({
         id: svc.id, name: svc.name, price: svc.price, originalPrice: svc.originalPrice,
         duration: svc.duration, slotCount: svc.slotCount, image: svc.image
       }));
     const totalAmount = list.reduce((n, x) => n + (Number(x.price) || 0), 0);
+    // 预收金额口径只有 util.calcDeposit 一处：¥38 的项目收 ¥50 定金比项目还贵，
+    // 金额 ≤ 定金上限时全额预收，尾款为 0（2026-08-28 用户拍板）
+    const deposit = util.calcDeposit(totalAmount);
     // 选中态 map：WXML 里 selectedMap[item.id] 可直接参与表达式运算（indexOf 不可用）
     const selectedMap = {};
     list.forEach(x => { selectedMap[x.id] = true; });
@@ -177,7 +186,9 @@ Page({
       totalAmount: totalAmount,
       totalDuration: list.reduce((n, x) => n + (Number(x.duration) || 0), 0),
       totalSlotCount: list.reduce((n, x) => n + (Number(x.slotCount) || 0), 0),
-      balanceDue: Math.max(0, totalAmount - this.data.deposit),
+      deposit: deposit,
+      fullPrepay: util.isFullPrepay(totalAmount),
+      balanceDue: Math.max(0, totalAmount - deposit),
       // 项目变了 → 占格数变了 → 已选时间与化妆师全部作废，必须重选
       selectedTime: '',
       endTime: '',

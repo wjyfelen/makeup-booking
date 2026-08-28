@@ -11,7 +11,19 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
 // 与 config.js deposit.amount / businessHours / booking.* 一致；由单测「云函数常量与客户端配置一致」守护
-const DEPOSIT = 50
+const DEPOSIT = 50   // 定金上限；订单金额 ≤ 此值时全额预收（见 calcDeposit）
+
+/**
+ * 预收金额口径 —— 与端上 utils/util.js calcDeposit 必须完全一致。
+ * 金额 > DEPOSIT → 收定金，尾款到店付；金额 ≤ DEPOSIT → 全额预收，尾款 0。
+ * 🔴 云函数不能 require ../../utils，只能各写一份；一致性由
+ *    test/lifecycle-test.js「定金口径端云一致」逐档比对守着。
+ */
+function calcDeposit (totalAmount) {
+  const amt = Number(totalAmount) || 0
+  if (amt <= 0) return 0
+  return Math.min(DEPOSIT, amt)
+}
 const SLOT_MINUTES = 30
 const OPEN_MINUTES = 0           // 00:00（全时段开放，可约与否由排班决定）
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
@@ -84,6 +96,9 @@ exports.main = async (event) => {
   for (const id of serviceIds) {
     const svc = SERVICES.find(s => s.id === id)
     if (!svc) return { code: -1, msg: '项目不存在：' + id }
+    // 下架项目服务端也要拒——端上藏了入口不算数，直接调云函数能绕过（价目表按 enabled 标记，
+    // 由 tools/sync-services.js 从 data/service-catalog.js 生成）
+    if (svc.enabled === false) return { code: -1, msg: '「' + svc.name + '」已下架，无法预约' }
     items.push({ id: svc.id, name: svc.name, price: svc.price, duration: svc.duration, slotCount: svc.slotCount })
   }
   const totalAmount = items.reduce((n, x) => n + x.price, 0)
@@ -158,10 +173,10 @@ exports.main = async (event) => {
     startTime: minutesToSlot(startMin),
     endTime: minutesToSlot(endMin),
     remark: String(remark || '').slice(0, 200),
-    deposit: DEPOSIT,
+    deposit: calcDeposit(totalAmount),
     depositStatus: 'unpaid',
     amount: totalAmount,
-    balanceDue: Math.max(0, totalAmount - DEPOSIT),
+    balanceDue: Math.max(0, totalAmount - calcDeposit(totalAmount)),
     refundRecord: null,
     cancelBy: null,
     cancelReason: null,

@@ -241,3 +241,10 @@
 .card {
   margin: 24rpx;
 }
+
+/* 已下架项目：底部按钮置灰，不给预约入口（上下架配置见 data/service-catalog.js） */
+.bottom-btn.disabled {
+  background: #D8D2CA;
+  color: #FFFFFF;
+  pointer-events: none;
+}

@@ -416,23 +416,23 @@ Page({
     app.saveBooking(booking).then((saved) => {
       util.hideLoading();
 
-      // 弹起定金支付（PRD 3.6.1 步骤 5：生成待支付订单 + 定金 ¥50，抵扣尾款）
+      // 弹起定金支付。
+      // 🔴 口径（2026-08-28 用户拍板）：**必须交钱才能占用档期**——没有「稍后支付」，
+      // 点「放弃」或支付失败一律立即删单释放档期，不给未付款的单留占位权。
       wx.showModal({
-        title: '支付定金',
+        title: '支付定金锁定档期',
         content: '定金 ¥' + saved.deposit + '，尾款 ¥' + saved.balanceDue + ' 到店付\n'
           + util.orderServicesText(saved) + ' · ' + saved.artistName + '\n'
-          + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime,
+          + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime
+          + '\n\n未支付不会为你保留该时段。',
         confirmText: '立即支付',
-        cancelText: '稍后支付',
+        cancelText: '放弃',
         confirmColor: '#A2664A',
         success: (res) => {
-          if (res.confirm) {
-            this.doPay(saved);
-          } else {
-            util.showToast('订单已生成，可稍后在订单中支付定金');
-            this._timer = setTimeout(() => { wx.switchTab({ url: '/pages/orders/orders' }); }, 1200);
-          }
-        }
+          if (res.confirm) this.doPay(saved);
+          else this.releaseUnpaid(saved.id, '已放弃，档期已释放');
+        },
+        fail: () => this.releaseUnpaid(saved.id, '')   // 弹窗异常也不能留下占位单
       });
     }).catch((err) => {
       util.hideLoading();
@@ -463,7 +463,21 @@ Page({
       })
       .catch((err) => {
         util.hideLoading();
-        util.showToast(err.message || '支付未完成');
+        // 支付未完成（用户在收银台取消 / 网络失败）→ 立即释放档期，不留占位单
+        this.releaseUnpaid(order.id, err.message || '支付未完成，档期已释放');
+      });
+  },
+
+  /**
+   * 释放未支付的占位单（放弃 / 支付失败）。
+   * 释放失败也不阻塞用户：服务端有 3 分钟支付窗口兜底会自动清。
+   */
+  releaseUnpaid(orderId, tip) {
+    app.abandonBooking(orderId)
+      .catch(() => {})
+      .then(() => {
+        if (tip) util.showToast(tip);
+        if (this.data.step === 2) this.loadGrid();   // 档期已变，重画
       });
   }
 });

@@ -12,7 +12,7 @@ Page({
     isBoss: false,
     tabs: [
       { key: 'all', label: '全部' },
-      { key: 'unpaid', label: '待支付' },
+      { key: 'unpaid', label: '待支付' },   // 正常流程不会留下待支付单；仅付款中断网/闪退时出现
       { key: 'pending', label: '待确认' },
       { key: 'confirmed', label: '已确认' },
       { key: 'completed', label: '已完成' },

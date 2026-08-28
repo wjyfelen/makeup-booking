@@ -377,7 +377,8 @@ async function main() {
   console.log('\n测试18: 待支付超时释放');
   {
     const minutes = config.booking.unpaidExpireMinutes;
-    assertTrue('config.booking.unpaidExpireMinutes = 15', minutes === 15, `got ${minutes}`);
+    // 支付窗口 3 分钟（2026-08-28 口径：必须交钱才占档期；放弃立即释放，此超时只兜底断网/闪退）
+    assertTrue('config.booking.unpaidExpireMinutes = 3', minutes === 3, `got ${minutes}`);
     const expired = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '11:00' }));
     expired.createdAt = new Date(Date.now() - (minutes + 5) * 60000).toISOString();
     const fresh = await app.saveBooking(makeBooking({ date: '2099-12-31', startTime: '12:00' }));
@@ -1502,6 +1503,35 @@ async function main() {
         '未 force，会复用操作前的在途请求');
       assertTrue('过期响应被序号丢弃', require('fs').readFileSync(__dirname + '/../app.js', 'utf8').indexOf('seq !== this._bookingsSeq') >= 0,
         '先发后到的请求仍会覆盖新状态');
+      {
+        const bkSrc = require('fs').readFileSync(__dirname + '/../pages/booking/booking.js', 'utf8');
+        assertTrue('提交流程不再提供「稍后支付」按钮', bkSrc.indexOf("cancelText: '稍后支付'") < 0, '仍可不付款占档期');
+        assertTrue('放弃/支付失败会释放档期', bkSrc.indexOf('releaseUnpaid') >= 0 && bkSrc.indexOf("cancelText: '放弃'") >= 0, '未释放');
+      }
+
+      // ── 路径 7.8：★必须交钱才占档期——放弃支付立即释放，别人马上能约
+      reset(); st.openid = 'o-abandon-1';
+      o = await app.saveBooking(mkBooking({ startTime: '09:00' }));
+      assertTrue('P7.8 下单后占位（撞单生效）', await app.saveBooking(mkBooking({ startTime: '09:00' })).then(() => false).catch(() => true), '未占位');
+      await app.abandonBooking(o.id);
+      assertTrue('P7.8 放弃后本地缓存已移除', !app.globalData.bookings.find(b => b.id === o.id), '缓存仍在');
+      assertTrue('P7.8 放弃后云端记录已删除', !st.collections.bookings.find(d => d.id === o.id), '云端仍在');
+      st.openid = 'o-abandon-2';
+      assertTrue('P7.8 别人立刻能约同一时段', !!(await app.saveBooking(mkBooking({ startTime: '09:00' }))).id, '仍被占用');
+      // 已支付的单不能走放弃（要走取消退款流程）
+      reset(); st.openid = 'o-abandon-3';
+      o = await app.saveBooking(mkBooking({ startTime: '09:30' }));
+      await app.payDeposit(o.id);
+      let abErr = null;
+      await app.abandonBooking(o.id).catch(e => { abErr = e.message; });
+      assertTrue('P7.8 已支付订单不能放弃（须走取消）', !!abErr, '把已付款的单删掉了');
+      // 不能放弃别人的单
+      reset(); st.openid = 'o-abandon-4';
+      o = await app.saveBooking(mkBooking({ startTime: '10:00' }));
+      st.openid = 'o-abandon-5';
+      let abErr2 = null;
+      await app.abandonBooking(o.id).catch(e => { abErr2 = e.message; });
+      assertTrue('P7.8 不能放弃别人的单', !!abErr2, '越权未拦');
 
       // ── 路径 8：通知按真实模板字段发出（字段不齐/超长会被桩按 47003 拒）
       reset(); sdk.__createCollection('schedules'); st.collections.schedules = [];

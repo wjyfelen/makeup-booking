@@ -5,7 +5,7 @@ const config = require('./config.js');
 const pay = require('./utils/pay.js');
 
 // 待支付订单锁定档期的兜底时长（config 未配置时使用）
-const DEFAULT_UNPAID_EXPIRE_MINUTES = 15;
+const DEFAULT_UNPAID_EXPIRE_MINUTES = 3;
 
 App({
   globalData: {
@@ -264,6 +264,23 @@ App({
   },
 
   // ===== 顾客操作 =====
+
+  /**
+   * 放弃支付：删掉支付窗口期的占位单，档期立即释放
+   * （用户拍板：必须交钱才能占用档期）。本地模式直接从缓存与 storage 移除。
+   */
+  abandonBooking(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'abandon' })
+        .then((r) => {
+          this.globalData.bookings = this.globalData.bookings.filter(b => b.id !== id);
+          return r;
+        });
+    }
+    this.globalData.bookings = this.globalData.bookings.filter(b => b.id !== id);
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve({ abandoned: true });
+  },
 
   // 支付定金（PRD 3.6：待支付订单红色「去支付」按钮，付定金 ¥50）
   payDeposit(id) {

@@ -124,6 +124,12 @@ const dbApi = {
           if (!t) { const e = new Error('document.update:fail -502002 document does not exist'); e.errCode = -502002; throw e; }
           applyUpdate(t, data);
           return { stats: { updated: 1 } };
+        },
+        remove: async () => {
+          const i = arr.findIndex(d => d._id === id);
+          if (i < 0) { const e = new Error('document.remove:fail -502002 document does not exist'); e.errCode = -502002; throw e; }
+          arr.splice(i, 1);
+          return { stats: { removed: 1 } };
         }
       })
     };

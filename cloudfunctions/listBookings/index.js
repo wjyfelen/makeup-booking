@@ -11,7 +11,7 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
 // 与 config.js booking.unpaidExpireMinutes 一致；由单测守护
-const UNPAID_EXPIRE_MINUTES = 15
+const UNPAID_EXPIRE_MINUTES = 3
 // 占用判定的活跃状态（cancelled/completed 不占格）
 const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
 

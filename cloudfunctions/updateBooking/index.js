@@ -187,6 +187,17 @@ exports.main = async (event) => {
       await sendNotify(TMPL_NEW_ORDER, openid, dataNewOrder(notifyOrder))
     }
 
+  } else if (action === 'abandon') {
+    // 放弃支付：把这条「支付窗口期的占位单」直接删除，档期立刻释放。
+    // 口径（2026-08-28 用户拍板「必须交钱才能占用档期」）：
+    //   未付款的下单尝试不是业务事件（没承诺、没资金），不留痕，避免污染订单列表；
+    //   而「超时未付」由服务端置 cancelled 保留（那是顾客下过单又走掉，是有价值的记录）。
+    if (!owner) return { code: -1, msg: '只能放弃自己的订单' }
+    if (order.depositStatus === 'paid') return { code: -1, msg: '已支付的订单请走取消流程' }
+    if (order.status !== 'unpaid') return { code: -1, msg: '该订单不在待支付状态' }
+    await db.collection('bookings').doc(order._id).remove()
+    return { code: 0, abandoned: true }
+
   } else if (action === 'accept') {
     if (!boss) return { code: -1, msg: '仅老板可接单' }
     if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可接单' }

@@ -16,7 +16,7 @@ const SLOT_MINUTES = 30
 const OPEN_MINUTES = 0           // 00:00（全时段开放，可约与否由排班决定）
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
 const FUTURE_DAYS = 14           // 可约未来 N 天（含今天）
-const UNPAID_EXPIRE_MINUTES = 15 // 待支付锁格时长
+const UNPAID_EXPIRE_MINUTES = 3  // 支付窗口（与 config.booking.unpaidExpireMinutes 一致）
 // 占用档期的订单状态（cancelled/completed 不占）
 const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
 

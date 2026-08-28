@@ -127,6 +127,15 @@ exports.main = async (event) => {
     if (!owner) return { code: -1, msg: '只能支付自己的订单' }
     if (order.depositStatus === 'paid') return { code: -1, msg: '定金已支付' }
     if (order.status === 'cancelled') return { code: -1, msg: '订单已取消，请重新预约' }
+    // 🔴 资金红线（review F1）：真实收款必须以 payCallback 落的 payVerified 为准，
+    // 客户端声称付了不算数。simulate 通道仅供无商户号的演示期使用——
+    // 真实支付上线时把环境变量 ALLOW_SIMULATE_PAY 置 0，伪造「已支付」即被拒。
+    if (event.payMode === 'cloud' && !order.payVerified) {
+      return { code: -1, msg: '未查到支付记录，请稍后重试（支付回调可能尚未到达）' }
+    }
+    if (event.payMode !== 'cloud' && process.env.ALLOW_SIMULATE_PAY === '0') {
+      return { code: -1, msg: '当前不支持模拟支付' }
+    }
     patch.depositStatus = 'paid'
     patch.status = 'pending'
     // 记录收款方式，退款按它决定真退还是模拟退（只认两个枚举值）

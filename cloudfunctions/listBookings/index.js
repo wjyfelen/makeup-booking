@@ -1,15 +1,34 @@
-// 云函数：按角色查询订单（上云方案 §云函数）
-// 四项安全整改之一在此落地：数据可见范围由服务端裁剪——
-//   顾客只回自己的订单（_openid），老板回全部；角色以 users 集合为准，查不到即顾客。
-// 顺带做服务端过期清理：待支付超 15 分钟自动取消并释放档期（与端上 config 口径一致）。
-// 调用：wx.cloud.callFunction({ name: 'listBookings' })
-// 返回：{ code: 0, role, bookings } | { code: -1, msg }
+// 云函数：订单查询（上云方案 §云函数）
+// 两种用途：
+//   默认        —— 按角色返回订单列表（顾客=自己的，店长=全部）
+//   scope='occupancy' + date —— 返回某天的**脱敏占用信息**（任何人可查），
+//     供预约页画档期：只含 artistId/startTime/totalSlotCount，不带顾客信息。
+//     修复 review F4：云模式下顾客只看得到自己的订单，档期会把别人占的格画成可约。
+// 过期清理也在此做（服务端时间口径），修复 review F6：本地模式的过期清理在云模式
+// 是 no-op，被抛弃的待支付单会把时段永久锁死。
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
 // 与 config.js booking.unpaidExpireMinutes 一致；由单测守护
 const UNPAID_EXPIRE_MINUTES = 15
+// 占用判定的活跃状态（cancelled/completed 不占格）
+const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
+
+/**
+ * 全量分页读取。云函数单次 get() 上限 100 条（review F5：不分页时店长列表
+ * 和过期扫描在 100 单后静默截断，新订单永远看不见）。
+ */
+async function fetchAll(query) {
+  const MAX_PAGES = 50   // 5000 条兜底，防失控
+  const out = []
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const res = await query.skip(i * 100).limit(100).get()
+    out.push(...res.data)
+    if (res.data.length < 100) break
+  }
+  return out
+}
 
 async function resolveRole(openid) {
   const res = await db.collection('users').where({ _openid: openid }).get()
@@ -17,7 +36,11 @@ async function resolveRole(openid) {
   return rec && rec.role === 'boss' ? 'boss' : 'customer'
 }
 
-// 过期判定与端上 app.expireUnpaidOrders 同口径；时间取服务端时间
+/**
+ * 过期清理：待支付超 15 分钟 → 取消并释放档期。
+ * 条件更新只推进 status 仍为 'unpaid' 的文档——修复 review F2b：
+ * 从旧快照盲写会把「刚支付成功」的单覆盖成已取消（钱收了单没了）。
+ */
 async function expireUnpaid(list, now) {
   const limit = UNPAID_EXPIRE_MINUTES * 60 * 1000
   const expired = list.filter(b => {
@@ -26,24 +49,44 @@ async function expireUnpaid(list, now) {
     return created > 0 && (now.getTime() - created) >= limit
   })
   for (const b of expired) {
-    b.status = 'cancelled'
-    b.cancelBy = 'system'
-    b.cancelReason = '超过 ' + UNPAID_EXPIRE_MINUTES + ' 分钟未支付定金，已自动取消并释放档期'
-    await db.collection('bookings').doc(b._id).update({
-      data: { status: b.status, cancelBy: b.cancelBy, cancelReason: b.cancelReason }
-    })
+    const upd = await db.collection('bookings')
+      .where({ _id: b._id, status: 'unpaid' })   // 已被支付推进的单不动
+      .update({ data: {
+        status: 'cancelled', cancelBy: 'system',
+        cancelReason: '超过 ' + UNPAID_EXPIRE_MINUTES + ' 分钟未支付定金，已自动取消并释放档期'
+      } })
+    if (upd.stats && upd.stats.updated > 0) {
+      b.status = 'cancelled'; b.cancelBy = 'system'
+    }
   }
   return list
 }
 
-exports.main = async () => {
+exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
-  const role = await resolveRole(OPENID)
-  const res = role === 'boss'
-    ? await db.collection('bookings').get()
-    : await db.collection('bookings').where({ _openid: OPENID }).get()
+  const now = new Date()
 
-  const list = await expireUnpaid(res.data || [], new Date())
+  // ---- 档期占用查询（脱敏，供画档期；顺带清过期，鬼单不再锁格）----
+  if (event && event.scope === 'occupancy') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(event.date))) return { code: -1, msg: '日期参数非法' }
+    const dayList = await expireUnpaid(
+      await fetchAll(db.collection('bookings').where({ date: event.date })), now)
+    const occupancy = dayList
+      .filter(b => ACTIVE_STATUSES.indexOf(b.status) >= 0)
+      .map(b => ({
+        artistId: b.artistId, date: b.date, startTime: b.startTime,
+        totalSlotCount: b.totalSlotCount, status: b.status
+      }))
+    return { code: 0, occupancy: occupancy }
+  }
+
+  // ---- 按角色的订单列表 ----
+  const role = await resolveRole(OPENID)
+  const list = await expireUnpaid(
+    role === 'boss'
+      ? await fetchAll(db.collection('bookings'))
+      : await fetchAll(db.collection('bookings').where({ _openid: OPENID })),
+    now)
   // 新单在前，与端上 unshift 口径一致
   list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
   return { code: 0, role: role, bookings: list }

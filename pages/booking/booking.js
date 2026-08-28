@@ -105,9 +105,13 @@ Page({
       });
     }
 
-    // 初始步骤：已带入服务就直接到选日期
+    // 初始步骤：已带入服务就直接到选时间
     initial.step = (initial.selectedServiceIds || []).length > 0 ? 2 : 1;
     this.setData(initial);
+    // 🔴 直达入口（立即预约/预约TA）落在第 2 步时必须建档期视图——
+    // 只有 goStep(2) 会触发 loadGrid，onLoad 直接 setData step 不会（review 抓出的 P0：
+    // 直达进来时段区全空且无空态提示）。
+    if (this.data.step === 2) this.loadGrid();
   },
 
   // 页面销毁时清掉未触发的延时回调，避免销毁后仍持有页面实例并执行跳转
@@ -203,8 +207,31 @@ Page({
     const date = this.data.dates[this.data.selectedDateIdx];
     if (!date) return;
 
-    // 先清理超时未支付订单，避免过期单继续占着档期
+    // 云模式：占用数据必须来自服务端 occupancy——listBookings 默认只回本人订单，
+    // 用它画档期会把别人占的格画成可约（review F4）。失败时退化用本地缓存并提示。
+    if (app.isCloudData()) {
+      return app.callData('listBookings', { scope: 'occupancy', date: date.date })
+        .then((r) => {
+          const occ = (r.occupancy || []).map(o => ({
+            artistId: o.artistId, date: o.date, status: 'confirmed',
+            startTime: o.startTime, totalSlotCount: o.totalSlotCount
+          }));
+          this.buildGridFrom(occ, date);
+        })
+        .catch(() => {
+          util.showToast('档期加载失败，显示的可能不准，请重试');
+          this.buildGridFrom(app.globalData.bookings, date);
+        });
+    }
+
+    // 本地模式：先清理超时未支付订单，避免过期单继续占着档期
     app.expireUnpaidOrders();
+    this.buildGridFrom(app.globalData.bookings, date);
+  },
+
+  // 用给定的占用数据构建档期视图（bookings 同时供「谁都行」按当日接单量分配用）
+  buildGridFrom(bookings, date) {
+    this._gridBookings = bookings;
 
     const schedules = {};
     mock.artists.forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
@@ -212,7 +239,7 @@ Page({
     const grid = mock.buildDayGrid({
       artists: mock.artists,
       schedules: schedules,
-      bookings: app.globalData.bookings,
+      bookings: bookings,
       date: date.date,
       slotCount: this.data.totalSlotCount || 1,
       isToday: date.isToday,
@@ -297,7 +324,7 @@ Page({
     const row = this._rowByTime[time];
     if (!row || row.okCount === 0) { util.showToast('该时间暂无化妆师有空'); return; }
     const date = this.data.dates[this.data.selectedDateIdx];
-    const aid = mock.pickLeastLoadedArtist(app.globalData.bookings, date.date, row.okArtistIds, mock.artists);
+    const aid = mock.pickLeastLoadedArtist(this._gridBookings || app.globalData.bookings, date.date, row.okArtistIds, mock.artists);
     if (!aid) { util.showToast('该时间暂无化妆师有空'); return; }
     this.applyPick(aid, time, true);
     const artist = mock.artists.find(a => a.id === aid);

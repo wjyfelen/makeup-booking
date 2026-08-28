@@ -42,12 +42,19 @@ Page({
       });
       return;
     }
-    this.selectArtist(mock.artists[0].id, new Date().getDay());
+    // 云模式下订单是异步拉的：不等它，bookedMap 会是空表，「该时段已有预约」的
+    // 关闭保护会静默消失（review F10）。local 模式 loadBookings 同步返回，无感知。
+    app.loadBookings()
+      .catch(() => {})
+      .then(() => this.selectArtist(mock.artists[0].id, new Date().getDay()));
   },
 
   onShow() {
     if (!app.isBoss()) return;
-    if (this.data.selectedArtistId) this.refreshDay(this.data.selectedDay);
+    if (!this.data.selectedArtistId) return;
+    app.loadBookings()
+      .catch(() => {})
+      .then(() => this.refreshDay(this.data.selectedDay));
   },
 
   onArtistTap(e) {

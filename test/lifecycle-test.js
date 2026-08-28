@@ -671,7 +671,15 @@ async function main() {
     // 路径 A：时间优先，全列
     const a = mk({ serviceId: 9 });
     assertTrue('路径 A：默认「谁都行」', a.data.pickerId === -1, `got ${a.data.pickerId}`);
-    a.goStep(2);
+    // 🔴 纯 onLoad 直达路径：不调 mk 里的 selectDate、不 goStep —— 那两个都会触发
+    // loadGrid 把 bug 盖住（review 抓出的 P0：直达进来时段全空）。这里手工建 ctx 只跑 onLoad。
+    {
+      const raw = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') raw[k] = opts[k].bind(raw); });
+      raw.onLoad({ serviceId: '9' });
+      assertTrue('纯 onLoad 直达：落在第 2 步', raw.data.step === 2, `got ${raw.data.step}`);
+      assertTrue('纯 onLoad 直达：时段视图已就位', raw.data.slotSections.length === 3 && raw.data.pickerArtists.length > 0, `sections=${raw.data.slotSections.length} picker=${raw.data.pickerArtists.length}`);
+    }
     assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.artists.length + 1, `got ${a.data.pickerArtists.length}`);
     assertTrue('时段分三段', a.data.slotSections.length === 3, `got ${a.data.slotSections.length}`);
     const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
@@ -900,6 +908,8 @@ async function main() {
     const st = sdk.__state;
     const as = (openid) => { st.openid = openid; };
     st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+    // 服务端现在校验 14 天窗口（review F8），云测试一律用「明天」的真实日期
+    const TMR = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
 
     // --- 一致性：服务端价目表/常量必须与端上同口径 ---
     const serverTable = require('../cloudfunctions/createBooking/services-data.js');
@@ -910,7 +920,7 @@ async function main() {
     as('o-customer-1');
     const mk = (over) => Object.assign({
       serviceIds: [1], artistId: 1, artistName: '涵涵', artistTitle: '首席',
-      date: '2099-06-01', dateLabel: '6月1日 周一', startTime: '10:00', remark: ''
+      date: TMR, dateLabel: '明天', startTime: '10:00', remark: ''
     }, over);
     let r = await createBooking.main(mk({}));
     assertTrue('创建成功', r.code === 0, r.msg);
@@ -1015,14 +1025,15 @@ async function main() {
     };
 
     config.dataMode = 'cloud';
+    const TMR33 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
     try {
       // 顾客下单：订单号由服务端生成，价格按服务端表
       st.openid = 'o-customer-9';
       app.globalData.bookings = [];
       const saved = await app.saveBooking({
         services: [{ id: 2, price: 99999 }],   // 端上乱传价格，必须被忽略
-        artistId: 2, artistName: '小美', artistTitle: '化妆师',
-        date: '2099-07-01', dateLabel: '7月1日 周三', startTime: '14:00', remark: '测试'
+        artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
+        date: TMR33, dateLabel: '明天', startTime: '14:00', remark: '测试'
       });
       const svc2 = mock.services.find(x => x.id === 2);
       assertTrue('云模式下单成功且缓存已更新', app.globalData.bookings[0].id === saved.id, '缓存未更新');
@@ -1091,16 +1102,17 @@ async function main() {
     st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
     st.sentMessages = []; st.sendShouldFail = false;
 
+    const TMR35 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
     st.openid = 'o-cust-n1';
     const o = (await createBooking.main({
       serviceIds: [9], artistId: 1, artistName: '涵涵', artistTitle: '店长',
-      date: '2099-09-01', dateLabel: '9月1日 周二', startTime: '10:00', remark: ''
+      date: TMR35, dateLabel: '明天', startTime: '10:00', remark: ''
     })).order;
 
     let r = await updateBooking.main({ id: o.id, action: 'pay', payMode: 'simulate' });
     assertTrue('支付成功', r.code === 0, r.msg);
     assertTrue('支付后给店长发新订单提醒', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages));
-    assertTrue('通知带项目与时间字段', st.sentMessages[0].data.thing1.value.indexOf('日常淡妆') >= 0 && st.sentMessages[0].data.time2.value === '2099-09-01 10:00', JSON.stringify(st.sentMessages[0].data));
+    assertTrue('通知带项目与时间字段', st.sentMessages[0].data.thing1.value.indexOf('日常淡妆') >= 0 && st.sentMessages[0].data.time2.value === TMR35 + ' 10:00', JSON.stringify(st.sentMessages[0].data));
 
     st.openid = 'o-boss';
     r = await updateBooking.main({ id: o.id, action: 'accept' });
@@ -1111,7 +1123,7 @@ async function main() {
     st.openid = 'o-cust-n2';
     const o2 = (await createBooking.main({
       serviceIds: [3], artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
-      date: '2099-09-01', dateLabel: '9月1日 周二', startTime: '14:00', remark: ''
+      date: TMR35, dateLabel: '明天', startTime: '14:00', remark: ''
     })).order;
     st.sendShouldFail = true;
     r = await updateBooking.main({ id: o2.id, action: 'pay', payMode: 'simulate' });
@@ -1132,6 +1144,83 @@ async function main() {
     st.openid = 'o-boss';
     r = await ub2.main({ id: o2.id, action: 'accept' });
     assertTrue('未配置模板：不发通知、流转正常', r.code === 0 && st.sentMessages.length === sentBefore, `sent=${st.sentMessages.length}`);
+  }
+  console.log('');
+
+  // ===== 测试36: 云安全回归（2026-08-28 code review 10 项修复的防回退）=====
+  console.log('\n测试36: 云安全回归');
+  {
+    const { createBooking, listBookings, updateBooking, sdk } = global.__cloudFns;
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    const payCallback = require('../cloudfunctions/payCallback/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    st.collections.bookings = [];
+    st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+    const TMR = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const mkOrder = (over) => Object.assign({
+      serviceIds: [9], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR, dateLabel: '明天', startTime: '10:00', remark: ''
+    }, over);
+
+    // --- F8：日期窗口与真实性 ---
+    st.openid = 'o-f8';
+    assertTrue('过去的日期被拒', (await createBooking.main(mkOrder({ date: '2020-01-01' }))).code === -1, '未拦');
+    assertTrue('伪日期 2026-13-99 被拒', (await createBooking.main(mkOrder({ date: '2026-13-99' }))).code === -1, '未拦');
+    const far = new Date(Date.now() + 40 * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    assertTrue('超出 14 天窗口被拒', (await createBooking.main(mkOrder({ date: far }))).code === -1, '未拦');
+
+    // --- F1：真实支付必须有 payCallback 落的支付记录 ---
+    st.openid = 'o-a';
+    const oa = (await createBooking.main(mkOrder({}))).order;
+    let r = await updateBooking.main({ id: oa.id, action: 'pay', payMode: 'cloud' });
+    assertTrue('无支付记录时 cloud 支付被拒', r.code === -1, JSON.stringify(r));
+    await payCallback.main({ returnCode: 'SUCCESS', resultCode: 'SUCCESS', outTradeNo: oa.id, transactionId: 'tx1', totalFee: 5000 });
+    const oaDoc = st.collections.bookings.find(d => d.id === oa.id);
+    assertTrue('payCallback 落到 bookings（payVerified）', oaDoc.payVerified === true && oaDoc.depositStatus === 'paid' && oaDoc.payMode === 'cloud', JSON.stringify({ v: oaDoc.payVerified, d: oaDoc.depositStatus }));
+    r = await updateBooking.main({ id: oa.id, action: 'pay', payMode: 'cloud' });
+    assertTrue('回调已落库后重复 pay 被幂等拦截', r.code === -1 && String(r.msg).indexOf('已支付') >= 0, JSON.stringify(r));
+
+    // --- F2b：过期清理不覆盖已支付的单 ---
+    st.openid = 'o-b';
+    const ob = (await createBooking.main(mkOrder({ startTime: '13:00' }))).order;
+    const obDoc = st.collections.bookings.find(d => d.id === ob.id);
+    obDoc.createdAt = new Date(Date.now() - 20 * 60000).toISOString();  // 超时
+    obDoc.status = 'pending'; obDoc.depositStatus = 'paid';             // 但已支付（回调先到）
+    await listBookings.main();   // boss 视角扫过期
+    assertTrue('已支付订单不被过期清理误杀', st.collections.bookings.find(d => d.id === ob.id).status === 'pending', 'paid 单被写成 cancelled');
+
+    // --- F6：被抛弃的待支付鬼单超时后不再锁格 ---
+    st.openid = 'o-ghost';
+    const og = (await createBooking.main(mkOrder({ startTime: '16:00' }))).order;
+    st.collections.bookings.find(d => d.id === og.id).createdAt = new Date(Date.now() - 20 * 60000).toISOString();
+    st.openid = 'o-c';
+    r = await createBooking.main(mkOrder({ startTime: '16:00' }));
+    assertTrue('鬼单超时后其他顾客可约同一时段', r.code === 0, r.msg);
+
+    // --- F4：occupancy 对任何人可见（脱敏） ---
+    st.openid = 'o-stranger';
+    r = await listBookings.main({ scope: 'occupancy', date: TMR });
+    assertTrue('occupancy 返回他人订单的占用', r.code === 0 && r.occupancy.some(x => x.artistId === 1 && x.startTime === '10:00'), JSON.stringify(r.occupancy));
+    assertTrue('occupancy 不带顾客隐私字段', r.occupancy.every(x => !('_openid' in x) && !('remark' in x)), '泄漏字段');
+
+    // --- F5：分页读全（>100 条不截断） ---
+    for (let i = 0; i < 120; i++) {
+      st.collections.bookings.push({
+        _id: 'bulk' + i, id: 'BKBULK' + i, _openid: 'o-bulk', artistId: 3, date: TMR,
+        startTime: '20:00', totalSlotCount: 1, status: 'completed', depositStatus: 'paid',
+        createdAt: new Date(Date.now() - i * 1000).toISOString()
+      });
+    }
+    st.openid = 'o-boss';
+    r = await listBookings.main();
+    assertTrue('店长列表分页读全（>100 条）', r.bookings.length >= 120, `got ${r.bookings.length}`);
   }
   console.log('');
 

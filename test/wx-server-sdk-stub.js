@@ -17,14 +17,25 @@ function coll(name) {
 const dbApi = {
   collection(name) {
     const arr = coll(name);
+    const match = (f) => arr.filter(d => Object.keys(f || {}).every(k => d[k] === f[k]));
+    // 与真实云数据库一致：get() 单次最多 100 条（分页 bug 靠这个才测得出来）
+    const paged = (rows, skip, limit) => rows.slice(skip, skip + Math.min(limit || 100, 100));
+    const makeQuery = (f, skip, limit) => ({
+      get: async () => ({ data: paged(match(f), skip || 0, limit).map(d => Object.assign({}, d)) }),
+      update: async ({ data }) => {
+        const rows = match(f);
+        rows.forEach(t => Object.assign(t, data));
+        return { stats: { updated: rows.length } };
+      },
+      skip: (n) => makeQuery(f, n, limit),
+      limit: (m) => makeQuery(f, skip, m)
+    });
     return {
       add: async ({ data }) => { const _id = 'doc' + (++seq); arr.push(Object.assign({}, data, { _id })); return { _id }; },
-      get: async () => ({ data: arr.map(d => Object.assign({}, d)) }),
-      where: (f) => ({
-        get: async () => ({
-          data: arr.filter(d => Object.keys(f || {}).every(k => d[k] === f[k])).map(d => Object.assign({}, d))
-        })
-      }),
+      get: async () => ({ data: paged(arr, 0, 100).map(d => Object.assign({}, d)) }),
+      skip: (n) => makeQuery({}, n, undefined),
+      limit: (m) => makeQuery({}, 0, m),
+      where: (f) => makeQuery(f, 0, undefined),
       doc: (id) => ({
         get: async () => ({ data: Object.assign({}, arr.find(d => d._id === id)) }),
         update: async ({ data }) => {

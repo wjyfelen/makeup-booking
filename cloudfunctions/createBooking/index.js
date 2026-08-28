@@ -10,13 +10,28 @@ const SERVICES = require('./services-data.js')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
-// 与 config.js deposit.amount / businessHours 一致；由单测「云函数常量与客户端配置一致」守护
+// 与 config.js deposit.amount / businessHours / booking.* 一致；由单测「云函数常量与客户端配置一致」守护
 const DEPOSIT = 50
 const SLOT_MINUTES = 30
 const OPEN_MINUTES = 7 * 60      // 07:00
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
+const FUTURE_DAYS = 14           // 可约未来 N 天（含今天）
+const UNPAID_EXPIRE_MINUTES = 15 // 待支付锁格时长
 // 占用档期的订单状态（cancelled/completed 不占）
 const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
+
+// 云函数单次 get() 上限 100 条，撞单校验必须分页读全（review F5：
+// 同人同日历史单够多时活跃单会掉出前 100 条，撞单漏检）
+async function fetchAll(query) {
+  const MAX_PAGES = 50
+  const out = []
+  for (let i = 0; i < MAX_PAGES; i++) {
+    const res = await query.skip(i * 100).limit(100).get()
+    out.push(...res.data)
+    if (res.data.length < 100) break
+  }
+  return out
+}
 
 function slotToMinutes(t) {
   const [h, m] = String(t).split(':').map(Number)
@@ -45,6 +60,18 @@ exports.main = async (event) => {
   if (idErr) return { code: -1, msg: idErr }
   if (!Number.isInteger(artistId) || artistId <= 0) return { code: -1, msg: '化妆师参数非法' }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return { code: -1, msg: '日期参数非法' }
+  // 日期必须真实存在且落在可约窗口内（review F8：过去/伪造日期能下单能付款，
+  // 且取消时距开始为负 → 永远「临期不退」，钱自动被扣下）。时区按 +08:00。
+  const dayStart = new Date(date + 'T00:00:00+08:00')
+  if (isNaN(dayStart.getTime())) return { code: -1, msg: '日期参数非法' }
+  const nowCn = new Date(Date.now() + 8 * 3600000)
+  const todayCn = new Date(nowCn.toISOString().slice(0, 10) + 'T00:00:00+08:00')
+  const diffDays = Math.round((dayStart.getTime() - todayCn.getTime()) / 86400000)
+  if (diffDays < 0) return { code: -1, msg: '不能预约过去的日期' }
+  if (diffDays >= FUTURE_DAYS) return { code: -1, msg: '只能预约未来 ' + FUTURE_DAYS + ' 天内的日期' }
+  // 回拼校验：2026-13-99 这类会被 Date 归一化成别的日子，串不相等即拒
+  const cnDay = new Date(dayStart.getTime() + 8 * 3600000).toISOString().slice(0, 10)
+  if (cnDay !== date) return { code: -1, msg: '日期参数非法' }
 
   const startMin = slotToMinutes(startTime)
   if (isNaN(startMin) || startMin % SLOT_MINUTES !== 0
@@ -67,11 +94,16 @@ exports.main = async (event) => {
 
   // 档期冲突校验：同化妆师同日的活跃订单，占格区间不得重叠。
   // 注：化妆师「排班内才可约」由端上按排班过滤；排班表上云（方案第 3 步）后在此补校验。
-  const existed = await db.collection('bookings')
-    .where({ artistId: artistId, date: date })
-    .get()
-  const clash = existed.data.some(b => {
+  const existed = await fetchAll(db.collection('bookings').where({ artistId: artistId, date: date }))
+  const nowMs = Date.now()
+  const clash = existed.some(b => {
     if (ACTIVE_STATUSES.indexOf(b.status) < 0) return false
+    // 被抛弃的待支付单超时后不再占格（review F6：顾客可见集里没有别人的单，
+    // 过期清理轮不到它跑，鬼单会把时段永久锁死）
+    if (b.status === 'unpaid' && b.depositStatus !== 'paid') {
+      const created = new Date(b.createdAt).getTime()
+      if (created > 0 && nowMs - created >= UNPAID_EXPIRE_MINUTES * 60000) return false
+    }
     const s = slotToMinutes(b.startTime)
     const e = s + (Number(b.totalSlotCount) || 1) * SLOT_MINUTES
     return startMin < e && s < endMin

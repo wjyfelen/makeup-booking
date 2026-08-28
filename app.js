@@ -21,9 +21,9 @@ App({
     // 唯一持久层，这两份数据首屏就要用，无法省。排班表改为惰性初始化
     // （mock.loadScheduleCache），不再占用启动链路。
     // 依据：微信官方《启动性能优化 - 代码注入优化》§3「启动过程中减少同步 API 的调用」。
-    this.loadBookings();
     this.loadRole();
-    this.initCloud();
+    this.initCloud();      // 必须先 init 再 loadBookings——云模式下顺序反了首拉必失败（review F9）
+    this.loadBookings().catch((err) => console.warn('启动预取订单失败（页面 onShow 会重拉）', err));
     this.watchMemory();
   },
 
@@ -108,6 +108,12 @@ App({
       return this.callData('listBookings').then((r) => {
         this.globalData.bookings = r.bookings || [];
         this._bookingsLoaded = true;
+        // 角色以服务端（users 集合）为准回写——本地开关只是 UI 演示（review F7：
+        // 双轨不校准时，服务端认的店长在本地「顾客模式」下会把全店订单渲染进顾客视图）
+        if (r.role === 'boss' || r.role === 'customer') {
+          this.globalData.role = r.role;
+          wx.setStorageSync('role', r.role);
+        }
         return this.globalData.bookings;
       });
     }

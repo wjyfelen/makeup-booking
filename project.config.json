@@ -50,6 +50,14 @@
       {
         "type": "glob",
         "value": "images/avatar-option-*.png"
+      },
+      {
+        "type": "folder",
+        "value": "coverage"
+      },
+      {
+        "type": "file",
+        "value": "coverage.sh"
       }
     ]
   }

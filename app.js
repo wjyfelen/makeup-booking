@@ -311,7 +311,8 @@ App({
           .then((r) => { this.patchCache(r.order); return res; });
       }
       item.depositStatus = 'paid';
-      item.status = 'pending';
+      // 支付即确认，与云模式（云函数 AUTO_CONFIRM）保持同口径
+      item.status = config.booking.autoConfirm ? 'confirmed' : 'pending';
       wx.setStorageSync('bookings', this.globalData.bookings);
       return res;
     });

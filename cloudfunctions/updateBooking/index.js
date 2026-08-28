@@ -33,6 +33,12 @@ const TMPL_CONFIRM = process.env.TMPL_CONFIRM || 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6w
 // 正式发布后改 'formal'；体验版/开发版分别 'trial' / 'developer'
 const MP_STATE = process.env.MP_STATE || 'trial'
 const SHOP_NAME = '拾妆'
+// 🔴 店长接单是**必经步骤**（2026-08-28 用户确认保留）：
+// 系统只知道排班表，不知道店长临时有事、身体不适或不想接这个妆；
+// 「已确认」必须由店长的真实动作产生，不能因为收了钱就默认接受
+// （否则责任反转：变成她必须主动取消退款）。
+// 环境变量 AUTO_CONFIRM=1 才开启支付即确认，默认关闭。
+const AUTO_CONFIRM = process.env.AUTO_CONFIRM === '1'
 
 // thing 类型限 20 字符、phrase 限 5 个汉字，超长会被微信判参数错误（47003）
 function clip(str, n) {
@@ -181,11 +187,17 @@ exports.main = async (event) => {
     patch.status = 'pending'
     // 记录收款方式，退款按它决定真退还是模拟退（只认两个枚举值）
     patch.payMode = event.payMode === 'cloud' ? 'cloud' : 'simulate'
-    // 新订单提醒 → 全部店长（异步失败不影响支付落库）
+    // 默认不自动确认：支付后进入「待确认」，等店长接单（见 AUTO_CONFIRM 注释）
+    if (AUTO_CONFIRM) patch.status = 'confirmed'
+
+    // 通知**并行**发送：原来 for + await 串行，2 个店长就是 2×~700ms，
+    // 全部算在用户点「支付」后的等待里（实测支付 2955ms vs 取消 509ms，差距就在这）。
     const notifyOrder = Object.assign({}, order, patch)
-    for (const openid of await bossOpenids()) {
-      await sendNotify(TMPL_NEW_ORDER, openid, dataNewOrder(notifyOrder))
-    }
+    const bosses = await bossOpenids()
+    const jobs = bosses.map(openid => sendNotify(TMPL_NEW_ORDER, openid, dataNewOrder(notifyOrder)))
+    // 自动确认时，顾客那条「预约已确认」也一并并行发出
+    if (AUTO_CONFIRM) jobs.push(sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(notifyOrder)))
+    await Promise.all(jobs)
 
   } else if (action === 'abandon') {
     // 放弃支付：把这条「支付窗口期的占位单」直接删除，档期立刻释放。
@@ -202,7 +214,8 @@ exports.main = async (event) => {
     if (!boss) return { code: -1, msg: '仅老板可接单' }
     if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可接单' }
     patch.status = 'confirmed'
-    // 预约确认 → 顾客
+    // 预约确认 → 顾客（AUTO_CONFIRM 开启时正常流程走不到这里，
+    // 保留是为了兼容历史待确认单与手动接单模式）
     await sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(Object.assign({}, order, patch)))
 
   } else if (action === 'complete') {

@@ -98,12 +98,24 @@ exports.main = async (event) => {
   // 🔴 集合不存在 / 读失败一律降级为「未配置排班」跳过校验——
   // 排班校验是加固项，不能因为它让下单整条链路不可用（2026-08-28 实测踩到：
   // schedules 集合还没建，createBooking 直接抛 -502005，预约全废）。
-  let schedDoc = { data: [] }
-  try {
-    schedDoc = await db.collection('schedules').where({ artistId: artistId }).get()
-  } catch (e) {
-    console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
+  // 🔴 排班读取与当日订单读取**互不依赖**，并行发起——原来串行，
+  // 两次 DB 往返各几百毫秒，全算在用户点「确认预约」后的等待里
+  // （实测创建订单 2.2s，是主流程里最慢的一步）。
+  // ⚠️ db.collection() 对不存在的集合是**同步抛错**（不是 rejected Promise），
+  // 所以必须用 async 包裹后再 catch——直接 .catch() 抓不到（并行化时实测踩到）。
+  const readSchedule = async () => {
+    try {
+      return await db.collection('schedules').where({ artistId: artistId }).get()
+    } catch (e) {
+      console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
+      return { data: [] }
+    }
   }
+  const [schedDoc, existed] = await Promise.all([
+    readSchedule(),
+    fetchAll(db.collection('bookings').where({ artistId: artistId, date: date }))
+  ])
+
   if (schedDoc.data.length > 0) {
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
@@ -115,7 +127,6 @@ exports.main = async (event) => {
   }
 
   // 档期冲突校验：同化妆师同日的活跃订单，占格区间不得重叠。
-  const existed = await fetchAll(db.collection('bookings').where({ artistId: artistId, date: date }))
   const nowMs = Date.now()
   const clash = existed.some(b => {
     if (ACTIVE_STATUSES.indexOf(b.status) < 0) return false

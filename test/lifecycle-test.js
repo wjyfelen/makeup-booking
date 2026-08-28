@@ -195,7 +195,8 @@ async function main() {
   console.log('测试5: 支付定金（模拟支付即成功）');
   await app.payDeposit(b1.id);
   const b1b = app.globalData.bookings.find(o => o.id === b1.id);
-  assertTrue('支付后状态 = pending（待确认）', b1b.status === 'pending', `got ${b1b.status}`);
+  // 店长接单是必经步骤（2026-08-28 用户确认）：支付后先「待确认」
+  assertTrue('支付后状态 = pending（待确认，等店长接单）', b1b.status === 'pending', `got ${b1b.status}`);
   assertTrue('支付后定金状态 = paid', b1b.depositStatus === 'paid', `got ${b1b.depositStatus}`);
   let repeatBlocked = false;
   try { await app.payDeposit(b1.id); } catch (e) { repeatBlocked = true; }
@@ -1037,12 +1038,12 @@ async function main() {
     assertTrue('别人不能替我付款', (await updateBooking.main({ id: oid, action: 'pay' })).code === -1, '越权未拦');
     as('o-customer-1');
     r = await updateBooking.main({ id: oid, action: 'pay', payMode: 'simulate' });
-    assertTrue('本人支付 → pending', r.code === 0 && r.order.status === 'pending' && r.order.depositStatus === 'paid', r.msg);
+    assertTrue('本人支付 → pending（待店长接单）', r.code === 0 && r.order.status === 'pending' && r.order.depositStatus === 'paid', r.msg);
     assertTrue('收款方式已记录', r.order.payMode === 'simulate', r.order.payMode);
     assertTrue('顾客不能接单', (await updateBooking.main({ id: oid, action: 'accept' })).code === -1, '越权未拦');
     as('o-boss');
     r = await updateBooking.main({ id: oid, action: 'accept' });
-    assertTrue('老板接单 → confirmed', r.code === 0 && r.order.status === 'confirmed', r.msg);
+    assertTrue('店长接单 → confirmed', r.code === 0 && r.order.status === 'confirmed', r.msg);
     as('o-customer-1');
     r = await updateBooking.main({ id: oid, action: 'complete' });
     assertTrue('本人完成 → completed', r.code === 0 && r.order.status === 'completed', r.msg);
@@ -1115,14 +1116,14 @@ async function main() {
 
       // 支付（simulate 收款 + 云数据落库）
       await app.payDeposit(saved.id);
-      assertTrue('云模式支付后 pending', app.globalData.bookings.find(b => b.id === saved.id).status === 'pending', 'not pending');
+      assertTrue('云模式支付后待确认', app.globalData.bookings.find(b => b.id === saved.id).status === 'pending', 'not pending');
 
       // 老板端可见并接单 —— 这就是上云要解决的那件事
       st.openid = 'o-boss';
       const seen = await app.loadBookings();
       assertTrue('★老板手机能看到顾客的订单', seen.length === 1 && seen[0].id === saved.id, `got ${seen.length}`);
       await app.acceptOrder(saved.id);
-      assertTrue('老板接单 → confirmed', app.globalData.bookings.find(b => b.id === saved.id).status === 'confirmed', 'not confirmed');
+      assertTrue('★店长接单 → 已确认', app.globalData.bookings.find(b => b.id === saved.id).status === 'confirmed', 'not confirmed');
 
       // 顾客取消（2099 年，规则内）→ 模拟退款到账
       st.openid = 'o-customer-9';
@@ -1189,9 +1190,14 @@ async function main() {
 
     let r = await updateBooking.main({ id: o.id, action: 'pay', payMode: 'simulate' });
     assertTrue('支付成功', r.code === 0, r.msg);
-    assertTrue('支付后给全部店长发新订单提醒（多店长）', st.sentMessages.length === 2 && st.sentMessages.map(m => m.touser).sort().join(',') === 'o-boss,o-boss2' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages.map(m => m.touser)));
+    // 支付后**并行**发给全部店长（原 for+await 串行，2 店长 = 2×700ms 全算用户等待）
+    const paidTos = st.sentMessages.map(m => m.touser).sort();
+    assertTrue('支付时并行发给全部店长（多店长）',
+      st.sentMessages.length === 2 && paidTos.join(',') === 'o-boss,o-boss2', JSON.stringify(paidTos));
+    assertTrue('店长收到的是新订单模板',
+      st.sentMessages.filter(m => m.templateId === 'TMPL_BOSS_X').length === 2, JSON.stringify(st.sentMessages.map(m => m.templateId)));
     // 字段编号来自「我的模板」实拉核对（新订单提醒：character_string1/thing2/thing8/time11/thing12）
-    const d0 = st.sentMessages[0].data;
+    const d0 = st.sentMessages.find(m => m.templateId === 'TMPL_BOSS_X').data;
     assertTrue('新订单通知：商品信息=项目名', d0.thing2.value.indexOf('日常淡妆') >= 0, JSON.stringify(d0));
     assertTrue('新订单通知：预约时间字段编号正确', d0.time11.value === TMR35 + ' 10:00', JSON.stringify(d0.time11));
     assertTrue('新订单通知：订单号走 character_string1', d0.character_string1.value === o.id, JSON.stringify(d0.character_string1));
@@ -1199,10 +1205,10 @@ async function main() {
 
     st.openid = 'o-boss';
     r = await updateBooking.main({ id: o.id, action: 'accept' });
-    assertTrue('接单成功', r.code === 0, r.msg);
-    assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 3 && st.sentMessages[2].touser === 'o-cust-n1' && st.sentMessages[2].templateId === 'TMPL_CUST_Y', JSON.stringify(st.sentMessages.map(m => m.touser)));
+    assertTrue('店长接单成功', r.code === 0 && r.order.status === 'confirmed', r.msg);
+    assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 3 && st.sentMessages[2].touser === 'o-cust-n1', JSON.stringify(st.sentMessages.map(m => m.touser)));
     // 预约提醒字段：thing31/time2/thing7/phrase11/thing18；phrase 限 5 汉字
-    const d2 = st.sentMessages[2].data;
+    const d2 = st.sentMessages.find(m => m.templateId === 'TMPL_CUST_Y').data;
     assertTrue('确认通知：预约项目走 thing7', d2.thing7.value.indexOf('日常淡妆') >= 0, JSON.stringify(d2));
     assertTrue('确认通知：状态短语=已确认', d2.phrase11.value === '已确认', JSON.stringify(d2.phrase11));
     assertTrue('确认通知：状态短语不超 5 字（微信 phrase 限制）', d2.phrase11.value.length <= 5, `len=${d2.phrase11.value.length}`);
@@ -1231,11 +1237,23 @@ async function main() {
     const ub2 = require('../cloudfunctions/updateBooking/index.js');
     Module._resolveFilename = origResolve;
     const sentBefore = st.sentMessages.length;
+    st.openid = 'o-cust-n3';
+    const o3 = (await createBooking.main({
+      serviceIds: [9], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR35, dateLabel: '明天', startTime: '19:00', remark: ''
+    })).order;
+    r = await ub2.main({ id: o3.id, action: 'pay', payMode: 'simulate' });
+    const newOnes = st.sentMessages.slice(sentBefore);
+    // 恢复「店长接单」后，支付只发店长那条；顾客那条在接单时才发
+    assertTrue('环境变量缺失时回落到代码里的真实模板 ID，流转正常',
+      r.code === 0 && newOnes.length === 2
+      && newOnes.every(m => m.templateId === 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0'),
+      JSON.stringify(newOnes.map(m => m.templateId)));
     st.openid = 'o-boss';
-    r = await ub2.main({ id: o2.id, action: 'accept' });
-    assertTrue('环境变量缺失时回落到默认模板 ID，流转正常', r.code === 0 && st.sentMessages.length === sentBefore + 1
-      && st.sentMessages[sentBefore].templateId === 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',
-      JSON.stringify(st.sentMessages[sentBefore] || null));
+    const acc3 = await ub2.main({ id: o3.id, action: 'accept' });
+    assertTrue('接单也回落到默认确认模板', acc3.code === 0
+      && st.sentMessages[st.sentMessages.length - 1].templateId === 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',
+      JSON.stringify(st.sentMessages[st.sentMessages.length - 1]));
   }
   console.log('');
 
@@ -1394,7 +1412,7 @@ async function main() {
       let o = await app.saveBooking(mkBooking({}));
       assertTrue('P1 下单成功', !!o.id && o.status === 'unpaid', JSON.stringify(o.status));
       await app.payDeposit(o.id);
-      assertTrue('P1 支付后待确认', app.globalData.bookings.find(b => b.id === o.id).status === 'pending', 'not pending');
+      assertTrue('P1 支付后待确认（等店长接单）', app.globalData.bookings.find(b => b.id === o.id).status === 'pending', 'not pending');
       st.openid = 'o-boss';
       await app.loadBookings();
       await app.acceptOrder(o.id);
@@ -1556,11 +1574,11 @@ async function main() {
       st.openid = 'o-e2e-8';
       o = await app.saveBooking(mkBooking({ startTime: '21:00' }));
       await app.payDeposit(o.id);
-      assertTrue('P8 支付后通知店长（字段通过 47003 校验）', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss', JSON.stringify(st.sentMessages.map(m => m.touser)));
+      assertTrue('P8 支付后通知店长', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss', JSON.stringify(st.sentMessages.map(m => m.touser)));
       st.openid = 'o-boss';
       await app.loadBookings();
       await app.acceptOrder(o.id);
-      assertTrue('P8 接单后通知顾客（字段通过 47003 校验）', st.sentMessages.length === 2 && st.sentMessages[1].touser === 'o-e2e-8', JSON.stringify(st.sentMessages.map(m => m.touser)));
+      assertTrue('P8 接单后通知顾客', st.sentMessages.length === 2 && st.sentMessages[1].touser === 'o-e2e-8', JSON.stringify(st.sentMessages.map(m => m.touser)));
       fns.updateBooking = updateBooking;
     } finally {
       config.dataMode = 'local';

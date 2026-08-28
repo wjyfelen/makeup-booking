@@ -1895,6 +1895,120 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试41: 预约页支付与档期缓存分支（这轮性能优化新增代码的覆盖）=====
+  console.log('\n测试41: 支付流程与档期缓存分支');
+  {
+    let opts = null;
+    const realPage = global.Page;
+    global.Page = (o) => { opts = o; };
+    delete require.cache[require.resolve('../pages/booking/booking.js')];
+    require('../pages/booking/booking.js');
+    global.Page = realPage;
+
+    const mk = (query) => {
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+      ctx.onLoad(query || {});
+      ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
+      return ctx;
+    };
+    const realToast = util.showToast, realLoading = util.showLoading, realHide = util.hideLoading;
+    const realSave = app.saveBooking, realPayDep = app.payDeposit, realAbandon = app.abandonBooking;
+    let toasts = [];
+    util.showToast = (m) => { toasts.push(m); };
+    util.showLoading = () => {}; util.hideLoading = () => {};
+
+    const pickTime = (ctx) => {
+      let t = null;
+      ctx.data.slotSections.forEach(g => g.slots.forEach(c => { if (!t && c.ok) t = c.time; }));
+      if (t) ctx.selectSlotChip({ currentTarget: { dataset: { time: t, ok: true } } });
+      return t;
+    };
+
+    // ① 未选完信息不能提交
+    let ctx = mk({});
+    toasts = [];
+    ctx.submitOrder();
+    assertTrue('① 未选项目不能提交', toasts.some(m => String(m).indexOf('重选') >= 0 || String(m).indexOf('不完整') >= 0), JSON.stringify(toasts));
+
+    // ② 提交 → 弹窗点「放弃」→ 调 abandonBooking 释放档期
+    ctx = mk({ serviceId: 9 });
+    pickTime(ctx);
+    let abandoned = null, saved = { id: 'BKT1', deposit: 50, balanceDue: 38, artistName: '涵涵',
+      dateLabel: '明天', startTime: '10:00', endTime: '11:00', services: [{ name: '日常淡妆', price: 88 }] };
+    app.saveBooking = () => Promise.resolve(saved);
+    app.abandonBooking = (id) => { abandoned = id; return Promise.resolve({ abandoned: true }); };
+    wx.showModal = (o) => {
+      assertTrue('② 弹窗提供「放弃」而非「稍后支付」', o.cancelText === '放弃', o.cancelText);
+      assertTrue('② 文案明示未支付不保留时段', String(o.content).indexOf('不会为你保留') >= 0, o.content);
+      o.success && o.success({ confirm: false });
+    };
+    toasts = [];
+    ctx.submitOrder();
+    await new Promise((r) => setTimeout(r, 30));
+    assertTrue('② 点放弃调用 abandonBooking', abandoned === 'BKT1', String(abandoned));
+    assertTrue('② 提示档期已释放', toasts.some(m => String(m).indexOf('释放') >= 0), JSON.stringify(toasts));
+
+    // ③ 支付失败也释放档期
+    ctx = mk({ serviceId: 9 });
+    pickTime(ctx);
+    abandoned = null;
+    app.payDeposit = () => Promise.reject(new Error('已取消支付'));
+    wx.showModal = (o) => o.success && o.success({ confirm: true });
+    toasts = [];
+    ctx.submitOrder();
+    await new Promise((r) => setTimeout(r, 30));
+    assertTrue('③ 支付失败调用 abandonBooking', abandoned === 'BKT1', String(abandoned));
+    assertTrue('③ 提示带失败原因', toasts.some(m => String(m).indexOf('取消支付') >= 0), JSON.stringify(toasts));
+
+    // ④ 支付成功 → 提示成功并设跳转定时器
+    ctx = mk({ serviceId: 9 });
+    pickTime(ctx);
+    abandoned = null;
+    app.payDeposit = () => Promise.resolve({ mock: true });
+    toasts = [];
+    ctx.submitOrder();
+    await new Promise((r) => setTimeout(r, 30));
+    assertTrue('④ 支付成功提示', toasts.some(m => String(m).indexOf('支付成功') >= 0), JSON.stringify(toasts));
+    assertTrue('④ 支付成功不释放档期', abandoned === null, String(abandoned));
+    assertTrue('④ 设置了跳转定时器（onUnload 可清）', !!ctx._timer, 'no timer');
+    ctx.onUnload();
+    assertTrue('④ onUnload 清掉定时器', ctx._timer === null, 'timer 未清');
+
+    // ⑤ 弹窗异常（fail）也不留占位单
+    ctx = mk({ serviceId: 9 });
+    pickTime(ctx);
+    abandoned = null;
+    wx.showModal = (o) => o.fail && o.fail({ errMsg: 'modal fail' });
+    ctx.submitOrder();
+    await new Promise((r) => setTimeout(r, 30));
+    assertTrue('⑤ 弹窗异常也释放档期', abandoned === 'BKT1', String(abandoned));
+
+    // ⑥ 下单失败给出提示
+    ctx = mk({ serviceId: 9 });
+    pickTime(ctx);
+    app.saveBooking = () => Promise.reject(new Error('该时段刚被约走，请重新选择'));
+    wx.showModal = () => {};
+    toasts = [];
+    ctx.submitOrder();
+    await new Promise((r) => setTimeout(r, 30));
+    assertTrue('⑥ 下单失败提示服务端原因', toasts.some(m => String(m).indexOf('被约走') >= 0), JSON.stringify(toasts));
+
+    // ⑦ 档期缓存：invalidateOccupancy / toOccupancy
+    ctx = mk({ serviceId: 9 });
+    ctx._occCache = { '2099-01-01': [{ artistId: 1 }] };
+    ctx.invalidateOccupancy('2099-01-01');
+    assertTrue('⑦ invalidateOccupancy 清掉指定日期', !ctx._occCache['2099-01-01'], 'not cleared');
+    const occ = ctx.toOccupancy({ occupancy: [{ artistId: 2, date: '2099-01-02', startTime: '10:00', totalSlotCount: 3 }] });
+    assertTrue('⑦ toOccupancy 转成 buildDayGrid 形状', occ.length === 1 && occ[0].status === 'confirmed' && occ[0].totalSlotCount === 3, JSON.stringify(occ));
+    assertTrue('⑦ toOccupancy 空输入不炸', ctx.toOccupancy({}).length === 0, 'threw');
+
+    app.saveBooking = realSave; app.payDeposit = realPayDep; app.abandonBooking = realAbandon;
+    util.showToast = realToast; util.showLoading = realLoading; util.hideLoading = realHide;
+    wx.showModal = () => {};
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

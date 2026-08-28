@@ -46,11 +46,24 @@
 
 /* 操作按钮 */
 .order-actions { display: flex; flex-wrap: wrap; gap: 16rpx; margin-top: 20rpx; }
-.action-btn { padding: 14rpx 28rpx; border-radius: 30rpx; font-size: 26rpx; text-align: center; min-width: 120rpx; }
+/* 操作按钮：全部保证足够点击区域（≥44px≈88rpx 高，官方《渲染性能优化》对 mockup 的口径） */
+.action-btn {
+  padding: 18rpx 32rpx; border-radius: 30rpx; font-size: 28rpx; text-align: center;
+  min-width: 140rpx; line-height: 1.3; box-sizing: border-box;
+}
 .action-btn.pay { background: #A2664A; color: #fff; }
 .action-btn.accept { background: #52C41A; color: #fff; }
 .action-btn.complete { background: #1890FF; color: #fff; }
-.action-btn.cancel { background: #EFE7D9; color: #A89C8D; }
+/* 🔴 取消是次要但**可点**的操作：原来浅米底(#EFE7D9)+灰字(#A89C8D) 对比度太低，
+   看着像已禁用，用户反馈「取消不了」其实是没意识到能点（2026-08-28 截图核实）。
+   改为白底 + 深描边 + 深字，并加按压反馈。 */
+.action-btn.cancel {
+  background: #FFFFFF;
+  color: #7E4E37;
+  border: 2rpx solid #C9A98F;
+  font-weight: 500;
+}
+.action-btn.cancel.press { background: #F1EADF; }
 .action-btn.boss-refund { background: #A87F3D; color: #fff; }
 
 /* 空状态 */

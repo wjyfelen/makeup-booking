@@ -1,0 +1,9 @@
+{
+  "name": "staff",
+  "version": "1.0.0",
+  "description": "员工/角色管理（授权仅限店长）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

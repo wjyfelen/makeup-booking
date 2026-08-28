@@ -103,19 +103,27 @@ async function bossOpenids() {
   const out = []
   for (let i = 0; i < 10; i++) {   // 分页兜底，店长数量远小于 100
     const res = await db.collection('users').where({ role: 'boss' }).skip(i * 100).limit(100).get()
-    out.push(...res.data.map(d => d._openid).filter(Boolean))
+    // 业务字段 openid 优先，兼容历史 _openid 记录；去重防同一人两条记录收到两条通知
+    out.push(...res.data.map(d => d.openid || d._openid).filter(Boolean))
     if (res.data.length < 100) break
   }
-  return out
+  return out.filter((v, i, a) => a.indexOf(v) === i)
 }
 
 // 与 config.js deposit.cancelDeadlineHours 一致；由单测守护
 const CANCEL_DEADLINE_HOURS = 2
 
+/**
+ * 角色判定：优先业务字段 `openid`（管理端/云函数可设），兼容历史 `_openid` 记录。
+ * 🔴 不能只看 `_openid`：客户端写入时它一律被系统设为调用者，
+ * 且控制台/云函数创建的记录不带 `_openid` —— 那样就永远无法代他人授权
+ * （2026-08-28 给涵涵加店长时实测踩到）。
+ */
 async function isBoss(openid) {
-  const res = await db.collection('users').where({ _openid: openid }).get()
-  const rec = res.data && res.data[0]
-  return !!(rec && rec.role === 'boss')
+  const byField = await db.collection('users').where({ openid: openid, role: 'boss' }).get()
+  if (byField.data.length > 0) return true
+  const legacy = await db.collection('users').where({ _openid: openid, role: 'boss' }).get()
+  return legacy.data.length > 0
 }
 
 // 预约开始时刻。云函数运行在 UTC，必须显式带 +08:00，

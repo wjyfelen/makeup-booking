@@ -38,10 +38,17 @@ function validateWeek(week) {
   return null
 }
 
+/**
+ * 角色判定：优先业务字段 `openid`（管理端/云函数可设），兼容历史 `_openid` 记录。
+ * 🔴 不能只看 `_openid`：客户端写入时它一律被系统设为调用者，
+ * 且控制台/云函数创建的记录不带 `_openid` —— 那样就永远无法代他人授权
+ * （2026-08-28 给涵涵加店长时实测踩到）。
+ */
 async function isBoss(openid) {
-  const res = await db.collection('users').where({ _openid: openid }).get()
-  const rec = res.data && res.data[0]
-  return !!(rec && rec.role === 'boss')
+  const byField = await db.collection('users').where({ openid: openid, role: 'boss' }).get()
+  if (byField.data.length > 0) return true
+  const legacy = await db.collection('users').where({ _openid: openid, role: 'boss' }).get()
+  return legacy.data.length > 0
 }
 
 exports.main = async (event) => {

@@ -14,6 +14,37 @@ function coll(name) {
   return state.collections[name];
 }
 
+// 数据库命令：只实现云函数用到的 set（整对象替换，绕开 update 的合并语义）
+const SET = Symbol('dbSet');
+const command = {
+  set: (v) => ({ [SET]: v })
+};
+
+/**
+ * 模拟真实云数据库 update 的**合并**语义：嵌套对象逐层 $set，
+ * 目标不是对象时报错（真机报 Cannot create field 'x' in element {y: null}）。
+ * 🔴 桩必须跟真机一致，否则「取消已支付订单」这类崩溃测不出来（2026-08-28 实际漏过）。
+ */
+function applyUpdate(target, data, path) {
+  Object.keys(data).forEach((k) => {
+    const v = data[k];
+    const full = path ? path + '.' + k : k;
+    if (v && typeof v === 'object' && SET in v) { target[k] = v[SET]; return; }   // _.set 整体替换
+    if (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date)) {
+      if (target[k] === null || target[k] === undefined) {
+        const leaf = Object.keys(v)[0];
+        throw new Error(`Cannot create field '${leaf}' in element {${k}: ${target[k] === null ? 'null' : 'undefined'}} (path ${full})`);
+      }
+      if (typeof target[k] !== 'object') {
+        throw new Error(`Cannot create field in non-object element {${k}}`);
+      }
+      applyUpdate(target[k], v, full);
+      return;
+    }
+    target[k] = v;
+  });
+}
+
 const dbApi = {
   collection(name) {
     const arr = coll(name);
@@ -24,8 +55,13 @@ const dbApi = {
       get: async () => ({ data: paged(match(f), skip || 0, limit).map(d => Object.assign({}, d)) }),
       update: async ({ data }) => {
         const rows = match(f);
-        rows.forEach(t => Object.assign(t, data));
+        rows.forEach(t => applyUpdate(t, data));
         return { stats: { updated: rows.length } };
+      },
+      remove: async () => {
+        const rows = match(f);
+        rows.forEach(t => { const i = arr.indexOf(t); if (i >= 0) arr.splice(i, 1); });
+        return { stats: { removed: rows.length } };
       },
       skip: (n) => makeQuery(f, n, limit),
       limit: (m) => makeQuery(f, skip, m)
@@ -40,7 +76,7 @@ const dbApi = {
         get: async () => ({ data: Object.assign({}, arr.find(d => d._id === id)) }),
         update: async ({ data }) => {
           const t = arr.find(d => d._id === id);
-          if (t) Object.assign(t, data);
+          if (t) applyUpdate(t, data);
           return { stats: { updated: t ? 1 : 0 } };
         }
       })
@@ -61,7 +97,7 @@ module.exports = {
   },
   DYNAMIC_CURRENT_ENV: 'test-env',
   getWXContext() { return { OPENID: state.openid }; },
-  database() { return dbApi; },
+  database() { return Object.assign({ command: command }, dbApi); },
   callFunction(opts) {
     if (!state.callFunctionHandler) return Promise.reject(new Error('未配置 callFunctionHandler'));
     return state.callFunctionHandler(opts);

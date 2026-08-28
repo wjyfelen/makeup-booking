@@ -1299,6 +1299,35 @@ async function main() {
     assertTrue('occupancy 返回他人订单的占用', r.code === 0 && r.occupancy.some(x => x.artistId === 1 && x.startTime === '10:00'), JSON.stringify(r.occupancy));
     assertTrue('occupancy 不带顾客隐私字段', r.occupancy.every(x => !('_openid' in x) && !('remark' in x)), '泄漏字段');
 
+    // --- 嵌套对象 update 的合并语义（2026-08-28 真机「取消已支付订单」崩溃）---
+    st.openid = 'o-cancel';
+    const oc = (await createBooking.main(mkOrder({ startTime: '18:00' }))).order;
+    assertTrue('新单 refundRecord 初值为 null', st.collections.bookings.find(d => d.id === oc.id).refundRecord === null, '初值变了，下面的断言失去意义');
+    await updateBooking.main({ id: oc.id, action: 'pay', payMode: 'simulate' });
+    r = await updateBooking.main({ id: oc.id, action: 'cancel', reason: '顾客取消' });
+    assertTrue('取消已支付订单不崩（refundRecord 用 _.set 整体替换）', r.code === 0, JSON.stringify(r));
+    assertTrue('退款记录已写入', r.order.depositStatus === 'refunded' && r.order.refundRecord && r.order.refundRecord.amount > 0, JSON.stringify(r.order.refundRecord));
+
+    // 排班：删掉某天必须真的删掉（week 合并会让旧数据残留，顾客还能约已关闭的日子）
+    {
+      const Module2 = require('module');
+      const origResolve2 = Module2._resolveFilename;
+      Module2._resolveFilename = function (request, ...rest) {
+        if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+        return origResolve2.call(this, request, ...rest);
+      };
+      delete require.cache[require.resolve('../cloudfunctions/schedules/index.js')];
+      const schedules = require('../cloudfunctions/schedules/index.js');
+      Module2._resolveFilename = origResolve2;
+      st.collections.schedules = [];
+      st.openid = 'o-boss';
+      await schedules.main({ action: 'save', artistId: 1, week: { '1': ['10:00'], '3': ['14:00'] } });
+      await schedules.main({ action: 'save', artistId: 1, week: { '1': ['10:00'] } });   // 去掉周三
+      const listed = (await schedules.main({ action: 'list' })).schedules;
+      assertTrue('排班保存：删掉的那天真的消失（week 整体替换）', !listed[1]['3'], JSON.stringify(listed[1]));
+      assertTrue('排班保存：保留的那天仍在', listed[1]['1'] && listed[1]['1'][0] === '10:00', JSON.stringify(listed[1]));
+    }
+
     // --- F5：分页读全（>100 条不截断） ---
     for (let i = 0; i < 120; i++) {
       st.collections.bookings.push({

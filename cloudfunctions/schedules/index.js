@@ -7,6 +7,7 @@
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
+const _ = db.command
 
 // 与 data/mock.js 的时段模型一致（00:00~24:00，30 分钟一格，共 48 格）；单测守护
 const SLOT_MINUTES = 30
@@ -76,7 +77,10 @@ exports.main = async (event) => {
     try {
       const existed = await db.collection('schedules').where({ artistId: artistId }).get()
       if (existed.data.length > 0) {
-        await db.collection('schedules').doc(existed.data[0]._id).update({ data: data })
+        // week 必须 _.set 整体替换：update 的合并语义会让「取消某天排班」不生效
+        // （旧 week 里那天的时段残留下来，顾客还能约到已关闭的日子）
+        const upd = Object.assign({}, data, { week: _.set(data.week) })
+        await db.collection('schedules').doc(existed.data[0]._id).update({ data: upd })
       } else {
         await db.collection('schedules').add({ data: data })
       }

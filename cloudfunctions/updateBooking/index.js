@@ -14,6 +14,7 @@
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
+const _ = db.command
 
 // ===== 订阅消息 =====
 // 模板 ID 与字段编号来自 mp.weixin.qq.com「我的模板」（2026-08-28 经
@@ -235,6 +236,11 @@ exports.main = async (event) => {
     return { code: -1, msg: '未知操作：' + action }
   }
 
-  await db.collection('bookings').doc(order._id).update({ data: patch })
+  // 🔴 云数据库 update 对嵌套对象是**合并**语义（等价 $set: {"refundRecord.amount": ...}）：
+  // refundRecord 原值为 null 时会报 Cannot create field 'amount' in element {refundRecord: null}
+  // （2026-08-28 真机取消已支付订单必崩）。整对象字段必须用 _.set() 替换。
+  const dbPatch = Object.assign({}, patch)
+  if (dbPatch.refundRecord) dbPatch.refundRecord = _.set(dbPatch.refundRecord)
+  await db.collection('bookings').doc(order._id).update({ data: dbPatch })
   return { code: 0, order: Object.assign({}, order, patch) }
 }

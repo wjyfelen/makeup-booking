@@ -9,10 +9,10 @@ module.exports = {
   // 1.5 数据模式（上云方案 doc/上云方案.md）
   //   'local' = 演示版：订单/排班存本机 storage，各手机各一份，顾客下单老板看不见
   //   'cloud' = 云数据库：订单走云函数读写，全端同一份数据（需云环境 + 部署云函数）
-  dataMode: 'local',
+  dataMode: 'cloud',
 
   // 2. 微信云开发环境ID（payMode='cloud' 或 dataMode='cloud' 时需要）
-  cloudEnv: '',
+  cloudEnv: 'cloud1-d2gv0gbc183b726cb',
 
   // 3. 微信支付商户号（mchid）
   mchId: '',

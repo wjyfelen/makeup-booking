@@ -28,7 +28,10 @@ global.wx = {
   showModal() {},
   showLoading() {},
   hideLoading() {},
-  cloud: { callFunction() { return Promise.reject(new Error('不应走到云支付分支')); } }
+  cloud: {
+    init() {},   // 云模式下 app.onLaunch 会调；桩里空实现即可
+    callFunction() { return Promise.reject(new Error('不应走到云支付分支')); }
+  }
 };
 
 // ===== Mock App()/getApp =====
@@ -42,6 +45,10 @@ global.getApp = () => _appInstance;
 // ===== 加载模块 =====
 const mock = require('../data/mock.js');
 const config = require('../config.js');
+// 🔴 测试不依赖 config 的出厂默认值：部署后 dataMode 会被改成 'cloud'，
+// 若不显式钉住，本地模式那批用例会全部走云分支崩掉（2026-08-28 切云模式时实际发生）。
+// 云模式用例在测试33/36 里自行临时切换并在 finally 复原。
+config.dataMode = 'local';
 const util = require('../utils/util.js');
 const refund = require('../utils/refund.js');
 require('../app.js');

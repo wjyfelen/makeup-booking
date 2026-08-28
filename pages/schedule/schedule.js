@@ -43,17 +43,23 @@ Page({
       });
       return;
     }
-    // 云模式下订单是异步拉的：不等它，bookedMap 会是空表，「该时段已有预约」的
-    // 关闭保护会静默消失（review F10）。local 模式 loadBookings 同步返回，无感知。
+    // 先用缓存把界面画出来，云数据回来再刷一次——否则冷启动时页面白等 1s。
+    // ⚠️ 「该时段已有预约」的关闭保护依赖 bookedMap，云数据未到时会暂时缺失，
+    // 所以 onSlotTap 里对未加载完成的情况另有兜底（见 dataReady）。
+    this.selectArtist(mock.artists[0].id, new Date().getDay());
     Promise.all([app.loadBookings().catch(() => {}), app.loadSchedules().catch(() => {})])
-      .then(() => this.selectArtist(mock.artists[0].id, new Date().getDay()));
+      .then(() => {
+        this.dataReady = true;
+        this.selectArtist(this.data.selectedArtistId || mock.artists[0].id, this.data.selectedDay);
+      });
   },
 
   onShow() {
     if (!app.isBoss()) return;
     if (!this.data.selectedArtistId) return;
-    Promise.all([app.loadBookings().catch(() => {}), app.loadSchedules().catch(() => {})])
+    Promise.all([app.loadBookings(true).catch(() => {}), app.loadSchedules(true).catch(() => {})])
       .then(() => {
+        this.dataReady = true;
         // 云端排班可能被另一台设备改过，切回本页要按最新的重画
         this.scheduleMap = mock.getArtistSchedule(this.data.selectedArtistId);
         this.setData(Object.assign(
@@ -164,6 +170,12 @@ Page({
   onSlotTap(e) {
     const time = e.currentTarget.dataset.time;
     const willOpen = !this.data.slotStates[time];
+    // 云模式下订单数据未到位时不能关时段：bookedMap 还是空表，
+    // 「该时段已有预约」的保护会静默失效（先渲染后刷新带来的窗口期）
+    if (!willOpen && app.isCloudData() && !this.dataReady) {
+      util.showToast('正在加载预约情况，请稍候再关闭时段');
+      return;
+    }
     // 开放凌晨格 = 对全网放开半夜可约，误触代价高，要店长明确确认（2026-08-28 用户要求）
     if (willOpen && this.isDawnSlot(time)) {
       wx.showModal({

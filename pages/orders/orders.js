@@ -22,11 +22,15 @@ Page({
 
   // 角色与订单列表合并为一次 setData
   // （官方《合理使用 setData》§2「对连续的 setData 调用尽可能的进行合并」）。
+  /**
+   * 先用本地缓存立即渲染，再等云数据回来更新（官方《首屏渲染优化》§6「缓存请求数据」）。
+   * 原来把渲染放在 then 里 → 云函数冷启动那 0.5~1s 页面全白，切页面像卡住。
+   */
   onShow() {
-    // loadBookings 返回 Promise（云模式为异步拉取），渲染放在 then 里
-    app.loadBookings().then(() => {
-      this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
-    }).catch((err) => util.showToast(err.message || '订单加载失败'));
+    this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
+    app.loadBookings()
+      .then(() => this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab))))
+      .catch((err) => util.showToast(err.message || '订单加载失败'));
   },
 
   loadBookings() {

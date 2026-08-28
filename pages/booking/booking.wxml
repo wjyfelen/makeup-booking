@@ -80,7 +80,9 @@
       </view>
     </scroll-view>
 
-    <view class="grid-empty" wx:if="{{gridEmpty}}">
+    <view class="grid-loading" wx:if="{{gridLoading}}">正在读取最新档期…</view>
+
+    <view class="grid-empty" wx:if="{{gridEmpty && !gridLoading}}">
       {{pickerId > 0 ? 'TA 当天排不下所选项目' : '当天排不下所选项目'}}（需连续 {{totalSlotCount}} 格），换一天、换个人或减少项目试试
     </view>
 

@@ -166,3 +166,14 @@
 .pc-name { font-size: 28rpx; font-weight: 600; color: #2B2724; }
 .pc-boss { font-size: 20rpx; color: #A87F3D; }
 .pc-switch { margin-left: auto; font-size: 24rpx; color: #A2664A; padding: 8rpx; }
+
+/* 云模式拉档期时的加载态（保留旧网格，只在顶部提示，避免闪白） */
+.grid-loading {
+  margin: 12rpx 20rpx;
+  padding: 14rpx 20rpx;
+  background: #F1EADF;
+  border-radius: 10rpx;
+  font-size: 24rpx;
+  color: #8C8378;
+  text-align: center;
+}

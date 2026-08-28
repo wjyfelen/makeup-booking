@@ -100,10 +100,23 @@ App({
    * 本地模式沿用 storage 惰性缓存（mock 内部处理）。
    * @returns {Promise}
    */
-  loadSchedules() {
+  /**
+   * 载入排班。排班变动很少（只有店长改），一次会话内缓存复用，避免每次进页面都往返。
+   * @param {boolean} [force] 强制重新拉（店长保存后调用）
+   */
+  loadSchedules(force) {
     if (!this.isCloudData()) return Promise.resolve(null);
-    return this.callData('schedules', { action: 'list' })
-      .then((r) => mock.setScheduleCache(r.schedules || {}));
+    if (!force && this._schedulesLoaded) return Promise.resolve(null);
+    if (!force && this._schedulesPending) return this._schedulesPending;   // 并发合流，别打两次
+    const p = this.callData('schedules', { action: 'list' })
+      .then((r) => {
+        mock.setScheduleCache(r.schedules || {});
+        this._schedulesLoaded = true;
+        this._schedulesPending = null;
+      })
+      .catch((e) => { this._schedulesPending = null; throw e; });
+    this._schedulesPending = p;
+    return p;
   },
 
   /**
@@ -117,7 +130,11 @@ App({
       return Promise.resolve({ saved: true });
     }
     return this.callData('schedules', { action: 'save', artistId: artistId, week: week })
-      .then((r) => { mock.saveArtistSchedule(artistId, week); return r; });
+      .then((r) => {
+        mock.saveArtistSchedule(artistId, week);
+        this._schedulesLoaded = true;   // 本地缓存已同步，无需再拉
+        return r;
+      });
   },
 
   // ===== 订单管理（PRD 3.6 / 4.4）=====
@@ -130,8 +147,10 @@ App({
    */
   loadBookings(force) {
     if (this.isCloudData()) {
+      // 同一时刻的重复请求合流：orders 页 onShow 常与操作后的 loadBookings 撞在一起
+      if (!force && this._bookingsPending) return this._bookingsPending;
       // 服务端按角色裁剪可见集 + 过期清理；本地缓存整体替换
-      return this.callData('listBookings').then((r) => {
+      const req = this.callData('listBookings').then((r) => {
         this.globalData.bookings = r.bookings || [];
         this._bookingsLoaded = true;
         // 角色以服务端（users 集合）为准回写——本地开关只是 UI 演示（review F7：
@@ -140,8 +159,11 @@ App({
           this.globalData.role = r.role;
           wx.setStorageSync('role', r.role);
         }
+        this._bookingsPending = null;
         return this.globalData.bookings;
-      });
+      }).catch((e) => { this._bookingsPending = null; throw e; });
+      this._bookingsPending = req;
+      return req;
     }
     if (force || !this._bookingsLoaded) {
       this.globalData.bookings = wx.getStorageSync('bookings') || [];

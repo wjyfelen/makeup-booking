@@ -64,6 +64,7 @@ Page({
     showPicker: true,        // 路径 B（预约 TA 进来）人已定 → false，只显示 TA 的时段 + 「换人」入口
     slotSections: [],        // [{ key, label, open, okCount, slots: [{ time, ok }] }]
     gridEmpty: false,        // 当天（按当前所选的人）排不下所选项目
+    gridLoading: false,      // 云模式拉档期期间：显示加载态而不是空白（切日期不再像卡死）
     selectedTime: '',
     endTime: '',
     autoAssigned: false,     // 本次化妆师是否由「任意化妆师」自动分配
@@ -109,6 +110,10 @@ Page({
     // 初始步骤：已带入服务就直接到选时间
     initial.step = (initial.selectedServiceIds || []).length > 0 ? 2 : 1;
     this.setData(initial);
+    // 云函数冷启动要几百毫秒~1s：进页面就先空打一次，把这段耗时摊在用户选项目期间，
+    // 等真正切到选时间那步时函数已是热的（官方《首屏渲染优化》§5「提前发起数据请求」同思路）
+    if (app.isCloudData()) app.loadSchedules().catch(() => {});
+
     // 🔴 直达入口（立即预约/预约TA）落在第 2 步时必须建档期视图——
     // 只有 goStep(2) 会触发 loadGrid，onLoad 直接 setData step 不会（review 抓出的 P0：
     // 直达进来时段区全空且无空态提示）。
@@ -211,7 +216,9 @@ Page({
     // 云模式：占用数据必须来自服务端 occupancy——listBookings 默认只回本人订单，
     // 用它画档期会把别人占的格画成可约（review F4）。失败时退化用本地缓存并提示。
     if (app.isCloudData()) {
-      // 排班与占用都必须来自服务端：排班存云后 storage 不再是权威源
+      // 排班与占用都必须来自服务端：排班存云后 storage 不再是权威源。
+      // 期间显示加载态、保留旧网格不清空——否则切日期时整片区域闪白，观感像卡死。
+      this.setData({ gridLoading: true });
       return Promise.all([
         app.callData('listBookings', { scope: 'occupancy', date: date.date }),
         app.loadSchedules()
@@ -226,7 +233,8 @@ Page({
         .catch(() => {
           util.showToast('档期加载失败，显示的可能不准，请重试');
           this.buildGridFrom(app.globalData.bookings, date);
-        });
+        })
+        .then(() => this.setData({ gridLoading: false }));
     }
 
     // 本地模式：先清理超时未支付订单，避免过期单继续占着档期

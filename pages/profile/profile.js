@@ -19,8 +19,11 @@ Page({
 
   onShow() {
     const isBoss = app.isBoss();
-    app.loadBookings().then(() => this.renderCounts(isBoss))
-      .catch(() => this.renderCounts(isBoss));   // 拉取失败也渲染菜单，计数用缓存
+    // 先用缓存渲染（菜单与计数立刻可见），云数据回来再刷一次
+    this.renderCounts(isBoss);
+    app.loadBookings()
+      .then(() => this.renderCounts(app.isBoss()))
+      .catch(() => {});
   },
 
   renderCounts(isBoss) {

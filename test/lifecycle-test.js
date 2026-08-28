@@ -924,6 +924,28 @@ async function main() {
       assertTrue('店长有显式「开启接单提醒」入口', pf.indexOf("page: 'subscribe'") >= 0 && pf.indexOf('requestSubscribeMessage') >= 0, '缺少点击入口');
     }
 
+    // 4.7) 跳转性能：页面必须先用缓存渲染、云数据回来再刷，
+    //      把 setData 放在 then 里 = 冷启动那 0.5~1s 白屏（2026-08-28 用户报「跳转卡顿」）
+    {
+      const od = read('pages/orders/orders.js');
+      const sIdx = od.indexOf('onShow() {');
+      const onShowBody = od.slice(sIdx, sIdx + 400);
+      assertTrue('orders.onShow 先渲染缓存再拉云数据',
+        onShowBody.indexOf('this.setData(') >= 0 && onShowBody.indexOf('this.setData(') < onShowBody.indexOf('app.loadBookings()'),
+        '渲染仍在 then 里，冷启动会白屏');
+      const pf = read('pages/profile/profile.js');
+      const pfBody = pf.slice(pf.indexOf('onShow()'), pf.indexOf('renderCounts(isBoss) {'));
+      assertTrue('profile.onShow 先渲染缓存', pfBody.indexOf('this.renderCounts(isBoss);') < pfBody.indexOf('app.loadBookings()'), '渲染仍在 then 里');
+      const bk2 = read('pages/booking/booking.js');
+      assertTrue('booking 切档期有加载态（不闪白）', bk2.indexOf('gridLoading: true') >= 0 && read('pages/booking/booking.wxml').indexOf('grid-loading') >= 0, '缺加载态');
+      assertTrue('booking onLoad 预热云函数', bk2.indexOf('app.loadSchedules().catch(() => {})') >= 0, '未预热，切到选时间那步会撞冷启动');
+      const aj = read('app.js');
+      assertTrue('排班一次会话内缓存复用', aj.indexOf('_schedulesLoaded') >= 0, '每次进页面都重拉排班');
+      assertTrue('并发云调用合流', aj.indexOf('_bookingsPending') >= 0 && aj.indexOf('_schedulesPending') >= 0, '重复请求未合流');
+      const sc = read('pages/schedule/schedule.js');
+      assertTrue('排班页数据未就绪时禁止关时段（保护不静默失效）', sc.indexOf('this.dataReady') >= 0, '先渲染后刷新会让已约保护出现窗口期');
+    }
+
     // 5) 官方《内存优化》§5.1：booking 页延时跳转在 onUnload 里清理
     assertTrue('booking 页 onUnload 清理定时器', bk.indexOf('onUnload') >= 0 && bk.indexOf('clearTimeout') >= 0, '定时器无清理，页面销毁后仍会执行跳转');
 

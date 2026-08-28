@@ -23,10 +23,22 @@ Page({
   // 角色与订单列表合并为一次 setData
   // （官方《合理使用 setData》§2「对连续的 setData 调用尽可能的进行合并」）。
   onShow() {
+    this.topUpBossQuota();
     // loadBookings 返回 Promise（云模式为异步拉取），渲染放在 then 里
     app.loadBookings().then(() => {
       this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
     }).catch((err) => util.showToast(err.message || '订单加载失败'));
+  },
+
+  /**
+   * 店长「新订单提醒」授权攒次数：一次授权只能发一条，老板每次进订单页静默请求一次。
+   * 第一次弹窗时勾选「总是保持以上选择」后，之后调用不再弹窗、静默 +1 次配额。
+   */
+  topUpBossQuota() {
+    const config = require('../../config.js');
+    const tmpl = config.subscribeTmpl && config.subscribeTmpl.newOrder;
+    if (!tmpl || !app.isBoss() || !wx.requestSubscribeMessage) return;
+    wx.requestSubscribeMessage({ tmplIds: [tmpl], complete: () => {} });
   },
 
   loadBookings() {

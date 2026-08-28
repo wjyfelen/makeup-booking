@@ -15,6 +15,53 @@ const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
+// ===== 订阅消息模板（云函数控制台「环境变量」里配置，不用改代码） =====
+//   TMPL_NEW_ORDER：新订单提醒 → 店长（顾客支付定金时发）
+//   TMPL_CONFIRM  ：预约确认   → 顾客（店长接单时发）
+// 🔴 模板申请下来后：①控制台填这两个环境变量 ②按模板实际字段号改 buildNotifyData 的 key
+const TMPL_NEW_ORDER = process.env.TMPL_NEW_ORDER || ''
+const TMPL_CONFIRM = process.env.TMPL_CONFIRM || ''
+
+// 订阅消息字段值有长度限制（thing≤20 字符），超长截断
+function clip(str, n) {
+  const v = String(str || '')
+  return v.length > n ? v.slice(0, n - 1) + '…' : v
+}
+
+// 🔴 占位字段映射：thing1/time2/thing3 是常见组合，以实际选用的模板字段为准逐个改
+function buildNotifyData(order) {
+  return {
+    thing1: { value: clip(order.services && order.services.length ? order.services.map(x => x.name).join('+') : '美妆服务', 20) },
+    time2: { value: order.date + ' ' + order.startTime },
+    thing3: { value: clip(order.artistName || '拾妆', 20) }
+  }
+}
+
+/**
+ * 发订阅消息。失败只记日志不抛错——通知发不出去不能影响订单流转
+ * （一次授权只能发一条，次数不够时微信会返回 43101，属预期）。
+ */
+async function sendNotify(templateId, toOpenid, order) {
+  if (!templateId || !toOpenid) return
+  try {
+    await cloud.openapi.subscribeMessage.send({
+      touser: toOpenid,
+      templateId: templateId,
+      page: 'pages/orders/orders',
+      data: buildNotifyData(order),
+      miniprogramState: 'trial'   // 🔴 正式发布后改 'formal'
+    })
+  } catch (e) {
+    console.log('订阅消息未发出（不影响订单）:', templateId, e.errCode || e.errMsg || e.message)
+  }
+}
+
+async function bossOpenid() {
+  const res = await db.collection('users').where({ role: 'boss' }).get()
+  const rec = res.data && res.data[0]
+  return rec ? rec._openid : ''
+}
+
 // 与 config.js deposit.cancelDeadlineHours 一致；由单测守护
 const CANCEL_DEADLINE_HOURS = 2
 
@@ -84,11 +131,15 @@ exports.main = async (event) => {
     patch.status = 'pending'
     // 记录收款方式，退款按它决定真退还是模拟退（只认两个枚举值）
     patch.payMode = event.payMode === 'cloud' ? 'cloud' : 'simulate'
+    // 新订单提醒 → 店长（异步失败不影响支付落库）
+    await sendNotify(TMPL_NEW_ORDER, await bossOpenid(), Object.assign({}, order, patch))
 
   } else if (action === 'accept') {
     if (!boss) return { code: -1, msg: '仅老板可接单' }
     if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可接单' }
     patch.status = 'confirmed'
+    // 预约确认 → 顾客
+    await sendNotify(TMPL_CONFIRM, order._openid, Object.assign({}, order, patch))
 
   } else if (action === 'complete') {
     if (!owner && !boss) return { code: -1, msg: '无权操作该订单' }

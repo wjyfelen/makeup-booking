@@ -20,6 +20,16 @@ module.exports = {
   // 4. 上线切换开关（PRD 3.9：开通微信支付商户号后改 1 个开关即切换真实收款）
   useCloudPay: false,
 
+  // 4.5 订阅消息模板 ID（mp.weixin.qq.com「订阅消息」申请后填入；空 = 跳过授权弹窗）
+  //   confirm  发给顾客的「预约确认」——下单支付前请求一次授权，正好对应发一条
+  //   newOrder 发给店长的「新订单提醒」——老板模式打开订单页时静默请求，攒授权次数
+  //             （店长第一次授权时勾选「总是保持以上选择」，之后不再弹窗）
+  //   ⚠️ 云函数侧同名模板 ID 配在 updateBooking 的环境变量 TMPL_CONFIRM / TMPL_NEW_ORDER
+  subscribeTmpl: {
+    confirm: '',
+    newOrder: ''
+  },
+
   // 5. 定金与退款规则（PRD 5.3 / 5.4）
   deposit: {
     amount: 50,               // 定金金额（元），固定 ¥50，服务尾款到店付

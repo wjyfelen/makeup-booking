@@ -3,7 +3,9 @@
 const state = {
   openid: 'o-customer-1',      // 当前调用者，测试里切换
   collections: {},             // name -> [doc]
-  callFunctionHandler: null    // 云函数内部再调云函数（refund）时的路由
+  callFunctionHandler: null,   // 云函数内部再调云函数（refund）时的路由
+  sentMessages: [],            // subscribeMessage.send 的调用记录
+  sendShouldFail: false        // 模拟 43101（授权次数不足）
 };
 let seq = 0;
 
@@ -37,6 +39,15 @@ const dbApi = {
 
 module.exports = {
   init() {},
+  openapi: {
+    subscribeMessage: {
+      send: async (opts) => {
+        state.sentMessages.push(opts);
+        if (state.sendShouldFail) { const e = new Error('rid'); e.errCode = 43101; throw e; }
+        return { errCode: 0 };
+      }
+    }
+  },
   DYNAMIC_CURRENT_ENV: 'test-env',
   getWXContext() { return { OPENID: state.openid }; },
   database() { return dbApi; },

@@ -1067,6 +1067,74 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试35: 订阅消息（支付→通知店长 / 接单→通知顾客 / 失败不影响流转）=====
+  console.log('\n测试35: 订阅消息');
+  {
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    const sdk = require('./wx-server-sdk-stub.js');
+    // 环境变量在模块加载时读取 → 设好后重新加载 updateBooking
+    process.env.TMPL_NEW_ORDER = 'TMPL_BOSS_X';
+    process.env.TMPL_CONFIRM = 'TMPL_CUST_Y';
+    delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+    const updateBooking = require('../cloudfunctions/updateBooking/index.js');
+    delete require.cache[require.resolve('../cloudfunctions/createBooking/index.js')];
+    const createBooking = require('../cloudfunctions/createBooking/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    st.collections.bookings = [];
+    st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+    st.sentMessages = []; st.sendShouldFail = false;
+
+    st.openid = 'o-cust-n1';
+    const o = (await createBooking.main({
+      serviceIds: [9], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: '2099-09-01', dateLabel: '9月1日 周二', startTime: '10:00', remark: ''
+    })).order;
+
+    let r = await updateBooking.main({ id: o.id, action: 'pay', payMode: 'simulate' });
+    assertTrue('支付成功', r.code === 0, r.msg);
+    assertTrue('支付后给店长发新订单提醒', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages));
+    assertTrue('通知带项目与时间字段', st.sentMessages[0].data.thing1.value.indexOf('日常淡妆') >= 0 && st.sentMessages[0].data.time2.value === '2099-09-01 10:00', JSON.stringify(st.sentMessages[0].data));
+
+    st.openid = 'o-boss';
+    r = await updateBooking.main({ id: o.id, action: 'accept' });
+    assertTrue('接单成功', r.code === 0, r.msg);
+    assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 2 && st.sentMessages[1].touser === 'o-cust-n1' && st.sentMessages[1].templateId === 'TMPL_CUST_Y', JSON.stringify(st.sentMessages[1] || null));
+
+    // 43101（授权次数不足）不影响订单流转
+    st.openid = 'o-cust-n2';
+    const o2 = (await createBooking.main({
+      serviceIds: [3], artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
+      date: '2099-09-01', dateLabel: '9月1日 周二', startTime: '14:00', remark: ''
+    })).order;
+    st.sendShouldFail = true;
+    r = await updateBooking.main({ id: o2.id, action: 'pay', payMode: 'simulate' });
+    assertTrue('通知发送失败（43101）不影响支付落库', r.code === 0 && r.order.status === 'pending', r.msg);
+    st.sendShouldFail = false;
+
+    // 未配置模板（环境变量为空）时不发也不报错
+    delete process.env.TMPL_NEW_ORDER;
+    delete process.env.TMPL_CONFIRM;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+    const ub2 = require('../cloudfunctions/updateBooking/index.js');
+    Module._resolveFilename = origResolve;
+    const sentBefore = st.sentMessages.length;
+    st.openid = 'o-boss';
+    r = await ub2.main({ id: o2.id, action: 'accept' });
+    assertTrue('未配置模板：不发通知、流转正常', r.code === 0 && st.sentMessages.length === sentBefore, `sent=${st.sentMessages.length}`);
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

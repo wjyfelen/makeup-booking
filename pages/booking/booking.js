@@ -398,6 +398,21 @@ Page({
   },
 
   doPay(order) {
+    // 支付前请求一次「预约确认」订阅授权（一次授权发一条，正好对应接单时那条通知）。
+    // 拒绝/未配置模板都不拦支付——通知是增值，不是门槛。
+    this.askSubscribe(() => this.doPayInner(order));
+  },
+
+  askSubscribe(next) {
+    const tmpl = config.subscribeTmpl && config.subscribeTmpl.confirm;
+    if (!tmpl || !wx.requestSubscribeMessage) { next(); return; }
+    wx.requestSubscribeMessage({
+      tmplIds: [tmpl],
+      complete: () => next()   // 同意/拒绝/报错一律继续支付
+    });
+  },
+
+  doPayInner(order) {
     util.showLoading('拉起支付中...');
     app.payDeposit(order.id)
       .then(() => {

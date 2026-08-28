@@ -15,51 +15,83 @@ const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 
-// ===== 订阅消息模板（云函数控制台「环境变量」里配置，不用改代码） =====
-//   TMPL_NEW_ORDER：新订单提醒 → 店长（顾客支付定金时发）
-//   TMPL_CONFIRM  ：预约确认   → 顾客（店长接单时发）
-// 🔴 模板申请下来后：①控制台填这两个环境变量 ②按模板实际字段号改 buildNotifyData 的 key
-const TMPL_NEW_ORDER = process.env.TMPL_NEW_ORDER || ''
-const TMPL_CONFIRM = process.env.TMPL_CONFIRM || ''
+// ===== 订阅消息 =====
+// 模板 ID 与字段编号来自 mp.weixin.qq.com「我的模板」（2026-08-28 经
+// subscribeMessage.getTemplateList 实拉核对，非人工抄录）：
+//
+//   新订单提醒 → 店长  Ty2X-qPcz...
+//     character_string1 订单号 | thing2 商品信息 | thing8 姓名 | time11 预约时间 | thing12 预约店铺
+//   预约提醒（确认）→ 顾客  DpsmSvot...
+//     thing31 客户姓名 | time2 预约时间 | thing7 预约项目 | phrase11 预约状态 | thing18 预约老师
+//
+// 🔴 云调用必须在云函数 config.json 声明 permissions.openapi（否则报 -604101，
+//    权限有 10 分钟缓存）——本函数已声明 subscribeMessage.send。
+// 环境变量可覆盖模板 ID（换模板不必改代码）。
+const TMPL_NEW_ORDER = process.env.TMPL_NEW_ORDER || 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0'
+const TMPL_CONFIRM = process.env.TMPL_CONFIRM || 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw'
+// 正式发布后改 'formal'；体验版/开发版分别 'trial' / 'developer'
+const MP_STATE = process.env.MP_STATE || 'trial'
+const SHOP_NAME = '拾妆'
 
-// 订阅消息字段值有长度限制（thing≤20 字符），超长截断
+// thing 类型限 20 字符、phrase 限 5 个汉字，超长会被微信判参数错误（47003）
 function clip(str, n) {
   const v = String(str || '')
   return v.length > n ? v.slice(0, n - 1) + '…' : v
 }
 
-// 🔴 占位字段映射：thing1/time2/thing3 是常见组合，以实际选用的模板字段为准逐个改
-function buildNotifyData(order) {
+/** 订单里的项目名拼成一串，如「日常淡妆+修眉」 */
+function servicesText(order) {
+  const list = (order.services || []).map(x => x.name).filter(Boolean)
+  return list.length ? list.join('+') : '美妆服务'
+}
+
+/** 状态码 → 顾客看得懂的短语（phrase 限 5 汉字） */
+function statusPhrase(status) {
+  const map = { unpaid: '待支付', pending: '待确认', confirmed: '已确认', completed: '已完成', cancelled: '已取消' }
+  return map[status] || '已更新'
+}
+
+/** 新订单提醒（→ 店长）字段 */
+function dataNewOrder(order) {
   return {
-    thing1: { value: clip(order.services && order.services.length ? order.services.map(x => x.name).join('+') : '美妆服务', 20) },
+    character_string1: { value: clip(order.id, 32) },
+    thing2: { value: clip(servicesText(order), 20) },
+    thing8: { value: clip(order.artistName || '顾客', 20) },
+    time11: { value: order.date + ' ' + order.startTime },
+    thing12: { value: SHOP_NAME }
+  }
+}
+
+/** 预约提醒/确认（→ 顾客）字段 */
+function dataConfirm(order) {
+  return {
+    thing31: { value: clip(order.customerName || '您', 20) },
     time2: { value: order.date + ' ' + order.startTime },
-    thing3: { value: clip(order.artistName || '拾妆', 20) }
+    thing7: { value: clip(servicesText(order), 20) },
+    phrase11: { value: statusPhrase(order.status) },
+    thing18: { value: clip(order.artistName || SHOP_NAME, 20) }
   }
 }
 
 /**
  * 发订阅消息。失败只记日志不抛错——通知发不出去不能影响订单流转
- * （一次授权只能发一条，次数不够时微信会返回 43101，属预期）。
+ * （常见：43101 用户没授权/次数用尽、47003 字段格式不符，都属预期内）。
  */
-async function sendNotify(templateId, toOpenid, order) {
+async function sendNotify(templateId, toOpenid, data) {
   if (!templateId || !toOpenid) return
   try {
     await cloud.openapi.subscribeMessage.send({
       touser: toOpenid,
       templateId: templateId,
       page: 'pages/orders/orders',
-      data: buildNotifyData(order),
-      miniprogramState: 'trial'   // 🔴 正式发布后改 'formal'
+      data: data,
+      miniprogramState: MP_STATE
     })
   } catch (e) {
     console.log('订阅消息未发出（不影响订单）:', templateId, e.errCode || e.errMsg || e.message)
   }
 }
 
-/**
- * 全部店长的 openid。支持多店长（店主 + 调试账号 / 合伙人），新订单提醒群发给每一位。
- * 原实现只取 data[0]，多店长时只有一个人收到通知（2026-08-28 修）。
- */
 async function bossOpenids() {
   const out = []
   for (let i = 0; i < 10; i++) {   // 分页兜底，店长数量远小于 100
@@ -151,7 +183,7 @@ exports.main = async (event) => {
     // 新订单提醒 → 全部店长（异步失败不影响支付落库）
     const notifyOrder = Object.assign({}, order, patch)
     for (const openid of await bossOpenids()) {
-      await sendNotify(TMPL_NEW_ORDER, openid, notifyOrder)
+      await sendNotify(TMPL_NEW_ORDER, openid, dataNewOrder(notifyOrder))
     }
 
   } else if (action === 'accept') {
@@ -159,7 +191,7 @@ exports.main = async (event) => {
     if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可接单' }
     patch.status = 'confirmed'
     // 预约确认 → 顾客
-    await sendNotify(TMPL_CONFIRM, order._openid, Object.assign({}, order, patch))
+    await sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(Object.assign({}, order, patch)))
 
   } else if (action === 'complete') {
     if (!owner && !boss) return { code: -1, msg: '无权操作该订单' }

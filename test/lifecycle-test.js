@@ -1165,12 +1165,24 @@ async function main() {
     let r = await updateBooking.main({ id: o.id, action: 'pay', payMode: 'simulate' });
     assertTrue('支付成功', r.code === 0, r.msg);
     assertTrue('支付后给全部店长发新订单提醒（多店长）', st.sentMessages.length === 2 && st.sentMessages.map(m => m.touser).sort().join(',') === 'o-boss,o-boss2' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages.map(m => m.touser)));
-    assertTrue('通知带项目与时间字段', st.sentMessages[0].data.thing1.value.indexOf('日常淡妆') >= 0 && st.sentMessages[0].data.time2.value === TMR35 + ' 10:00', JSON.stringify(st.sentMessages[0].data));
+    // 字段编号来自「我的模板」实拉核对（新订单提醒：character_string1/thing2/thing8/time11/thing12）
+    const d0 = st.sentMessages[0].data;
+    assertTrue('新订单通知：商品信息=项目名', d0.thing2.value.indexOf('日常淡妆') >= 0, JSON.stringify(d0));
+    assertTrue('新订单通知：预约时间字段编号正确', d0.time11.value === TMR35 + ' 10:00', JSON.stringify(d0.time11));
+    assertTrue('新订单通知：订单号走 character_string1', d0.character_string1.value === o.id, JSON.stringify(d0.character_string1));
+    assertTrue('新订单通知：店铺名固定', d0.thing12.value === '拾妆', JSON.stringify(d0.thing12));
 
     st.openid = 'o-boss';
     r = await updateBooking.main({ id: o.id, action: 'accept' });
     assertTrue('接单成功', r.code === 0, r.msg);
     assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 3 && st.sentMessages[2].touser === 'o-cust-n1' && st.sentMessages[2].templateId === 'TMPL_CUST_Y', JSON.stringify(st.sentMessages.map(m => m.touser)));
+    // 预约提醒字段：thing31/time2/thing7/phrase11/thing18；phrase 限 5 汉字
+    const d2 = st.sentMessages[2].data;
+    assertTrue('确认通知：预约项目走 thing7', d2.thing7.value.indexOf('日常淡妆') >= 0, JSON.stringify(d2));
+    assertTrue('确认通知：状态短语=已确认', d2.phrase11.value === '已确认', JSON.stringify(d2.phrase11));
+    assertTrue('确认通知：状态短语不超 5 字（微信 phrase 限制）', d2.phrase11.value.length <= 5, `len=${d2.phrase11.value.length}`);
+    assertTrue('确认通知：预约老师走 thing18', d2.thing18.value === '涵涵', JSON.stringify(d2.thing18));
+    assertTrue('确认通知：时间走 time2', d2.time2.value === TMR35 + ' 10:00', JSON.stringify(d2.time2));
 
     // 43101（授权次数不足）不影响订单流转
     st.openid = 'o-cust-n2';
@@ -1183,7 +1195,7 @@ async function main() {
     assertTrue('通知发送失败（43101）不影响支付落库', r.code === 0 && r.order.status === 'pending', r.msg);
     st.sendShouldFail = false;
 
-    // 未配置模板（环境变量为空）时不发也不报错
+    // 环境变量删掉后回落到代码里的真实模板 ID（换模板只改环境变量，不必改代码）
     delete process.env.TMPL_NEW_ORDER;
     delete process.env.TMPL_CONFIRM;
     Module._resolveFilename = function (request, ...rest) {
@@ -1196,7 +1208,9 @@ async function main() {
     const sentBefore = st.sentMessages.length;
     st.openid = 'o-boss';
     r = await ub2.main({ id: o2.id, action: 'accept' });
-    assertTrue('未配置模板：不发通知、流转正常', r.code === 0 && st.sentMessages.length === sentBefore, `sent=${st.sentMessages.length}`);
+    assertTrue('环境变量缺失时回落到默认模板 ID，流转正常', r.code === 0 && st.sentMessages.length === sentBefore + 1
+      && st.sentMessages[sentBefore].templateId === 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',
+      JSON.stringify(st.sentMessages[sentBefore] || null));
   }
   console.log('');
 

@@ -26,8 +26,8 @@ module.exports = {
   //             （店长第一次授权时勾选「总是保持以上选择」，之后不再弹窗）
   //   ⚠️ 云函数侧同名模板 ID 配在 updateBooking 的环境变量 TMPL_CONFIRM / TMPL_NEW_ORDER
   subscribeTmpl: {
-    confirm: '',
-    newOrder: ''
+    confirm: 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',   // 预约提醒 → 顾客
+    newOrder: 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0'   // 新订单提醒 → 店长
   },
 
   // 5. 定金与退款规则（PRD 5.3 / 5.4）

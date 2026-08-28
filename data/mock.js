@@ -1,13 +1,15 @@
 // data/mock.js - 数据层（严格按 PRD v1.1 定金制）
-// 18 项服务（含原价/评分/销量/服务内容/温馨提示）+ 7 个分类（含全部）+ 34 个半小时时段（07:00~24:00）+ 4 位化妆师
+// 18 项服务（含原价/评分/销量/服务内容/温馨提示）+ 7 个分类（含全部）+ 48 个半小时时段（00:00~24:00 全时段）+ 4 位化妆师
 
 // ===== 时段常量 =====
-// ===== 时段模型：07:00~24:00，30 分钟一格，共 34 格 =====
+// ===== 时段模型：00:00~24:00 全时段，30 分钟一格，共 48 格 =====
 // 区间末端 24:00 是最后一格（23:30~24:00）的结束时刻，因此起始格到 23:30。
-// 07:00 起是为了覆盖新娘早妆（价目表注明 07:00~08:00 套餐外加价）。
+// 全时段开放（2026-08-28 用户拍板）：新娘妆常有凌晨 4~5 点起妆，不做营业时间硬限制；
+// 实际可约与否一律由化妆师排班决定（默认排班不开凌晨，店长按需自行开）。
 const SLOT_MINUTES = 30;
-const SLOT_START_HOUR = 7;
+const SLOT_START_HOUR = 0;
 const SLOT_END_HOUR = 24;
+const DAWN_HOUR = 6;         // 凌晨/上午分界
 const NOON_HOUR = 12;        // 上午/下午分界
 const EVENING_HOUR = 18;     // 下午/晚间分界
 const MINUTES_PER_HOUR = 60;
@@ -42,17 +44,19 @@ function slotsFromDuration(duration) {
 }
 
 // 按段分组（上午 / 下午 / 晚间）
-// 按段分组（上午 07:00~12:00 / 下午 12:00~18:00 / 晚间 18:00~24:00）
-// 一天 34 格在手机上一屏点不过来，排班页按这三段分组展示
+// 按段分组（凌晨 00:00~06:00 / 上午 06:00~12:00 / 下午 12:00~18:00 / 晚间 18:00~24:00）
+// 一天 48 格在手机上一屏点不过来，按四段分组展示
+const DAWN_MINUTES = DAWN_HOUR * MINUTES_PER_HOUR;
 const NOON_MINUTES = NOON_HOUR * MINUTES_PER_HOUR;
 const EVENING_MINUTES = EVENING_HOUR * MINUTES_PER_HOUR;
-const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) < NOON_MINUTES);
+const SLOT_DAWN = SLOT_ALL.filter(s => slotToMinutes(s) < DAWN_MINUTES);
+const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) >= DAWN_MINUTES && slotToMinutes(s) < NOON_MINUTES);
 const SLOT_PM = SLOT_ALL.filter(s => slotToMinutes(s) >= NOON_MINUTES && slotToMinutes(s) < EVENING_MINUTES);
 const SLOT_EVE = SLOT_ALL.filter(s => slotToMinutes(s) >= EVENING_MINUTES);
 
-// v4：时段模型由「1 小时 12 格 09:00~20:00」改为「30 分钟 34 格 07:00~24:00」，
-// 旧缓存里存的是整点字符串，与新格位不兼容，必须换 key 隔离。
-const SCHEDULE_KEY = 'artistSchedules_v4';
+// v5：时段模型由「30 分钟 34 格 07:00~24:00」扩为「30 分钟 48 格 00:00~24:00」。
+// 旧缓存的格位集合不同（缺凌晨 12 格），换 key 隔离，避免旧数据被当完整排班用。
+const SCHEDULE_KEY = 'artistSchedules_v5';
 
 // ===== 分类（6 大场景分类，PRD 3.1）=====
 const categories = [
@@ -260,7 +264,7 @@ const artists = [
   }
 ];
 
-// ===== 默认排班（周一~周日 × 07:00~24:00 全时段开放，休息日由老板指定）=====
+// ===== 默认排班（周一~周日；可排范围 00:00~24:00 全 48 格，休息日与凌晨由店长自行开）=====
 function makeDefaultSchedule(dayMap) {
   const s = {};
   for (let d = 0; d <= 6; d++) {
@@ -269,13 +273,16 @@ function makeDefaultSchedule(dayMap) {
   return s;
 }
 
-// 默认排班：全员周一~周日 全时段开放。
-// 休息日不固定，由老板在「排班管理」页按人按天指定（PRD 3.8 / 5.1）。
-// 这里不再预设任何休息日——原实现按星期硬编码休息日，且键值（0 = 周日）与注释表述不一致，
-// 出现「注释写周一休息、实际周日约不到人」，顾客会莫名约不上。
+// 默认排班：周一~周日 06:00 之后全开；**凌晨（00:00~06:00）默认不开**。
+// 可排范围已扩到全 48 格（用户要求），但凌晨属特殊场景（新娘早妆），
+// 默认放开会让顾客半夜就能约上、店长被动接单——由店长在「排班管理」里按需开。
+// 休息日同样不预设，由店长按人按天指定（PRD 3.8 / 5.1）。
+// 原实现按星期硬编码休息日且键值（0 = 周日）与注释不一致，导致「顾客莫名约不上」。
+const DEFAULT_OPEN_SLOTS = SLOT_ALL.filter(t => slotToMinutes(t) >= DAWN_MINUTES);
 const ALL_OPEN = {
-  0: SLOT_ALL.slice(), 1: SLOT_ALL.slice(), 2: SLOT_ALL.slice(), 3: SLOT_ALL.slice(),
-  4: SLOT_ALL.slice(), 5: SLOT_ALL.slice(), 6: SLOT_ALL.slice()
+  0: DEFAULT_OPEN_SLOTS.slice(), 1: DEFAULT_OPEN_SLOTS.slice(), 2: DEFAULT_OPEN_SLOTS.slice(),
+  3: DEFAULT_OPEN_SLOTS.slice(), 4: DEFAULT_OPEN_SLOTS.slice(), 5: DEFAULT_OPEN_SLOTS.slice(),
+  6: DEFAULT_OPEN_SLOTS.slice()
 };
 const scheduleHanhan = makeDefaultSchedule(ALL_OPEN);
 const scheduleXiaomin = makeDefaultSchedule(ALL_OPEN);
@@ -369,6 +376,19 @@ function saveArtistSchedule(artistId, schedule) {
   const cache = loadScheduleCache();
   cache[artistId] = schedule;
   wx.setStorageSync(SCHEDULE_KEY, cache);
+}
+
+/**
+ * 注入云端排班（云模式：schedules 云函数拉回来后调用）。
+ * 之后 getArtistSchedule 走内存，不再读 storage——云模式下 storage 不是权威源。
+ * @param {Object} map { artistId: { '0'..'6': [时段] } }
+ */
+function setScheduleCache(map) {
+  scheduleCache = {};
+  artists.forEach(a => {
+    scheduleCache[a.id] = (map && map[a.id] && Object.keys(map[a.id]).length) ? map[a.id] : a.schedule;
+  });
+  return scheduleCache;
 }
 
 /** 仅供测试重置模块缓存——生产代码不要调用 */
@@ -545,11 +565,13 @@ module.exports = {
   banners,
   shopInfo,
   SLOT_ALL,
+  SLOT_DAWN,
   SLOT_AM,
   SLOT_PM,
   SLOT_EVE,
   SCHEDULE_KEY,
   initScheduleCache,
+  setScheduleCache,
   resetScheduleCache,
   getArtistSchedule,
   saveArtistSchedule,

@@ -17,6 +17,7 @@ Page({
     artists: mock.artists,
     selectedArtistId: null,
     selectedDay: 1,
+    slotsDAWN: mock.SLOT_DAWN,
     slotsAM: mock.SLOT_AM,
     slotsPM: mock.SLOT_PM,
     slotsEVE: mock.SLOT_EVE,
@@ -44,17 +45,22 @@ Page({
     }
     // 云模式下订单是异步拉的：不等它，bookedMap 会是空表，「该时段已有预约」的
     // 关闭保护会静默消失（review F10）。local 模式 loadBookings 同步返回，无感知。
-    app.loadBookings()
-      .catch(() => {})
+    Promise.all([app.loadBookings().catch(() => {}), app.loadSchedules().catch(() => {})])
       .then(() => this.selectArtist(mock.artists[0].id, new Date().getDay()));
   },
 
   onShow() {
     if (!app.isBoss()) return;
     if (!this.data.selectedArtistId) return;
-    app.loadBookings()
-      .catch(() => {})
-      .then(() => this.refreshDay(this.data.selectedDay));
+    Promise.all([app.loadBookings().catch(() => {}), app.loadSchedules().catch(() => {})])
+      .then(() => {
+        // 云端排班可能被另一台设备改过，切回本页要按最新的重画
+        this.scheduleMap = mock.getArtistSchedule(this.data.selectedArtistId);
+        this.setData(Object.assign(
+          { weekSummary: this.buildWeekSummary(this.scheduleMap, this.data.selectedDay) },
+          this.buildDayPatch(this.scheduleMap, this.data.selectedDay, this.data.selectedArtistId)
+        ));
+      });
   },
 
   onArtistTap(e) {
@@ -150,9 +156,26 @@ Page({
   },
 
   // 点击时段：已约时段需二次确认
+  /** 是否凌晨格（00:00~06:00）——默认不开，开放要二次确认 */
+  isDawnSlot(time) {
+    return mock.SLOT_DAWN.indexOf(time) >= 0;
+  },
+
   onSlotTap(e) {
     const time = e.currentTarget.dataset.time;
     const willOpen = !this.data.slotStates[time];
+    // 开放凌晨格 = 对全网放开半夜可约，误触代价高，要店长明确确认（2026-08-28 用户要求）
+    if (willOpen && this.isDawnSlot(time)) {
+      wx.showModal({
+        title: '开放凌晨时段？',
+        content: '开放 ' + time + ' 后，顾客可直接预约该时段（常见于新娘早妆）。\n确认要开放吗？',
+        confirmText: '确认开放',
+        cancelText: '不开放',
+        confirmColor: '#A2664A',
+        success: (res) => { if (res.confirm) this.toggleSlot(time, true); }
+      });
+      return;
+    }
     if (!willOpen && this.data.bookedMap[time]) {
       wx.showModal({
         title: '该时段已有预约',
@@ -173,11 +196,29 @@ Page({
     this.setData({ slotStates, dayOpenCount: count, hasDraft: true });
   },
 
-  // 全天开放
+  /**
+   * 全天开放：默认只开 06:00 之后（与默认排班同口径），凌晨要单独确认再追加。
+   * 原实现一把开满 48 格，等于悄悄放开半夜——凌晨的开放必须是店长的显式决定。
+   */
   onOpenAll() {
-    const slotStates = {};
-    mock.SLOT_ALL.forEach(t => { slotStates[t] = true; });
-    this.setData({ slotStates, dayOpenCount: mock.SLOT_ALL.length, hasDraft: true });
+    const openDay = () => {
+      const slotStates = {};
+      mock.SLOT_ALL.forEach(t => { slotStates[t] = !this.isDawnSlot(t); });
+      this.setData({ slotStates, dayOpenCount: mock.SLOT_ALL.length - mock.SLOT_DAWN.length, hasDraft: true });
+    };
+    const openAllIncludingDawn = () => {
+      const slotStates = {};
+      mock.SLOT_ALL.forEach(t => { slotStates[t] = true; });
+      this.setData({ slotStates, dayOpenCount: mock.SLOT_ALL.length, hasDraft: true });
+    };
+    wx.showModal({
+      title: '全天可约',
+      content: '是否连凌晨 00:00~06:00 一起开放？\n（凌晨常用于新娘早妆，不开则只放开 06:00 之后）',
+      confirmText: '含凌晨',
+      cancelText: '仅 06:00 后',
+      confirmColor: '#A2664A',
+      success: (res) => { if (res.confirm) openAllIncludingDawn(); else openDay(); }
+    });
   },
 
   // 清空（休息）
@@ -192,12 +233,16 @@ Page({
     if (!this.data.hasDraft) { util.showToast('排班没有改动'); return; }
     const schedule = Object.assign({}, this.scheduleMap);
     schedule[this.data.selectedDay] = mock.SLOT_ALL.filter(t => this.data.slotStates[t]);
-    mock.saveArtistSchedule(this.data.selectedArtistId, schedule);
-    this.scheduleMap = schedule;
-    this.setData({
-      hasDraft: false,
-      weekSummary: this.buildWeekSummary(schedule, this.data.selectedDay)
-    });
-    util.showToast('排班已保存，即时生效', 'success');
+    // 云模式写云函数（服务端校验店长身份与时段合法性）；失败不清 hasDraft，草稿留着可重试
+    app.saveSchedule(this.data.selectedArtistId, schedule)
+      .then(() => {
+        this.scheduleMap = schedule;
+        this.setData({
+          hasDraft: false,
+          weekSummary: this.buildWeekSummary(schedule, this.data.selectedDay)
+        });
+        util.showToast('排班已保存，即时生效', 'success');
+      })
+      .catch((err) => util.showToast(err.message || '保存失败，请重试'));
   }
 });

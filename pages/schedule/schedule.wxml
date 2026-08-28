@@ -25,16 +25,27 @@
     </view>
   </view>
 
-  <!-- 时段编辑（34 个半小时格，按上午/下午/晚间三段分组） -->
+  <!-- 时段编辑（48 个半小时格，按凌晨/上午/下午/晚间四段分组；凌晨默认不开，供早妆按需开） -->
   <view class="section">
     <view class="section-title-row">
       <view class="section-title">周{{['日','一','二','三','四','五','六'][selectedDay]}} 时段</view>
       <view class="day-count">{{dayOpenCount}}/{{slotTotal}}</view>
     </view>
 
-    <!-- 上午 07:00~12:00 -->
+    <!-- 凌晨 00:00~06:00（新娘早妆用，默认不开） -->
     <view class="slot-group">
-      <view class="slot-group-title">上午 07:00~12:00</view>
+      <view class="slot-group-title">凌晨 00:00~06:00 <text class="slot-group-hint">早妆按需开</text></view>
+      <view class="slot-grid">
+        <view wx:for="{{slotsDAWN}}" wx:key="*this" class="slot-item t-fast {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
+          <text class="slot-time">{{item}}</text>
+          <text class="booked-badge" wx:if="{{bookedMap[item]}}">已约</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 上午 06:00~12:00 -->
+    <view class="slot-group">
+      <view class="slot-group-title">上午 06:00~12:00</view>
       <view class="slot-grid">
         <view wx:for="{{slotsAM}}" wx:key="*this" class="slot-item t-fast {{slotStates[item] ? 'open' : 'closed'}} {{bookedMap[item] ? 'booked' : ''}}" data-time="{{item}}" bindtap="onSlotTap">
           <text class="slot-time">{{item}}</text>

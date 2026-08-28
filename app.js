@@ -94,6 +94,32 @@ App({
     wx.cloud.init({ env: config.cloudEnv || undefined, traceUser: true });
   },
 
+  // ===== 排班（上云方案第 3 步）=====
+  /**
+   * 载入排班。云模式从 schedules 云函数拉全量并注入 mock 内存缓存；
+   * 本地模式沿用 storage 惰性缓存（mock 内部处理）。
+   * @returns {Promise}
+   */
+  loadSchedules() {
+    if (!this.isCloudData()) return Promise.resolve(null);
+    return this.callData('schedules', { action: 'list' })
+      .then((r) => mock.setScheduleCache(r.schedules || {}));
+  },
+
+  /**
+   * 保存某化妆师一周排班。云模式写云函数（服务端校验店长身份与时段合法性）
+   * 并同步内存缓存；本地模式写 storage。
+   * @returns {Promise}
+   */
+  saveSchedule(artistId, week) {
+    if (!this.isCloudData()) {
+      mock.saveArtistSchedule(artistId, week);
+      return Promise.resolve({ saved: true });
+    }
+    return this.callData('schedules', { action: 'save', artistId: artistId, week: week })
+      .then((r) => { mock.saveArtistSchedule(artistId, week); return r; });
+  },
+
   // ===== 订单管理（PRD 3.6 / 4.4）=====
   /**
    * 载入订单。storage 只在首次读一次，之后直接用 globalData——

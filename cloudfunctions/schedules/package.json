@@ -1,0 +1,9 @@
+{
+  "name": "schedules",
+  "version": "1.0.0",
+  "description": "排班读写（列表公开 / 保存仅店长）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

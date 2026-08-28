@@ -21,7 +21,8 @@ const STEPS = [
 
 // 档期网格的分组（与 PRD 3.6.2 一致）
 const GRID_GROUPS = [
-  { key: 'am', label: '上午 07:00~12:00' },
+  { key: 'dawn', label: '凌晨 00:00~06:00' },
+  { key: 'am', label: '上午 06:00~12:00' },
   { key: 'pm', label: '下午 12:00~18:00' },
   { key: 'eve', label: '晚间 18:00~24:00' }
 ];
@@ -210,8 +211,12 @@ Page({
     // 云模式：占用数据必须来自服务端 occupancy——listBookings 默认只回本人订单，
     // 用它画档期会把别人占的格画成可约（review F4）。失败时退化用本地缓存并提示。
     if (app.isCloudData()) {
-      return app.callData('listBookings', { scope: 'occupancy', date: date.date })
-        .then((r) => {
+      // 排班与占用都必须来自服务端：排班存云后 storage 不再是权威源
+      return Promise.all([
+        app.callData('listBookings', { scope: 'occupancy', date: date.date }),
+        app.loadSchedules()
+      ])
+        .then(([r]) => {
           const occ = (r.occupancy || []).map(o => ({
             artistId: o.artistId, date: o.date, status: 'confirmed',
             startTime: o.startTime, totalSlotCount: o.totalSlotCount
@@ -272,7 +277,8 @@ Page({
   buildSlotSections(pickerId) {
     const cells = pickerId > 0 ? this._cellsByArtist[pickerId] : null;
     const sections = GRID_GROUPS.map(g => {
-      const slotList = g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE);
+      const slotList = g.key === 'dawn' ? mock.SLOT_DAWN
+        : (g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE));
       const slots = slotList.map(t => ({
         time: t,
         ok: cells ? cells[t] === CELL_OK : this._rowByTime[t].okCount > 0
@@ -280,7 +286,7 @@ Page({
       const okCount = slots.reduce((n, x) => n + (x.ok ? 1 : 0), 0);
       return { key: g.key, label: g.label, okCount: okCount, open: false, slots: slots };
     });
-    // 默认展开「有可约时段」的第一段，避免 34 格全摊开
+    // 默认展开「有可约时段」的第一段，避免 48 格全摊开
     const firstOpen = sections.find(x => x.okCount > 0);
     if (firstOpen) firstOpen.open = true;
     return { slotSections: sections, gridEmpty: sections.every(x => x.okCount === 0) };

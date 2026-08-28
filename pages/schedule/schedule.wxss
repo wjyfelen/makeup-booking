@@ -251,3 +251,11 @@
 .slot-item.booked { border-color: #FA5151 !important; background: #FFF0F0 !important; }
 .slot-item.booked .slot-time { color: #FA5151; }
 .slot-item.booked .booked-badge { color: #fff; }
+
+/* 分段标题里的补充说明（如「早妆按需开」） */
+.slot-group-hint {
+  font-size: 20rpx;
+  color: #A89C8D;
+  font-weight: 400;
+  margin-left: 8rpx;
+}

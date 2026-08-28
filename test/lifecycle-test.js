@@ -3,7 +3,7 @@
  * 用法: node test/lifecycle-test.js
  *
  * 覆盖场景：
- * 1. 数据层：34 个半小时时段（07:00~24:00）/ 7 个分类 / 18 项服务字段（原价/评分/销量/内容/温馨提示）
+ * 1. 数据层：48 个半小时时段（00:00~24:00 全时段）/ 7 个分类 / 18 项服务字段（原价/评分/销量/内容/温馨提示）
  * 2. 工具层：连续 N 格空闲过滤 / 结束时间计算 / 时长格式化 / 状态映射 / 退款说明
  * 3. 下单：多项目快照 → 定金 ¥50（抵扣尾款） → 待支付（unpaid）
  * 4. 支付定金：unpaid → pending（模拟支付即成功）
@@ -105,16 +105,17 @@ async function main() {
   console.log('========================================\n');
 
   // ===== 1. 数据层 =====
-  console.log('测试1: 数据层（34 半小时格 / 7 分类 / 18 服务）');
-  assertTrue('SLOT_ALL 共 34 格（07:00~24:00，每格 30 分钟）', mock.SLOT_ALL.length === 34, `got ${mock.SLOT_ALL.length}`);
-  assertTrue('首个时段 = 07:00', mock.SLOT_ALL[0] === '07:00', `got ${mock.SLOT_ALL[0]}`);
-  assertTrue('末个起始格 = 23:30（末端 24:00 是结束时刻）', mock.SLOT_ALL[33] === '23:30', `got ${mock.SLOT_ALL[33]}`);
+  console.log('测试1: 数据层（48 半小时格 / 7 分类 / 18 服务）');
+  assertTrue('SLOT_ALL 共 48 格（00:00~24:00 全时段，每格 30 分钟）', mock.SLOT_ALL.length === 48, `got ${mock.SLOT_ALL.length}`);
+  assertTrue('首格 00:00 / 末格 23:30', mock.SLOT_ALL[0] === '00:00' && mock.SLOT_ALL[47] === '23:30', `${mock.SLOT_ALL[0]}~${mock.SLOT_ALL[47]}`);
+  assertTrue('默认排班不开凌晨（06:00 起，36 格）', mock.artists[0].schedule[1].length === 36 && mock.artists[0].schedule[1][0] === '06:00', `got ${mock.artists[0].schedule[1].length}/${mock.artists[0].schedule[1][0]}`);
+  assertTrue('凌晨段 12 格（00:00~05:30）', mock.SLOT_DAWN.length === 12 && mock.SLOT_DAWN[11] === '05:30', `got ${JSON.stringify(mock.SLOT_DAWN)}`);
   assertTrue('相邻两格相差 30 分钟', mock.slotToMinutes(mock.SLOT_ALL[1]) - mock.slotToMinutes(mock.SLOT_ALL[0]) === 30, 'step != 30');
   assertTrue('含半点格 09:30', mock.SLOT_ALL.indexOf('09:30') >= 0, '缺少半点格');
-  assertTrue('上午组 10 格（07:00~11:30）', mock.SLOT_AM.length === 10 && mock.SLOT_AM[9] === '11:30', `got ${JSON.stringify(mock.SLOT_AM)}`);
+  assertTrue('上午组 12 格（06:00~11:30）', mock.SLOT_AM.length === 12 && mock.SLOT_AM[0] === '06:00' && mock.SLOT_AM[11] === '11:30', `got ${JSON.stringify(mock.SLOT_AM)}`);
   assertTrue('下午组 12 格（12:00~17:30）', mock.SLOT_PM.length === 12 && mock.SLOT_PM[11] === '17:30', `got ${JSON.stringify(mock.SLOT_PM)}`);
   assertTrue('晚间组 12 格（18:00~23:30）', mock.SLOT_EVE.length === 12 && mock.SLOT_EVE[11] === '23:30', `got ${JSON.stringify(mock.SLOT_EVE)}`);
-  assertTrue('三组相加 = 34 格', mock.SLOT_AM.length + mock.SLOT_PM.length + mock.SLOT_EVE.length === 34, 'group sum != 34');
+  assertTrue('四段相加 = 48 格', mock.SLOT_DAWN.length + mock.SLOT_AM.length + mock.SLOT_PM.length + mock.SLOT_EVE.length === 48, 'group sum != 48');
   assertTrue('slotCount 一律由 duration 推导', mock.services.every(x => x.slotCount === Math.ceil(x.duration / 30)), '存在与 duration 不符的 slotCount');
   assertTrue('60 分钟项目占 2 格', (mock.services.find(x => x.duration === 60) || {}).slotCount === 2, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 60) || {}).slotCount));
   assertTrue('120 分钟项目占 4 格', (mock.services.find(x => x.duration === 120) || {}).slotCount === 4, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 120) || {}).slotCount));
@@ -554,13 +555,36 @@ async function main() {
     modalShown = 0; ran = 0;
     wx.showModal = (opt) => { modalShown++; opt.success && opt.success({ confirm: true }); };
     ctx.confirmDiscardDraft(() => { ran++; });
-    assertTrue('选择先保存后 hasDraft 清零', ctx.data.hasDraft === false, `hasDraft=${ctx.data.hasDraft}`);
     assertTrue('选择先保存后继续执行切换', ran === 1, `ran=${ran}`);
+    // onSave 排班上云后返回 Promise，hasDraft 在写入成功的回调里才清
+    await new Promise((r) => setTimeout(r, 0));
+    assertTrue('保存成功后 hasDraft 清零', ctx.data.hasDraft === false, `hasDraft=${ctx.data.hasDraft}`);
     const saved = mock.getArtistSchedule(1);
     assertTrue('先保存确实落盘了当天排班', (saved[1] || []).length === mock.SLOT_ALL.length, `got ${JSON.stringify(saved[1])}`);
     // 回归：只写当天，不能把其他天的排班一起冲掉
     assertTrue('保存不影响其他天的排班', (saved[3] || []).length === 2, `周三应保留 2 格，got ${JSON.stringify(saved[3])}`);
     assertTrue('scheduleMap 不进 data（渲染无关字段）', ctx.data.scheduleMap === undefined, 'scheduleMap 仍在 data 里');
+
+    // 凌晨格开放要二次确认（2026-08-28 用户要求：误触代价高）
+    ctx.data.slotStates = {};
+    let dawnModal = 0;
+    wx.showModal = (opt) => { dawnModal++; opt.success && opt.success({ confirm: false }); };
+    ctx.onSlotTap({ currentTarget: { dataset: { time: '04:00' } } });
+    assertTrue('开放凌晨格弹确认', dawnModal === 1, `modal=${dawnModal}`);
+    assertTrue('确认框点「不开放」则不开', !ctx.data.slotStates['04:00'], '未确认却开了');
+    wx.showModal = (opt) => { opt.success && opt.success({ confirm: true }); };
+    ctx.onSlotTap({ currentTarget: { dataset: { time: '04:00' } } });
+    assertTrue('确认后凌晨格才开放', ctx.data.slotStates['04:00'] === true, '确认了却没开');
+    // 非凌晨格照旧不弹窗
+    dawnModal = 0;
+    wx.showModal = (opt) => { dawnModal++; opt.success && opt.success({ confirm: true }); };
+    ctx.onSlotTap({ currentTarget: { dataset: { time: '10:00' } } });
+    assertTrue('白天格开放不弹窗', dawnModal === 0 && ctx.data.slotStates['10:00'] === true, `modal=${dawnModal}`);
+    // 「全天可约」默认不含凌晨
+    wx.showModal = (opt) => { opt.success && opt.success({ confirm: false, cancel: true }); };
+    ctx.onOpenAll();
+    assertTrue('全天可约选「仅 06:00 后」不开凌晨', !ctx.data.slotStates['04:00'] && ctx.data.slotStates['10:00'] === true, '凌晨被一起开了');
+    assertTrue('全天可约计数 = 48-12', ctx.data.dayOpenCount === mock.SLOT_ALL.length - mock.SLOT_DAWN.length, `got ${ctx.data.dayOpenCount}`);
 
     wx.showModal = () => {};
   }
@@ -604,7 +628,7 @@ async function main() {
     const g = mock.buildDayGrid({ artists: artistsFix, schedules: schedules, bookings: bookings, date: date, slotCount: 2, isToday: false });
 
     assertTrue('列数 = 化妆师数', g.columns.length === 3, `got ${g.columns.length}`);
-    assertTrue('行数 = 34 格', g.rows.length === 34, `got ${g.rows.length}`);
+    assertTrue('行数 = 48 格', g.rows.length === 48, `got ${g.rows.length}`);
     assertTrue('列顺序与传入一致', g.columns.map(c => c.name).join(',') === '涵涵,小敏,小伟', `got ${g.columns.map(c => c.name).join(',')}`);
     assertTrue('老板列带 isBoss 标识', g.columns[0].isBoss === true, 'boss flag lost');
 
@@ -685,13 +709,13 @@ async function main() {
       Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') raw[k] = opts[k].bind(raw); });
       raw.onLoad({ serviceId: '9' });
       assertTrue('纯 onLoad 直达：落在第 2 步', raw.data.step === 2, `got ${raw.data.step}`);
-      assertTrue('纯 onLoad 直达：时段视图已就位', raw.data.slotSections.length === 3 && raw.data.pickerArtists.length > 0, `sections=${raw.data.slotSections.length} picker=${raw.data.pickerArtists.length}`);
+      assertTrue('纯 onLoad 直达：时段视图已就位', raw.data.slotSections.length === 4 && raw.data.pickerArtists.length > 0, `sections=${raw.data.slotSections.length} picker=${raw.data.pickerArtists.length}`);
     }
     assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.artists.length + 1, `got ${a.data.pickerArtists.length}`);
-    assertTrue('时段分三段', a.data.slotSections.length === 3, `got ${a.data.slotSections.length}`);
+    assertTrue('时段分四段（含凌晨）', a.data.slotSections.length === 4, `got ${a.data.slotSections.length}`);
     const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
-    assertTrue('三段格数合计 = 34 格', totalSlots === 34, `got ${totalSlots}`);
-    assertTrue('默认展开一段（不是 34 格全摊开）', a.data.slotSections.filter(g => g.open).length === 1, 'open sections != 1');
+    assertTrue('四段格数合计 = 48 格', totalSlots === 48, `got ${totalSlots}`);
+    assertTrue('默认展开一段（不是 48 格全摊开）', a.data.slotSections.filter(g => g.open).length === 1, 'open sections != 1');
     assertTrue('选人行带姓名与头像字段', !!a.data.pickerArtists[1].name && 'avatarImage' in a.data.pickerArtists[1], 'no name/avatarImage');
 
     // 谁都行：点时段 → 自动分配化妆师
@@ -939,7 +963,8 @@ async function main() {
 
     assertTrue('项目重复被拒', (await createBooking.main(mk({ serviceIds: [1, 1], startTime: '20:00' }))).code === -1, '未拦');
     assertTrue('项目不存在被拒', (await createBooking.main(mk({ serviceIds: [999], startTime: '20:00' }))).code === -1, '未拦');
-    assertTrue('营业时段外被拒', (await createBooking.main(mk({ startTime: '06:00' }))).code === -1, '未拦');
+    // 全时段开放后 06:00 合法；越界改用 24:00（已超末格）与非整格 10:15
+    assertTrue('超出末格（24:00）被拒', (await createBooking.main(mk({ startTime: '24:00' }))).code === -1, '未拦');
     assertTrue('非整格时间被拒', (await createBooking.main(mk({ startTime: '10:15' }))).code === -1, '未拦');
     assertTrue('同化妆师同时段冲突被拒', (await createBooking.main(mk({}))).code === -1, '撞单未拦');
     assertTrue('同化妆师不重叠时段可约', (await createBooking.main(mk({ startTime: '12:00' }))).code === 0, '误拦');
@@ -950,7 +975,7 @@ async function main() {
     assertTrue('顾客2 看不到顾客1 的订单', r.bookings.length === 0, `got ${r.bookings.length}`);
     as('o-customer-1');
     r = await listBookings.main();
-    assertTrue('顾客1 看到自己 2 单', r.bookings.length === 2, `got ${r.bookings.length}`);
+    assertTrue('顾客1 看到自己的全部订单（2 单）', r.bookings.length === 2, `got ${r.bookings.length}`);
     as('o-boss');
     r = await listBookings.main();
     assertTrue('老板看到全部订单', r.bookings.length === 2 && r.role === 'boss', `got ${r.bookings.length}/${r.role}`);

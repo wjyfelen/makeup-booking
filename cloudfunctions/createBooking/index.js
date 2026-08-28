@@ -13,7 +13,7 @@ const db = cloud.database()
 // 与 config.js deposit.amount / businessHours / booking.* 一致；由单测「云函数常量与客户端配置一致」守护
 const DEPOSIT = 50
 const SLOT_MINUTES = 30
-const OPEN_MINUTES = 7 * 60      // 07:00
+const OPEN_MINUTES = 0           // 00:00（全时段开放，可约与否由排班决定）
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
 const FUTURE_DAYS = 14           // 可约未来 N 天（含今天）
 const UNPAID_EXPIRE_MINUTES = 15 // 待支付锁格时长
@@ -92,8 +92,29 @@ exports.main = async (event) => {
   const endMin = startMin + totalSlotCount * SLOT_MINUTES
   if (endMin > CLOSE_MINUTES) return { code: -1, msg: '所选项目在当天营业时间内排不下' }
 
+  // 排班校验：所占的每一格都必须在该化妆师当天排班内（排班上云后补上，
+  // 原来只由端上过滤，直接调云函数可绕过 → 能约到人家休息的时段）。
+  // schedules 集合为空时（尚未有人改过排班）跳过——此时端上用的是默认全开排班。
+  // 🔴 集合不存在 / 读失败一律降级为「未配置排班」跳过校验——
+  // 排班校验是加固项，不能因为它让下单整条链路不可用（2026-08-28 实测踩到：
+  // schedules 集合还没建，createBooking 直接抛 -502005，预约全废）。
+  let schedDoc = { data: [] }
+  try {
+    schedDoc = await db.collection('schedules').where({ artistId: artistId }).get()
+  } catch (e) {
+    console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
+  }
+  if (schedDoc.data.length > 0) {
+    const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
+    const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
+    for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
+      if (daySlots.indexOf(minutesToSlot(m)) < 0) {
+        return { code: -1, msg: '该化妆师在所选时段没有排班，请重新选择' }
+      }
+    }
+  }
+
   // 档期冲突校验：同化妆师同日的活跃订单，占格区间不得重叠。
-  // 注：化妆师「排班内才可约」由端上按排班过滤；排班表上云（方案第 3 步）后在此补校验。
   const existed = await fetchAll(db.collection('bookings').where({ artistId: artistId, date: date }))
   const nowMs = Date.now()
   const clash = existed.some(b => {

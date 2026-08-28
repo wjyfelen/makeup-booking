@@ -1507,6 +1507,14 @@ async function main() {
         const bkSrc = require('fs').readFileSync(__dirname + '/../pages/booking/booking.js', 'utf8');
         assertTrue('提交流程不再提供「稍后支付」按钮', bkSrc.indexOf("cancelText: '稍后支付'") < 0, '仍可不付款占档期');
         assertTrue('放弃/支付失败会释放档期', bkSrc.indexOf('releaseUnpaid') >= 0 && bkSrc.indexOf("cancelText: '放弃'") >= 0, '未释放');
+        // 性能：实测云调用 440~630ms/次，靠缓存与预热减少往返
+        assertTrue('占用数据按天缓存', bkSrc.indexOf('_occCache') >= 0, '每次切日期都重拉');
+        assertTrue('下单/放弃后失效当天缓存', bkSrc.indexOf('invalidateOccupancy') >= 0, '缓存不失效会显示脏档期');
+        assertTrue('换项目用缓存重算不再往返', bkSrc.indexOf('cachedOcc') >= 0, '换项目仍等半秒');
+        const appSrc = require('fs').readFileSync(__dirname + '/../app.js', 'utf8');
+        const launchBody = appSrc.slice(appSrc.indexOf('onLaunch()'), appSrc.indexOf('watchMemory() {'));
+        assertTrue('启动并行预热订单与排班', launchBody.indexOf('this.loadBookings()') >= 0 && launchBody.indexOf('this.loadSchedules()') >= 0,
+          '未预热，进页面撞冷启动（实测最高 2.1s）');
       }
 
       // ── 路径 7.8：★必须交钱才占档期——放弃支付立即释放，别人马上能约

@@ -23,7 +23,11 @@ App({
     // 依据：微信官方《启动性能优化 - 代码注入优化》§3「启动过程中减少同步 API 的调用」。
     this.loadRole();
     this.initCloud();      // 必须先 init 再 loadBookings——云模式下顺序反了首拉必失败（review F9）
+    // 🔴 启动即**并行**预取：实测云函数冷启动最高 2.1s、热调用仍 440~630ms
+    //（微信云函数的固有往返，压不下去），只能靠「提前打」和「少打」。
+    // 两个函数各自有冷启动，必须并行——串行等于把两次冷启动相加。
     this.loadBookings().catch((err) => console.warn('启动预取订单失败（页面 onShow 会重拉）', err));
+    this.loadSchedules().catch(() => {});   // 预热 schedules，进预约页时已是热的
     this.watchMemory();
   },
 

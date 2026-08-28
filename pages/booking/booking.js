@@ -110,8 +110,8 @@ Page({
     // 初始步骤：已带入服务就直接到选时间
     initial.step = (initial.selectedServiceIds || []).length > 0 ? 2 : 1;
     this.setData(initial);
-    // 云函数冷启动要几百毫秒~1s：进页面就先空打一次，把这段耗时摊在用户选项目期间，
-    // 等真正切到选时间那步时函数已是热的（官方《首屏渲染优化》§5「提前发起数据请求」同思路）
+    // 排班已在 App.onLaunch 并行预热并会话内缓存（app.loadSchedules 有 _schedulesLoaded），
+    // 这里调一次是幂等的：命中缓存直接返回，不产生往返。
     if (app.isCloudData()) app.loadSchedules().catch(() => {});
 
     // 🔴 直达入口（立即预约/预约TA）落在第 2 步时必须建档期视图——
@@ -185,10 +185,18 @@ Page({
     };
   },
 
-  /** 应用项目选择：汇总走 buildSelection，本函数只负责 setData 与刷新网格 */
+  /**
+   * 应用项目选择：汇总走 buildSelection，本函数只负责 setData 与刷新网格。
+   * 换项目只改「需要连续几格」，占用数据没变 → 用缓存重算，不再往返
+   *（实测每次往返 440~630ms，换个项目就等半秒很难受）。
+   */
   applySelection(ids) {
     this.setData(this.buildSelection(ids));
-    if (this.data.step === 2) this.loadGrid();
+    if (this.data.step !== 2) return;
+    const date = this.data.dates[this.data.selectedDateIdx];
+    const cachedOcc = date && this._occCache && this._occCache[date.date];
+    if (app.isCloudData() && cachedOcc) this.buildGridFrom(cachedOcc, date);
+    else this.loadGrid();
   },
 
   // ===== 步骤3：选日期 =====
@@ -216,6 +224,25 @@ Page({
     // 云模式：占用数据必须来自服务端 occupancy——listBookings 默认只回本人订单，
     // 用它画档期会把别人占的格画成可约（review F4）。失败时退化用本地缓存并提示。
     if (app.isCloudData()) {
+      // 占用数据按天缓存：一次会话里来回切日期不再重复往返
+      // （实测每次云调用 440~630ms，是微信云函数的固有往返，只能靠少调）。
+      // 下单/放弃后会 invalidate 对应日期（见 invalidateOccupancy）。
+      this._occCache = this._occCache || {};
+      const cached = this._occCache[date.date];
+      if (cached) {
+        this.buildGridFrom(cached, date);
+        this.setData({ gridLoading: false });
+        // 后台静默刷新，拿到新数据再重画（先给结果、再校正，用户不等）
+        app.callData('listBookings', { scope: 'occupancy', date: date.date })
+          .then((r) => {
+            const occ = this.toOccupancy(r);
+            this._occCache[date.date] = occ;
+            if (this.data.dates[this.data.selectedDateIdx] === date) this.buildGridFrom(occ, date);
+          })
+          .catch(() => {});
+        return Promise.resolve();
+      }
+
       // 排班与占用都必须来自服务端：排班存云后 storage 不再是权威源。
       // 期间显示加载态、保留旧网格不清空——否则切日期时整片区域闪白，观感像卡死。
       this.setData({ gridLoading: true });
@@ -224,10 +251,8 @@ Page({
         app.loadSchedules()
       ])
         .then(([r]) => {
-          const occ = (r.occupancy || []).map(o => ({
-            artistId: o.artistId, date: o.date, status: 'confirmed',
-            startTime: o.startTime, totalSlotCount: o.totalSlotCount
-          }));
+          const occ = this.toOccupancy(r);
+          this._occCache[date.date] = occ;
           this.buildGridFrom(occ, date);
         })
         .catch(() => {
@@ -240,6 +265,19 @@ Page({
     // 本地模式：先清理超时未支付订单，避免过期单继续占着档期
     app.expireUnpaidOrders();
     this.buildGridFrom(app.globalData.bookings, date);
+  },
+
+  /** 服务端 occupancy → buildDayGrid 需要的 bookings 形状 */
+  toOccupancy(r) {
+    return (r.occupancy || []).map(o => ({
+      artistId: o.artistId, date: o.date, status: 'confirmed',
+      startTime: o.startTime, totalSlotCount: o.totalSlotCount
+    }));
+  },
+
+  /** 下单/放弃后该日期的占用已变，清缓存迫使下次重新拉 */
+  invalidateOccupancy(dateStr) {
+    if (this._occCache) delete this._occCache[dateStr];
   },
 
   // 用给定的占用数据构建档期视图（bookings 同时供「谁都行」按当日接单量分配用）
@@ -411,10 +449,11 @@ Page({
       remark: remark.trim()
     };
 
-    util.showLoading('提交订单中...');
+    util.showLoading('正在锁定档期...');
     // saveBooking 返回 Promise（云模式走 createBooking 云函数，订单号/金额由服务端产出）
     app.saveBooking(booking).then((saved) => {
       util.hideLoading();
+      this.invalidateOccupancy(date.date);   // 这天多了一单，缓存作废
 
       // 弹起定金支付。
       // 🔴 口径（2026-08-28 用户拍板）：**必须交钱才能占用档期**——没有「稍后支付」，
@@ -473,9 +512,11 @@ Page({
    * 释放失败也不阻塞用户：服务端有 3 分钟支付窗口兜底会自动清。
    */
   releaseUnpaid(orderId, tip) {
+    const d = this.data.dates[this.data.selectedDateIdx];
     app.abandonBooking(orderId)
       .catch(() => {})
       .then(() => {
+        if (d) this.invalidateOccupancy(d.date);      // 档期已释放，缓存作废
         if (tip) util.showToast(tip);
         if (this.data.step === 2) this.loadGrid();   // 档期已变，重画
       });

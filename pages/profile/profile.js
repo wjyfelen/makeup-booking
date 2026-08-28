@@ -3,6 +3,7 @@
 const app = getApp();
 const mock = require('../../data/mock.js');
 const util = require('../../utils/util.js');
+const config = require('../../config.js');
 
 Page({
   // role 与 shopInfo 不进 data：wxml 判角色用 isBoss，门店信息在弹窗里直接读 mock.shopInfo
@@ -33,6 +34,8 @@ Page({
     ];
     if (isBoss) {
       menuList.push({ text: '排班管理', page: '/pages/schedule/schedule', isTab: false });
+      // 订阅授权必须由点击手势触发，所以给店长一个显式入口（见 onMenuTap 的 'subscribe' 分支）
+      menuList.push({ text: '开启接单提醒', page: 'subscribe', isTab: false });
     }
     menuList.push({ text: '我的收藏', page: '', isTab: false });
     menuList.push({ text: '优惠券', page: '', isTab: false });
@@ -71,6 +74,35 @@ Page({
 
   onMenuTap(e) {
     const { page, isTab } = e.currentTarget.dataset;
+    // 「开启接单提醒」：为店长攒订阅授权次数。
+    // 🔴 requestSubscribeMessage 必须在点击手势里同步调用（实测：放 onShow 里报
+    // can only be invoked by user TAP gesture），所以只能做成显式入口。
+    // 微信口径：一次授权只能发一条；首次弹窗勾「总是保持以上选择」后，
+    // 之后每次点击静默 +1 次配额，不再弹窗。
+    if (page === 'subscribe') {
+      const tmpl = config.subscribeTmpl && config.subscribeTmpl.newOrder;
+      if (!tmpl) {
+        wx.showModal({
+          title: '提醒功能未开通',
+          content: '订阅消息模板还在申请中，开通后这里即可开启新订单提醒。',
+          showCancel: false, confirmText: '知道了'
+        });
+        return;
+      }
+      if (!wx.requestSubscribeMessage) {
+        util.showToast('当前微信版本不支持订阅消息');
+        return;
+      }
+      wx.requestSubscribeMessage({
+        tmplIds: [tmpl],
+        success: (res) => {
+          const ok = res[tmpl] === 'accept';
+          util.showToast(ok ? '已开启，可多点几次攒提醒次数' : '未开启，来单不会有提醒', ok ? 'success' : 'none');
+        },
+        fail: (err) => util.showToast('开启失败：' + (err.errMsg || '请重试'))
+      });
+      return;
+    }
     if (page === 'shop') {
       wx.showModal({
         title: mock.shopInfo.name,

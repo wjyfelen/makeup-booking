@@ -376,6 +376,8 @@ Page({
   // ===== 步骤4：提交支付 =====
   // 生成「待支付」订单并弹起定金支付 ¥50（PRD 3.6.1 步骤 5）
   submitOrder() {
+    // 授权请求必须贴着点击手势（见 askSubscribe 注释），放在本函数最前面
+    this.askSubscribe();
     const { selectedServices, selectedArtistId, selectedTime, endTime, remark } = this.data;
     if (!selectedServices || selectedServices.length === 0) { util.showToast('预约信息不完整，请返回重选'); return; }
     const artist = mock.artists.find(a => a.id === selectedArtistId);
@@ -430,22 +432,20 @@ Page({
     });
   },
 
-  doPay(order) {
-    // 支付前请求一次「预约确认」订阅授权（一次授权发一条，正好对应接单时那条通知）。
-    // 拒绝/未配置模板都不拦支付——通知是增值，不是门槛。
-    this.askSubscribe(() => this.doPayInner(order));
-  },
-
-  askSubscribe(next) {
+  /**
+   * 请求「预约确认」订阅授权。
+   * 🔴 必须在 bindtap 处理函数里**同步**调用：微信要求 requestSubscribeMessage
+   * 由用户点击手势触发（实测报错 can only be invoked by user TAP gesture）。
+   * 原来放在支付流程里（wx.showModal 回调之后）调，手势上下文已丢——授权根本拿不到。
+   * 同意/拒绝/未配置模板都不影响后续流程：通知是增值，不是门槛。
+   */
+  askSubscribe() {
     const tmpl = config.subscribeTmpl && config.subscribeTmpl.confirm;
-    if (!tmpl || !wx.requestSubscribeMessage) { next(); return; }
-    wx.requestSubscribeMessage({
-      tmplIds: [tmpl],
-      complete: () => next()   // 同意/拒绝/报错一律继续支付
-    });
+    if (!tmpl || !wx.requestSubscribeMessage) return;
+    wx.requestSubscribeMessage({ tmplIds: [tmpl], complete: () => {} });
   },
 
-  doPayInner(order) {
+  doPay(order) {
     util.showLoading('拉起支付中...');
     app.payDeposit(order.id)
       .then(() => {

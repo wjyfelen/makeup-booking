@@ -907,6 +907,23 @@ async function main() {
       });
     });
 
+    // 4.6) 订阅授权必须在点击手势里调：requestSubscribeMessage 放 onShow/生命周期里
+    //      会报 can only be invoked by user TAP gesture（2026-08-28 真机实测）
+    ['pages/orders/orders.js', 'pages/index/index.js', 'pages/services/services.js'].forEach(f => {
+      const src = read(f);
+      const inLifecycle = /on(Show|Load|Ready|Hide)\s*\([^)]*\)\s*\{[\s\S]{0,400}?requestSubscribeMessage/.test(src);
+      assertTrue(`${f} 未在生命周期里调 requestSubscribeMessage`, !inLifecycle, '手势缺失，授权必然失败');
+    });
+    {
+      const bk = read('pages/booking/booking.js');
+      const idx = bk.indexOf('submitOrder()');
+      const askIdx = bk.indexOf('this.askSubscribe()');
+      assertTrue('booking 授权贴在 submitOrder（点击手势）开头', askIdx > idx && askIdx - idx < 200, `submitOrder@${idx} ask@${askIdx}`);
+      assertTrue('booking 不再从支付流程里请求授权', bk.indexOf('askSubscribe(() =>') < 0, '仍在异步回调里请求');
+      const pf = read('pages/profile/profile.js');
+      assertTrue('店长有显式「开启接单提醒」入口', pf.indexOf("page: 'subscribe'") >= 0 && pf.indexOf('requestSubscribeMessage') >= 0, '缺少点击入口');
+    }
+
     // 5) 官方《内存优化》§5.1：booking 页延时跳转在 onUnload 里清理
     assertTrue('booking 页 onUnload 清理定时器', bk.indexOf('onUnload') >= 0 && bk.indexOf('clearTimeout') >= 0, '定时器无清理，页面销毁后仍会执行跳转');
 

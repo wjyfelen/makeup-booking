@@ -33,8 +33,13 @@ Page({
       .catch((err) => util.showToast(err.message || '订单加载失败'));
   },
 
+  /**
+   * 操作（支付/取消/接单/完成/退款）后的刷新：**必须强制重新拉**。
+   * 🔴 不 force 会复用「操作之前」发出的在途请求（app.loadBookings 的并发合流），
+   * 拿回旧数据覆盖本地 → 界面看着像「点了没反应」（2026-08-28 用户报「取消不生效」的根因）。
+   */
   loadBookings() {
-    app.loadBookings().then(() => this.filterBookings())
+    app.loadBookings(true).then(() => this.filterBookings())
       .catch((err) => util.showToast(err.message || '订单加载失败'));
   },
 
@@ -91,7 +96,8 @@ Page({
   onCancelBooking(e) {
     const id = e.currentTarget.dataset.id;
     const order = (app.globalData.bookings || []).find(b => b.id === id);
-    if (!order) return;
+    // 不再静默返回：找不到订单时给出提示并刷新，否则用户只看到「点了没反应」
+    if (!order) { util.showToast('订单信息已更新，请重试'); this.loadBookings(); return; }
     const tips = refund.buildCancelTips(order);
     wx.showModal({
       title: tips.title,

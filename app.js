@@ -147,10 +147,16 @@ App({
    */
   loadBookings(force) {
     if (this.isCloudData()) {
-      // 同一时刻的重复请求合流：orders 页 onShow 常与操作后的 loadBookings 撞在一起
+      // 同一时刻的重复请求合流：orders 页 onShow 常与操作后的 loadBookings 撞在一起。
+      // 🔴 但合流不足以保证正确：**先发的请求可能后到**，它携带「操作之前」的数据，
+      // 落地时会把刚取消/刚接单的新状态覆盖回旧的（2026-08-28 用户报「取消不生效」的根因）。
+      // 因此除了合流，还要用请求序号丢弃过期响应——只有最后一次发起的请求可以写入。
+      if (force) this._bookingsPending = null;
       if (!force && this._bookingsPending) return this._bookingsPending;
+      const seq = (this._bookingsSeq = (this._bookingsSeq || 0) + 1);
       // 服务端按角色裁剪可见集 + 过期清理；本地缓存整体替换
       const req = this.callData('listBookings').then((r) => {
+        if (seq !== this._bookingsSeq) return this.globalData.bookings;   // 过期响应，丢弃
         this.globalData.bookings = r.bookings || [];
         this._bookingsLoaded = true;
         // 角色以服务端（users 集合）为准回写——本地开关只是 UI 演示（review F7：
@@ -159,9 +165,10 @@ App({
           this.globalData.role = r.role;
           wx.setStorageSync('role', r.role);
         }
-        this._bookingsPending = null;
+        // 只有仍是自己这次请求时才清，避免作废掉更晚发起的那次
+        if (this._bookingsPending === req) this._bookingsPending = null;
         return this.globalData.bookings;
-      }).catch((e) => { this._bookingsPending = null; throw e; });
+      }).catch((e) => { if (this._bookingsPending === req) this._bookingsPending = null; throw e; });
       this._bookingsPending = req;
       return req;
     }

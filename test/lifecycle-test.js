@@ -1469,6 +1469,40 @@ async function main() {
       await app.saveBooking(mkBooking({ startTime: '14:00' })).catch(e => { schedErr = e.message; });
       assertTrue('P7 排班外的时段被拒', !!schedErr && schedErr.indexOf('排班') >= 0, String(schedErr));
 
+      // ── 路径 7.5：★操作后刷新的竞态（2026-08-28 用户报「取消不生效」）
+      // 时序：onShow 发起拉取（在途）→ 取消成功 → 刷新若复用在途请求，
+      // 会拿回「取消之前」的数据覆盖本地，界面看着像没生效。
+      reset(); st.openid = 'o-race';
+      o = await app.saveBooking(mkBooking({ startTime: '11:30' }));
+      await app.payDeposit(o.id);
+      // 真正制造「在途」：给 listBookings 的返回加可控延迟，
+      // 否则桩是同步 resolve，请求瞬间就完成了，竞态构不出来（第一版断言就因此假绿）
+      let delayList = true;
+      const realCall = wx.cloud.callFunction;
+      wx.cloud.callFunction = (opts) => {
+        // callData 传的是 data:{}（不是 undefined），条件写错就劫持不到、竞态构不出来
+        if (opts.name === 'listBookings' && delayList && Object.keys(opts.data || {}).length === 0) {
+          const fn = fns.listBookings;
+          fn.main({}).then((result) => setTimeout(() => opts.success({ result }), 60));
+          return;
+        }
+        realCall(opts);
+      };
+      const inflight = app.loadBookings();          // 在途（60ms 后才回）
+      delayList = false;
+      await app.cancelOrder(o.id, { reason: '顾客取消' });
+      await app.loadBookings(true);                 // 操作后刷新必须 force
+      await new Promise((r) => setTimeout(r, 120));  // 等旧请求落地，看会不会覆盖回去
+      await inflight.catch(() => {});
+      wx.cloud.callFunction = realCall;
+      const raced = app.globalData.bookings.find(b => b.id === o.id);
+      assertTrue('★操作后刷新不被在途旧请求覆盖', raced && raced.status === 'cancelled',
+        `got ${raced && raced.status}（旧请求把已取消覆盖回去了）`);
+      assertTrue('orders 页刷新用 force', require('fs').readFileSync(__dirname + '/../pages/orders/orders.js', 'utf8').indexOf('app.loadBookings(true)') >= 0,
+        '未 force，会复用操作前的在途请求');
+      assertTrue('过期响应被序号丢弃', require('fs').readFileSync(__dirname + '/../app.js', 'utf8').indexOf('seq !== this._bookingsSeq') >= 0,
+        '先发后到的请求仍会覆盖新状态');
+
       // ── 路径 8：通知按真实模板字段发出（字段不齐/超长会被桩按 47003 拒）
       reset(); sdk.__createCollection('schedules'); st.collections.schedules = [];
       process.env.TMPL_NEW_ORDER = 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0';
@@ -1496,6 +1530,312 @@ async function main() {
       app._bookingsLoaded = false; app._bookingsPending = null;
       app._schedulesLoaded = false; app._schedulesPending = null;
     }
+  }
+  console.log('');
+
+  // ===== 测试38: 真实支付链路（utils/pay.js cloudPay 的每条分支）=====
+  // 资金路径不能只靠真机验：真实支付要商户号，短期开不了，
+  // 但「下单失败 / 收银台取消 / 收银台失败 / 网络异常 / 成功」这五条必须钉住。
+  console.log('\n测试38: 真实支付链路分支');
+  {
+    const pay = require('../utils/pay.js');
+    const realMode = config.payMode, realCloudPay = config.useCloudPay;
+    const realCall = wx.cloud.callFunction, realReqPay = wx.requestPayment;
+    config.payMode = 'cloud';
+
+    const setup = ({ fnResult, fnFail, payOk, payErrMsg }) => {
+      wx.cloud.callFunction = (opts) => {
+        if (fnFail) { opts.fail && opts.fail({ errMsg: 'boom' }); return; }
+        opts.success && opts.success({ result: fnResult });
+      };
+      wx.requestPayment = (opts) => {
+        if (payOk) opts.success && opts.success({});
+        else opts.fail && opts.fail({ errMsg: payErrMsg });
+      };
+    };
+    const order = { id: 'BKPAY1', deposit: 50, payAmount: 50, serviceName: '日常淡妆' };
+    const okPayment = { timeStamp: '1', nonceStr: 'n', package: 'p', signType: 'MD5', paySign: 's' };
+
+    assertTrue('模式解析：payMode=cloud → cloud', pay.resolveMode() === 'cloud', pay.resolveMode());
+
+    // ① 成功：下单成功 + 收银台成功
+    setup({ fnResult: { code: 0, payment: okPayment }, payOk: true });
+    let res = await pay.payForOrder(order);
+    assertTrue('① 支付成功 resolve(mock:false)', res && res.mock === false, JSON.stringify(res));
+
+    // ② 云函数下单失败（业务码非 0）
+    setup({ fnResult: { code: -1, msg: '未绑定商户号' }, payOk: true });
+    let err = null;
+    await pay.payForOrder(order).catch(e => { err = e.message; });
+    assertTrue('② 下单失败返回服务端提示', err === '未绑定商户号', String(err));
+
+    // ③ 下单返回缺 payment 参数
+    setup({ fnResult: { code: 0 }, payOk: true });
+    err = null;
+    await pay.payForOrder(order).catch(e => { err = e.message; });
+    assertTrue('③ 缺 payment 参数按下单失败处理', !!err && err.indexOf('下单失败') >= 0, String(err));
+
+    // ④ 用户在收银台取消
+    setup({ fnResult: { code: 0, payment: okPayment }, payOk: false, payErrMsg: 'requestPayment:fail cancel' });
+    err = null;
+    await pay.payForOrder(order).catch(e => { err = e.message; });
+    assertTrue('④ 收银台取消 → 已取消支付', err === '已取消支付', String(err));
+
+    // ⑤ 收银台其他失败
+    setup({ fnResult: { code: 0, payment: okPayment }, payOk: false, payErrMsg: 'requestPayment:fail somethingelse' });
+    err = null;
+    await pay.payForOrder(order).catch(e => { err = e.message; });
+    assertTrue('⑤ 收银台失败 → 支付失败提示', err === '支付失败，请重试', String(err));
+
+    // ⑥ 云函数调用本身失败（网络）
+    setup({ fnFail: true });
+    err = null;
+    await pay.payForOrder(order).catch(e => { err = e.message; });
+    assertTrue('⑥ 网络异常有明确提示', !!err && err.indexOf('网络异常') >= 0, String(err));
+
+    // ⑦ 🔴 资金红线：必须调用过 wx.requestPayment 才算收到钱
+    //    （历史事故：拿到下单参数就置已支付，实收 ¥0）
+    let reqPayCalled = 0;
+    wx.cloud.callFunction = (opts) => opts.success({ result: { code: 0, payment: okPayment } });
+    wx.requestPayment = (opts) => { reqPayCalled++; opts.success({}); };
+    await pay.payForOrder(order);
+    assertTrue('⑦ 支付成功必然经过 wx.requestPayment', reqPayCalled === 1, `called=${reqPayCalled}`);
+
+    // ⑧ 金额换算：元 → 分
+    let sentFee = null;
+    wx.cloud.callFunction = (opts) => { sentFee = opts.data.totalFee; opts.success({ result: { code: 0, payment: okPayment } }); };
+    await pay.payForOrder({ id: 'BKPAY2', deposit: 50, payAmount: 50 });
+    assertTrue('⑧ 传给云函数的金额是分（5000）', sentFee === 5000, `got ${sentFee}`);
+
+    config.payMode = realMode; config.useCloudPay = realCloudPay;
+    wx.cloud.callFunction = realCall; wx.requestPayment = realReqPay;
+  }
+  console.log('');
+
+  // ===== 测试39: 页面交互分支补齐（排班页 / 预约页未覆盖路径）=====
+  console.log('\n测试39: 页面交互分支');
+  {
+    // ---------- 排班页 ----------
+    let opts = null;
+    const realPage = global.Page;
+    global.Page = (o) => { opts = o; };
+    delete require.cache[require.resolve('../pages/schedule/schedule.js')];
+    require('../pages/schedule/schedule.js');
+    global.Page = realPage;
+
+    const mkSched = () => {
+      const ctx = {
+        data: JSON.parse(JSON.stringify(opts.data)),
+        scheduleMap: { 1: ['10:00', '10:30'], 2: [] },
+        dataReady: true,
+        setData: stubSetData
+      };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+      ctx.data.selectedArtistId = 1;
+      ctx.data.selectedDay = 1;
+      ctx.setData(ctx.buildDayPatch(ctx.scheduleMap, 1, 1));
+      return ctx;
+    };
+
+    // 全天可约：选「仅 06:00 后」
+    let sc = mkSched();
+    wx.showModal = (o) => o.success && o.success({ confirm: false, cancel: true });
+    sc.onOpenAll();
+    assertTrue('全天可约（仅 06:00 后）不含凌晨', !sc.data.slotStates['04:00'] && sc.data.slotStates['10:00'] === true, JSON.stringify(sc.data.dayOpenCount));
+    // 全天可约：选「含凌晨」
+    sc = mkSched();
+    wx.showModal = (o) => o.success && o.success({ confirm: true });
+    sc.onOpenAll();
+    assertTrue('全天可约（含凌晨）48 格全开', sc.data.dayOpenCount === mock.SLOT_ALL.length && sc.data.slotStates['04:00'] === true, `got ${sc.data.dayOpenCount}`);
+    // 清空
+    sc.onClearAll();
+    assertTrue('清空后 0 格', sc.data.dayOpenCount === 0 && !sc.data.slotStates['10:00'], `got ${sc.data.dayOpenCount}`);
+    // 关闭已约时段要二次确认；点「取消」不生效
+    sc = mkSched();
+    sc.setData({ bookedMap: { '10:00': true } });
+    let modal = 0;
+    wx.showModal = (o) => { modal++; o.success && o.success({ confirm: false }); };
+    sc.onSlotTap({ currentTarget: { dataset: { time: '10:00' } } });
+    assertTrue('关闭已约时段弹确认', modal === 1, `modal=${modal}`);
+    assertTrue('确认框点取消则不关闭', sc.data.slotStates['10:00'] === true, '已被关闭');
+    wx.showModal = (o) => o.success && o.success({ confirm: true });
+    sc.onSlotTap({ currentTarget: { dataset: { time: '10:00' } } });
+    assertTrue('确认后才关闭已约时段', sc.data.slotStates['10:00'] === false, '未关闭');
+    // 云模式数据未就绪时禁止关闭
+    sc = mkSched();
+    sc.dataReady = false;
+    const realMode2 = config.dataMode; config.dataMode = 'cloud';
+    sc.onSlotTap({ currentTarget: { dataset: { time: '10:00' } } });
+    assertTrue('数据未就绪时不允许关时段', sc.data.slotStates['10:00'] === true, '保护失效');
+    config.dataMode = realMode2;
+    // 切星期 / 切化妆师 / 无改动保存
+    sc = mkSched();
+    sc.onDayTap({ currentTarget: { dataset: { day: 2 } } });
+    assertTrue('切星期后 selectedDay 更新', sc.data.selectedDay === 2, `got ${sc.data.selectedDay}`);
+    assertTrue('切到无排班的那天：0 格', sc.data.dayOpenCount === 0, `got ${sc.data.dayOpenCount}`);
+    sc.data.hasDraft = false;
+    let toastMsg = null;
+    const realToast = util.showToast;
+    util.showToast = (m) => { toastMsg = m; };
+    sc.onSave();
+    assertTrue('无改动保存给出提示且不写库', String(toastMsg).indexOf('没有改动') >= 0, String(toastMsg));
+    util.showToast = realToast;
+    // 周概览
+    const summary = sc.buildWeekSummary({ 1: ['10:00'], 3: [] }, 1);
+    assertTrue('周概览 7 天', summary.length === 7, `got ${summary.length}`);
+    assertTrue('周概览标记当前选中日', summary.find(x => x.key === 1).active === true, JSON.stringify(summary[1]));
+
+    // ---------- 预约页 ----------
+    global.Page = (o) => { opts = o; };
+    delete require.cache[require.resolve('../pages/booking/booking.js')];
+    require('../pages/booking/booking.js');
+    global.Page = realPage;
+    const mkBk = (query) => {
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+      Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+      ctx.onLoad(query || {});
+      ctx.selectDate({ currentTarget: { dataset: { idx: 1 } } });
+      return ctx;
+    };
+    // 分类切换 / 备注 / 上一步 / 未选项目拦截
+    let bk = mkBk({});
+    bk.switchCategory({ currentTarget: { dataset: { id: '1' } } });
+    assertTrue('切分类后列表只含该类', bk.data.filteredServices.every(x => x.categoryId === 1) && bk.data.filteredServices.length > 0, `n=${bk.data.filteredServices.length}`);
+    bk.switchCategory({ currentTarget: { dataset: { id: '1' } } });   // 重复点同一类：提前 return
+    assertTrue('重复点同一分类不重算', bk.data.activeCat === 1, `got ${bk.data.activeCat}`);
+    bk.onRemarkInput({ detail: { value: '烟熏妆' } });
+    assertTrue('备注写入 data', bk.data.remark === '烟熏妆', bk.data.remark);
+    bk.goStep(2); bk.prevStep();
+    assertTrue('上一步回到第 1 步', bk.data.step === 1, `got ${bk.data.step}`);
+    bk.prevStep();
+    assertTrue('第 1 步不能再往前', bk.data.step === 1, `got ${bk.data.step}`);
+    // 重复点同一天提前 return
+    const idxBefore = bk.data.selectedDateIdx;
+    bk.selectDate({ currentTarget: { dataset: { idx: String(idxBefore) } } });
+    assertTrue('重复点同一天不重算', bk.data.selectedDateIdx === idxBefore, 'changed');
+    // 时段不可约时点击无效
+    bk = mkBk({ serviceId: 9 });
+    const before = bk.data.selectedTime;
+    bk.selectSlotChip({ currentTarget: { dataset: { time: '03:00', ok: false } } });
+    assertTrue('不可约时段点击无效', bk.data.selectedTime === before, 'took effect');
+    // onUnload 清理定时器
+    bk._timer = setTimeout(() => {}, 5000);
+    bk.onUnload();
+    assertTrue('onUnload 清掉定时器', bk._timer === null, 'timer 未清');
+    // 换人后已选时间作废
+    bk = mkBk({ serviceId: 9 });
+    let t = null;
+    bk.data.slotSections.forEach(g => g.slots.forEach(c => { if (!t && c.ok) t = c.time; }));
+    if (t) {
+      bk.selectSlotChip({ currentTarget: { dataset: { time: t, ok: true } } });
+      assertTrue('选中时段后有值', !!bk.data.selectedTime, 'no time');
+      bk.pickArtistTab({ currentTarget: { dataset: { id: '2' } } });
+      assertTrue('换人后已选时间作废', bk.data.selectedTime === '', bk.data.selectedTime);
+      bk.pickArtistTab({ currentTarget: { dataset: { id: '2' } } });   // 重复点同一人
+      assertTrue('重复点同一人不重算', bk.data.pickerId === 2, `got ${bk.data.pickerId}`);
+    }
+    // 「换人」入口
+    bk = mkBk({ artistId: '2' });
+    assertTrue('预约 TA：默认收起选人行', bk.data.showPicker === false, 'not collapsed');
+    bk.showPickerRow();
+    assertTrue('点换人展开选人行', bk.data.showPicker === true, 'not expanded');
+  }
+  console.log('');
+
+  // ===== 测试40: 状态映射与云函数拒绝分支（补齐分支覆盖）=====
+  console.log('\n测试40: 状态映射与拒绝分支');
+  {
+    // ---------- util：颜色/文案映射的每个分支 ----------
+    ['unpaid', 'pending', 'confirmed', 'completed', 'cancelled'].forEach((st) => {
+      assertTrue(`订单状态 ${st} 有文案`, util.getStatusText(st) !== '未知', util.getStatusText(st));
+      assertTrue(`订单状态 ${st} 有颜色`, /^#[0-9A-F]{6}$/i.test(util.getStatusColor(st)), util.getStatusColor(st));
+    });
+    assertTrue('未知订单状态兜底文案', util.getStatusText('zzz') === '未知', util.getStatusText('zzz'));
+    assertTrue('未知订单状态兜底颜色', util.getStatusColor('zzz') === '#A89C8D', util.getStatusColor('zzz'));
+    ['unpaid', 'paid', 'refunding', 'refunded', 'unrefunded'].forEach((st) => {
+      assertTrue(`定金状态 ${st} 有文案`, util.getDepositText(st) !== '未知', util.getDepositText(st));
+      assertTrue(`定金状态 ${st} 有颜色`, /^#[0-9A-F]{6}$/i.test(util.getDepositColor(st)), util.getDepositColor(st));
+    });
+    assertTrue('未知定金状态兜底', util.getDepositText('zzz') === '未知' && util.getDepositColor('zzz') === '#A89C8D', 'no fallback');
+
+    // ---------- 云函数：拒绝分支 ----------
+    const { createBooking, listBookings, updateBooking, sdk } = global.__cloudFns;
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    delete require.cache[require.resolve('../cloudfunctions/schedules/index.js')];
+    const schedules = require('../cloudfunctions/schedules/index.js');
+    delete require.cache[require.resolve('../cloudfunctions/payCallback/index.js')];
+    const payCallback = require('../cloudfunctions/payCallback/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    st.collections.bookings = [];
+    st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+    const TMR = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const base = { serviceIds: [9], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR, dateLabel: '明天', startTime: '10:00', remark: '' };
+
+    // createBooking 参数校验
+    st.openid = 'o-v';
+    assertTrue('空项目列表被拒', (await createBooking.main(Object.assign({}, base, { serviceIds: [] }))).code === -1, '未拦');
+    assertTrue('项目列表非数组被拒', (await createBooking.main(Object.assign({}, base, { serviceIds: 'x' }))).code === -1, '未拦');
+    assertTrue('项目数超上限被拒', (await createBooking.main(Object.assign({}, base, { serviceIds: Array.from({ length: 30 }, (_, i) => i + 1) }))).code === -1, '未拦');
+    assertTrue('项目 id 非正整数被拒', (await createBooking.main(Object.assign({}, base, { serviceIds: [0] }))).code === -1, '未拦');
+    assertTrue('化妆师 id 非法被拒', (await createBooking.main(Object.assign({}, base, { artistId: 0 }))).code === -1, '未拦');
+    assertTrue('日期格式非法被拒', (await createBooking.main(Object.assign({}, base, { date: 'x' }))).code === -1, '未拦');
+    assertTrue('时间非整格被拒', (await createBooking.main(Object.assign({}, base, { startTime: '10:07' }))).code === -1, '未拦');
+    assertTrue('项目在当天排不下被拒（末端越界）', (await createBooking.main(Object.assign({}, base, { serviceIds: [17], startTime: '23:30' }))).code === -1, '未拦');
+
+    // updateBooking 拒绝分支
+    const oo = (await createBooking.main(base)).order;
+    assertTrue('缺参数被拒', (await updateBooking.main({})).code === -1, '未拦');
+    assertTrue('订单不存在被拒', (await updateBooking.main({ id: 'NOPE', action: 'cancel' })).code === -1, '未拦');
+    assertTrue('未知 action 被拒', (await updateBooking.main({ id: oo.id, action: 'zzz' })).code === -1, '未拦');
+    assertTrue('未确认订单不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
+    st.openid = 'o-other';
+    assertTrue('非本人不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
+    st.openid = 'o-v';
+    assertTrue('未取消的订单不能手动退', (await updateBooking.main({ id: oo.id, action: 'refund' })).code === -1, '未拦');
+    // 取消后再取消
+    await updateBooking.main({ id: oo.id, action: 'cancel', reason: 'x' });
+    assertTrue('已取消不能再取消', (await updateBooking.main({ id: oo.id, action: 'cancel' })).code === -1, '未拦');
+    assertTrue('已取消不能支付', (await updateBooking.main({ id: oo.id, action: 'pay', payMode: 'simulate' })).code === -1, '未拦');
+    // 已完成不能取消
+    st.openid = 'o-v2';
+    const o2 = (await createBooking.main(Object.assign({}, base, { startTime: '12:00' }))).order;
+    await updateBooking.main({ id: o2.id, action: 'pay', payMode: 'simulate' });
+    st.openid = 'o-boss';
+    await updateBooking.main({ id: o2.id, action: 'accept' });
+    st.openid = 'o-v2';
+    await updateBooking.main({ id: o2.id, action: 'complete' });
+    assertTrue('已完成不能取消', (await updateBooking.main({ id: o2.id, action: 'cancel' })).code === -1, '未拦');
+
+    // schedules 拒绝分支
+    sdk.__createCollection('schedules'); st.collections.schedules = [];
+    st.openid = 'o-notboss';
+    assertTrue('非店长不能改排班', (await schedules.main({ action: 'save', artistId: 1, week: { '1': [] } })).code === -1, '越权未拦');
+    st.openid = 'o-boss';
+    assertTrue('未知 action 被拒', (await schedules.main({ action: 'zzz' })).code === -1, '未拦');
+    assertTrue('化妆师 id 非法被拒', (await schedules.main({ action: 'save', artistId: 0, week: {} })).code === -1, '未拦');
+    assertTrue('week 非对象被拒', (await schedules.main({ action: 'save', artistId: 1, week: [] })).code === -1, '未拦');
+    assertTrue('星期键超范围被拒', (await schedules.main({ action: 'save', artistId: 1, week: { '7': ['10:00'] } })).code === -1, '未拦');
+    assertTrue('某天时段非数组被拒', (await schedules.main({ action: 'save', artistId: 1, week: { '1': 'x' } })).code === -1, '未拦');
+    assertTrue('单日时段重复被拒', (await schedules.main({ action: 'save', artistId: 1, week: { '1': ['10:00', '10:00'] } })).code === -1, '未拦');
+    assertTrue('单日时段超上限被拒', (await schedules.main({ action: 'save', artistId: 1, week: { '1': mock.SLOT_ALL.concat(['10:00']) } })).code === -1, '未拦');
+    assertTrue('新增排班（无旧记录走 add 分支）', (await schedules.main({ action: 'save', artistId: 4, week: { '1': ['10:00'] } })).code === 0, '写入失败');
+    assertTrue('occupancy 日期非法被拒', (await listBookings.main({ scope: 'occupancy', date: 'x' })).code === -1, '未拦');
+
+    // payCallback：失败回调 + 集合缺失容错
+    assertTrue('支付回调失败态返回 FAIL', (await payCallback.main({ returnCode: 'FAIL', resultCode: 'FAIL' })).errcode === -1, '未处理');
+    assertTrue('resultCode 失败也返回 FAIL', (await payCallback.main({ returnCode: 'SUCCESS', resultCode: 'FAIL' })).errcode === -1, '未处理');
+    delete st.collections.bookings;   // 模拟集合不存在
+    assertTrue('回调在集合缺失时仍返回 OK（否则微信会重复推送）',
+      (await payCallback.main({ returnCode: 'SUCCESS', resultCode: 'SUCCESS', outTradeNo: 'X', totalFee: 5000 })).errcode === 0, '未容错');
+    st.collections.bookings = [];
   }
   console.log('');
 

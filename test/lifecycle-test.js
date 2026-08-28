@@ -977,6 +977,8 @@ async function main() {
 
     const st = sdk.__state;
     const as = (openid) => { st.openid = openid; };
+    // 真机前提：集合要先在控制台建好（桩现在也这么要求，见 stub 的 coll()）
+    sdk.__createCollection('bookings');
     st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
     // 服务端现在校验 14 天窗口（review F8），云测试一律用「明天」的真实日期
     const TMR = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
@@ -1339,6 +1341,161 @@ async function main() {
     st.openid = 'o-boss';
     r = await listBookings.main();
     assertTrue('店长列表分页读全（>100 条）', r.bookings.length >= 120, `got ${r.bookings.length}`);
+  }
+  console.log('');
+
+  // ===== 测试37: 云模式核心路径端到端（走 app.js 业务方法，与页面同一条链路）=====
+  // 目的：这些路径不该靠真机才发现问题（2026-08-28 取消订单崩溃是真机才暴露的，
+  // 根因是桩比真机宽松；桩已收紧，这里把用户真会走的路径全部钉住）。
+  console.log('\n测试37: 云模式核心路径端到端');
+  {
+    const { createBooking, listBookings, updateBooking, sdk } = global.__cloudFns;
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    delete require.cache[require.resolve('../cloudfunctions/schedules/index.js')];
+    const schedules = require('../cloudfunctions/schedules/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    const fns = { createBooking, listBookings, updateBooking, schedules };
+    wx.cloud.callFunction = (opts) => {
+      const fn = fns[opts.name];
+      if (!fn) { opts.fail && opts.fail(new Error('unknown fn ' + opts.name)); return; }
+      fn.main(opts.data || {}).then(
+        (result) => opts.success && opts.success({ result }),
+        (err) => opts.fail && opts.fail(err)
+      );
+    };
+    const TMR = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const mkBooking = (over) => Object.assign({
+      services: [{ id: 9 }], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR, dateLabel: '明天', startTime: '10:00', remark: ''
+    }, over);
+    const reset = () => {
+      st.collections.bookings = [];
+      st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+      // 排班要一并清：上一条路径存的排班会限制下一条的可约时段（测试间数据隔离）
+      if (st.collections.schedules) st.collections.schedules = [];
+      mock.resetScheduleCache();
+      app.globalData.bookings = []; app._bookingsLoaded = false; app._bookingsPending = null;
+      app._schedulesLoaded = false; app._schedulesPending = null;
+      st.sentMessages = [];
+    };
+
+    config.dataMode = 'cloud';
+    try {
+      // ── 路径 1：下单 → 支付 → 接单 → 完成（最主流程）
+      reset(); st.openid = 'o-e2e-1';
+      let o = await app.saveBooking(mkBooking({}));
+      assertTrue('P1 下单成功', !!o.id && o.status === 'unpaid', JSON.stringify(o.status));
+      await app.payDeposit(o.id);
+      assertTrue('P1 支付后待确认', app.globalData.bookings.find(b => b.id === o.id).status === 'pending', 'not pending');
+      st.openid = 'o-boss';
+      await app.loadBookings();
+      await app.acceptOrder(o.id);
+      assertTrue('P1 店长接单 → 已确认', app.globalData.bookings.find(b => b.id === o.id).status === 'confirmed', 'not confirmed');
+      st.openid = 'o-e2e-1';
+      await app.loadBookings();
+      await app.completeOrder(o.id);
+      assertTrue('P1 顾客确认完成', app.globalData.bookings.find(b => b.id === o.id).status === 'completed', 'not completed');
+
+      // ── 路径 2：下单 → 支付 → 取消（远期，应全额退）★真机崩过的那条
+      reset(); st.openid = 'o-e2e-2';
+      o = await app.saveBooking(mkBooking({ startTime: '13:00' }));
+      await app.payDeposit(o.id);
+      const c2 = await app.cancelOrder(o.id, { reason: '顾客取消' });
+      assertTrue('P2 取消已支付订单不崩', c2 && c2.status === 'cancelled', JSON.stringify(c2 && c2.status));
+      assertTrue('P2 定金已退还', c2.depositStatus === 'refunded', c2.depositStatus);
+      assertTrue('P2 退款记录金额正确', c2.refundRecord && c2.refundRecord.amount === config.deposit.amount, JSON.stringify(c2.refundRecord));
+
+      // ── 路径 3：下单 → 不支付 → 取消（不涉及退款）
+      reset(); st.openid = 'o-e2e-3';
+      o = await app.saveBooking(mkBooking({ startTime: '15:00' }));
+      const c3 = await app.cancelOrder(o.id, { reason: '顾客取消' });
+      assertTrue('P3 未支付取消：已取消且定金仍未支付', c3.status === 'cancelled' && c3.depositStatus === 'unpaid', JSON.stringify(c3.depositStatus));
+
+      // ── 路径 4：临期取消不退（把开始时刻挪到 1 小时后）
+      reset(); st.openid = 'o-e2e-4';
+      o = await app.saveBooking(mkBooking({ startTime: '17:00' }));
+      await app.payDeposit(o.id);
+      const soonCn = new Date(Date.now() + 60 * 60000 + 8 * 3600000);
+      const doc4 = st.collections.bookings.find(d => d.id === o.id);
+      doc4.date = soonCn.toISOString().slice(0, 10);
+      doc4.startTime = soonCn.toISOString().slice(11, 16);
+      const c4 = await app.cancelOrder(o.id, { reason: '顾客取消' });
+      assertTrue('P4 临期取消：定金不退（unrefunded）', c4.depositStatus === 'unrefunded', c4.depositStatus);
+      st.openid = 'o-boss';
+      await app.loadBookings();
+      const r4 = await app.refundDeposit(o.id);
+      assertTrue('P4 店长手动补退 → 已退还', r4.depositStatus === 'refunded', r4.depositStatus);
+      let dup = null;
+      await app.refundDeposit(o.id).catch(e => { dup = e.message; });
+      assertTrue('P4 重复退被拦', !!dup, '幂等失效');
+
+      // ── 路径 5：撞单（同人同时段第二单被拒）
+      reset(); st.openid = 'o-e2e-5a';
+      await app.saveBooking(mkBooking({ startTime: '19:00' }));
+      st.openid = 'o-e2e-5b';
+      let clashErr = null;
+      await app.saveBooking(mkBooking({ startTime: '19:00' })).catch(e => { clashErr = e.message; });
+      assertTrue('P5 同化妆师同时段被拒', !!clashErr && clashErr.indexOf('约走') >= 0, String(clashErr));
+
+      // ── 路径 6：越权（顾客不能接单 / 不能替别人付款）
+      reset(); st.openid = 'o-e2e-6a';
+      o = await app.saveBooking(mkBooking({ startTime: '20:00' }));
+      let accErr = null;
+      await app.acceptOrder(o.id).catch(e => { accErr = e.message; });
+      assertTrue('P6 顾客不能接单', !!accErr, '越权未拦');
+      st.openid = 'o-e2e-6b';
+      let payErr = null;
+      app.globalData.bookings = [Object.assign({}, o)];   // 伪造本地缓存里有别人的单
+      await app.payDeposit(o.id).catch(e => { payErr = e.message; });
+      assertTrue('P6 不能替别人付款', !!payErr, '越权未拦');
+
+      // ── 路径 7：排班改动真实影响可约性（店长关掉整天 → 顾客约不到）
+      reset(); sdk.__createCollection('schedules'); st.collections.schedules = [];
+      st.openid = 'o-boss';
+      // 与云函数同口径：先 +8h 再取 UTC 星期，否则拿到的是 UTC 那天的星期（差一天）
+      const weekday = new Date(new Date(TMR + 'T00:00:00+08:00').getTime() + 8 * 3600000).getUTCDay();
+      const week = {}; week[String(weekday)] = ['10:00', '10:30'];
+      await app.saveSchedule(1, week);
+      st.openid = 'o-e2e-7';
+      assertTrue('P7 排班内的时段可约', !!(await app.saveBooking(mkBooking({ startTime: '10:00' }))).id, '排班内被拒');
+      let schedErr = null;
+      await app.saveBooking(mkBooking({ startTime: '14:00' })).catch(e => { schedErr = e.message; });
+      assertTrue('P7 排班外的时段被拒', !!schedErr && schedErr.indexOf('排班') >= 0, String(schedErr));
+
+      // ── 路径 8：通知按真实模板字段发出（字段不齐/超长会被桩按 47003 拒）
+      reset(); sdk.__createCollection('schedules'); st.collections.schedules = [];
+      process.env.TMPL_NEW_ORDER = 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0';
+      process.env.TMPL_CONFIRM = 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw';
+      Module._resolveFilename = function (request, ...rest) {
+        if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+        return origResolve.call(this, request, ...rest);
+      };
+      delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+      const ub = require('../cloudfunctions/updateBooking/index.js');
+      Module._resolveFilename = origResolve;
+      fns.updateBooking = ub;
+      st.openid = 'o-e2e-8';
+      o = await app.saveBooking(mkBooking({ startTime: '21:00' }));
+      await app.payDeposit(o.id);
+      assertTrue('P8 支付后通知店长（字段通过 47003 校验）', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss', JSON.stringify(st.sentMessages.map(m => m.touser)));
+      st.openid = 'o-boss';
+      await app.loadBookings();
+      await app.acceptOrder(o.id);
+      assertTrue('P8 接单后通知顾客（字段通过 47003 校验）', st.sentMessages.length === 2 && st.sentMessages[1].touser === 'o-e2e-8', JSON.stringify(st.sentMessages.map(m => m.touser)));
+      fns.updateBooking = updateBooking;
+    } finally {
+      config.dataMode = 'local';
+      app.globalData.bookings = [];
+      app._bookingsLoaded = false; app._bookingsPending = null;
+      app._schedulesLoaded = false; app._schedulesPending = null;
+    }
   }
   console.log('');
 

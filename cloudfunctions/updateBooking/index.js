@@ -56,10 +56,18 @@ async function sendNotify(templateId, toOpenid, order) {
   }
 }
 
-async function bossOpenid() {
-  const res = await db.collection('users').where({ role: 'boss' }).get()
-  const rec = res.data && res.data[0]
-  return rec ? rec._openid : ''
+/**
+ * 全部店长的 openid。支持多店长（店主 + 调试账号 / 合伙人），新订单提醒群发给每一位。
+ * 原实现只取 data[0]，多店长时只有一个人收到通知（2026-08-28 修）。
+ */
+async function bossOpenids() {
+  const out = []
+  for (let i = 0; i < 10; i++) {   // 分页兜底，店长数量远小于 100
+    const res = await db.collection('users').where({ role: 'boss' }).skip(i * 100).limit(100).get()
+    out.push(...res.data.map(d => d._openid).filter(Boolean))
+    if (res.data.length < 100) break
+  }
+  return out
 }
 
 // 与 config.js deposit.cancelDeadlineHours 一致；由单测守护
@@ -140,8 +148,11 @@ exports.main = async (event) => {
     patch.status = 'pending'
     // 记录收款方式，退款按它决定真退还是模拟退（只认两个枚举值）
     patch.payMode = event.payMode === 'cloud' ? 'cloud' : 'simulate'
-    // 新订单提醒 → 店长（异步失败不影响支付落库）
-    await sendNotify(TMPL_NEW_ORDER, await bossOpenid(), Object.assign({}, order, patch))
+    // 新订单提醒 → 全部店长（异步失败不影响支付落库）
+    const notifyOrder = Object.assign({}, order, patch)
+    for (const openid of await bossOpenids()) {
+      await sendNotify(TMPL_NEW_ORDER, openid, notifyOrder)
+    }
 
   } else if (action === 'accept') {
     if (!boss) return { code: -1, msg: '仅老板可接单' }

@@ -1106,7 +1106,11 @@ async function main() {
 
     const st = sdk.__state;
     st.collections.bookings = [];
-    st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
+    // 多店长：店主 + 调试账号都要收到新订单提醒（2026-08-28 用户拍板）
+    st.collections.users = [
+      { _id: 'u1', _openid: 'o-boss', role: 'boss' },
+      { _id: 'u2', _openid: 'o-boss2', role: 'boss' }
+    ];
     st.sentMessages = []; st.sendShouldFail = false;
 
     const TMR35 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
@@ -1118,13 +1122,13 @@ async function main() {
 
     let r = await updateBooking.main({ id: o.id, action: 'pay', payMode: 'simulate' });
     assertTrue('支付成功', r.code === 0, r.msg);
-    assertTrue('支付后给店长发新订单提醒', st.sentMessages.length === 1 && st.sentMessages[0].touser === 'o-boss' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages));
+    assertTrue('支付后给全部店长发新订单提醒（多店长）', st.sentMessages.length === 2 && st.sentMessages.map(m => m.touser).sort().join(',') === 'o-boss,o-boss2' && st.sentMessages[0].templateId === 'TMPL_BOSS_X', JSON.stringify(st.sentMessages.map(m => m.touser)));
     assertTrue('通知带项目与时间字段', st.sentMessages[0].data.thing1.value.indexOf('日常淡妆') >= 0 && st.sentMessages[0].data.time2.value === TMR35 + ' 10:00', JSON.stringify(st.sentMessages[0].data));
 
     st.openid = 'o-boss';
     r = await updateBooking.main({ id: o.id, action: 'accept' });
     assertTrue('接单成功', r.code === 0, r.msg);
-    assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 2 && st.sentMessages[1].touser === 'o-cust-n1' && st.sentMessages[1].templateId === 'TMPL_CUST_Y', JSON.stringify(st.sentMessages[1] || null));
+    assertTrue('接单后给顾客发预约确认', st.sentMessages.length === 3 && st.sentMessages[2].touser === 'o-cust-n1' && st.sentMessages[2].templateId === 'TMPL_CUST_Y', JSON.stringify(st.sentMessages.map(m => m.touser)));
 
     // 43101（授权次数不足）不影响订单流转
     st.openid = 'o-cust-n2';

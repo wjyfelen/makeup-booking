@@ -1,0 +1,12 @@
+<!--custom-tab-bar/index.wxml - 自定义 tabBar（老板多一个「管理」）-->
+<view class="tabbar">
+  <view
+    class="tab {{selected === index ? 'tab-on' : ''}}"
+    wx:for="{{list}}"
+    wx:key="pagePath"
+    data-path="{{item.pagePath}}"
+    bindtap="onTabTap"
+  >
+    <view class="tab-text">{{item.text}}</view>
+  </view>
+</view>

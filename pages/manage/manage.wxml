@@ -1,0 +1,14 @@
+<!--pages/manage/manage.wxml - 管理（老板专属 tab）-->
+<view class="page-manage">
+  <view class="hint" wx:if="{{!isBoss}}">切换到老板模式后才能使用这里的功能。</view>
+
+  <view class="entries" wx:if="{{isBoss}}">
+    <view class="entry" wx:for="{{entries}}" wx:key="text" data-page="{{item.page}}" bindtap="onEntryTap">
+      <view class="entry-main">
+        <view class="entry-text">{{item.text}}</view>
+        <view class="entry-desc">{{item.desc}}</view>
+      </view>
+      <view class="entry-arrow">›</view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,26 @@
+/* pages/manage/manage.wxss - 管理页（沿用日光原木配色） */
+.page-manage { padding: 24rpx; padding-bottom: 140rpx; }
+
+.hint {
+  background: #F1EADF; color: #A2664A;
+  border-radius: 16rpx; padding: 24rpx;
+  font-size: 26rpx; line-height: 1.6;
+}
+
+.entries {
+  background: #fff; border-radius: 20rpx;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+  overflow: hidden;
+}
+
+.entry {
+  display: flex; align-items: center;
+  padding: 30rpx 28rpx;
+  border-bottom: 1rpx solid #F1EADF;
+}
+.entry:last-child { border-bottom: none; }
+
+.entry-main { flex: 1; min-width: 0; }
+.entry-text { font-size: 30rpx; font-weight: 600; color: #2B2724; }
+.entry-desc { font-size: 24rpx; color: #A89C8D; margin-top: 8rpx; }
+.entry-arrow { font-size: 40rpx; color: #A89C8D; margin-left: 16rpx; }

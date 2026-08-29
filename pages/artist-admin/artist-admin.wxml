@@ -4,6 +4,9 @@
   <!-- 演示模式提示：数据只在本机，改了别人看不见 -->
   <view class="tip tip-warn" wx:if="{{!editable}}">演示模式：数据只存在这台手机上，改动不会同步。上云后即可编辑。</view>
 
+  <!-- 云端不可用：能看不能改，必须说明白，别让店长改半天才发现存不进去 -->
+  <view class="tip tip-warn" wx:if="{{cloudDown}}">{{cloudDownMsg}}</view>
+
   <!-- 首次使用：把现有化妆师导入云端 -->
   <view class="tip tip-seed" wx:if="{{needSeed}}">
     <text>云端还没有化妆师资料，先把现有的导进去。</text>

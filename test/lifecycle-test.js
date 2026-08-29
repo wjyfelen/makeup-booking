@@ -2953,6 +2953,31 @@ async function main() {
     }
 
 
+    // --- 云端不可用：不能装作一切正常（2026-08-29 真机实测抓到）---
+    {
+      config.dataMode = 'cloud';
+      const pageDown = requirePage('../pages/artist-admin/artist-admin.js');
+      const origBossDown = app.loadArtistsForBoss;
+      app.loadArtistsForBoss = () => Promise.reject(new Error('cloud.callFunction:fail errCode: -501000 FUNCTION_NOT_FOUND'));
+      try {
+        await pageDown.onShow();
+        assertTrue('云函数没部署时标记 cloudDown', pageDown.data.cloudDown === true, 'cloudDown=' + pageDown.data.cloudDown);
+        assertTrue('提示文案点名是云函数没部署，不是含糊的网络异常',
+          pageDown.data.cloudDownMsg.indexOf('云函数') >= 0, pageDown.data.cloudDownMsg);
+        assertTrue('云端不可用时不提示一键导入（导了也存不进去）',
+          pageDown.data.needSeed === false, 'needSeed=' + pageDown.data.needSeed);
+        assertTrue('仍退回本地名单让页面有东西看', pageDown.data.list.length === 4, 'got ' + pageDown.data.list.length);
+
+        // 云端恢复后提示要消失
+        app.loadArtistsForBoss = () => Promise.resolve([{ artistId: 1, name: '涵涵', title: '店长', active: true }]);
+        await pageDown.onShow();
+        assertTrue('云端恢复后 cloudDown 复位', pageDown.data.cloudDown === false, 'cloudDown=' + pageDown.data.cloudDown);
+      } finally {
+        app.loadArtistsForBoss = origBossDown;
+        config.dataMode = 'local';
+      }
+    }
+
     // --- 存量导入：云集合为空时引导店长把现有化妆师写进去 ---
     {
       config.dataMode = 'cloud';

@@ -35,6 +35,8 @@ Page({
     saving: false,
     editable: true,      // 本地演示模式不可编辑（数据只在本机，改了别人也看不见）
     needSeed: false,     // 云集合为空，提示把现有化妆师导入云端
+    cloudDown: false,    // 云端不可用（云函数没部署/连不上），此时改动存不进去
+    cloudDownMsg: '',
     newTag: ''           // 「擅长项目」输入框
   },
 
@@ -64,10 +66,25 @@ Page({
           ((a.active === false ? 1 : 0) - (b.active === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));
         this.setData({
           list: sorted,
-          needSeed: config.dataMode === 'cloud' && (!list || list.length === 0)
+          needSeed: config.dataMode === 'cloud' && (!list || list.length === 0),
+          cloudDown: false,
+          cloudDownMsg: ''
         });
       })
-      .catch(() => { this.setData({ list: mock.getArtists(true) }); });
+      .catch((err) => {
+        // 🔴 云端拿不到时不能装作一切正常：退回本地名单能看，但保存必然失败，
+        //    得把话说明白，否则店长改半天点保存才发现（2026-08-29 真机实测踩到：
+        //    云函数没部署，页面显示 4 个人、editable=true，看不出任何异常）。
+        const msg = (err && err.message) || '';
+        this.setData({
+          list: mock.getArtists(true),
+          needSeed: false,
+          cloudDown: true,
+          cloudDownMsg: /FUNCTION_NOT_FOUND|-501000|未找到|not found/i.test(msg)
+            ? '云函数 artists 还没部署，现在看到的是本地默认名单，改动无法保存。'
+            : '云端连不上，现在看到的是本地默认名单，改动无法保存。'
+        });
+      });
   },
 
   // ===== 列表态 =====

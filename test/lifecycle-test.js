@@ -2577,6 +2577,48 @@ async function main() {
     r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
     assertTrue('顾客不能停用化妆师', r.code === -1, JSON.stringify(r));
     as('o-boss');
+
+    // --- reorder：顺序决定顾客端列表与首页推荐的展示次序 ---
+    as('o-boss');
+    r = await artistsFn.main({ action: 'reorder', order: [2, 1, 4, 3] });
+    assertTrue('reorder 成功', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('list 顺序跟着 reorder 变',
+      r.artists.map(a => a.artistId).join(',') === '2,1,4,3',
+      r.artists.map(a => a.artistId).join(','));
+
+    // 只排一部分要拒：没列出的人留着旧 sort 会和新写的 1..n 撞号，最终顺序没定义
+    r = await artistsFn.main({ action: 'reorder', order: [2, 1] });
+    assertTrue('部分排序被拒（必须给全量）', r.code === -1, JSON.stringify(r));
+
+    // 停用的人也能参与排序（店长视角看得见她，得能挪）
+    r = await artistsFn.main({ action: 'reorder', order: [3, 2, 1, 4] });
+    assertTrue('停用的人也能参与排序', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('停用的人排到了首位', r.artists[0].artistId === 3, JSON.stringify(r.artists.map(a => a.artistId)));
+
+    // --- 非法入参：整体校验通过才写，不许写一半 ---
+    const sortBefore = st.collections.artists.map(a => a.artistId + ':' + a.sort).join(',');
+    r = await artistsFn.main({ action: 'reorder', order: [1, 999] });
+    assertTrue('order 含不存在的 id 被拒', r.code === -1, JSON.stringify(r));
+    assertTrue('校验失败时一条 sort 都没写（不留半套顺序）',
+      st.collections.artists.map(a => a.artistId + ':' + a.sort).join(',') === sortBefore,
+      '写了一半：' + st.collections.artists.map(a => a.artistId + ':' + a.sort).join(','));
+    r = await artistsFn.main({ action: 'reorder', order: [1, 1, 2] });
+    assertTrue('order 有重复被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'reorder', order: 'x' });
+    assertTrue('order 非数组被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'reorder', order: [] });
+    assertTrue('order 空数组被拒', r.code === -1, JSON.stringify(r));
+
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'reorder', order: [1, 2] });
+    assertTrue('顾客不能调顺序', r.code === -1, JSON.stringify(r));
+    as('o-boss');
+
+    // --- 未知 action ---
+    r = await artistsFn.main({ action: 'drop' });
+    assertTrue('未知 action 被拒', r.code === -1, JSON.stringify(r));
   }
   console.log('');
 

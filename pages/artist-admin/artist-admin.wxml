@@ -46,7 +46,8 @@
   <block wx:else>
     <view class="section">
       <view class="avatar-row" bindtap="onAvatarTap">
-        <image class="avatar-big" src="{{form.avatarFileId || '/images/artist-' + (form.artistId || 1) + '.jpg'}}" mode="aspectFill"></image>
+        <image class="avatar-big" wx:if="{{avatarPreview}}" src="{{avatarPreview}}" mode="aspectFill"></image>
+        <view class="avatar-empty" wx:else>+</view>
         <view class="avatar-hint">点击更换头像</view>
       </view>
 

@@ -2955,6 +2955,29 @@ async function main() {
     }
 
 
+    // --- 🔴 新增化妆师不能顶着别人的脸（2026-08-30 体验版实拍）---
+    {
+      const pageAv0 = requirePage('../pages/artist-admin/artist-admin.js');
+      pageAv0.onAddTap();
+      assertTrue('新增态头像为空（不回退到 /images/artist-1.jpg，那是涵涵的照片）',
+        pageAv0.data.avatarPreview === '', 'avatarPreview=' + pageAv0.data.avatarPreview);
+      pageAv0.setData({ list: [{ artistId: 2, id: 2, name: '小敏', title: '高级化妆师', specialties: [] }] });
+      pageAv0.onEditTap({ currentTarget: { dataset: { id: 2 } } });
+      assertTrue('编辑已有化妆师时回退到她自己的占位图',
+        pageAv0.data.avatarPreview === '/images/artist-2.jpg', pageAv0.data.avatarPreview);
+
+      const wxmlAv = require('fs').readFileSync(__dirname + '/../pages/artist-admin/artist-admin.wxml', 'utf8');
+      assertTrue('WXML 不再用 (form.artistId || 1) 兜头像',
+        wxmlAv.indexOf('form.artistId || 1') < 0, '又回退到 artist-1 了');
+
+      // 🔴 微信 <input> 必须给显式 height：box-sizing:border-box 加上下 padding
+      //    会把内容区挤没，真机上文字被裁掉一半（2026-08-30 体验版实拍）
+      const wxssAv = require('fs').readFileSync(__dirname + '/../pages/artist-admin/artist-admin.wxss', 'utf8');
+      const inputRule = wxssAv.match(/\n\.input \{([\s\S]*?)\}/);
+      assertTrue('.input 给了显式 height（否则真机上文字被 padding 挤掉一半）',
+        !!inputRule && /height:\s*\d/.test(inputRule[1]), inputRule ? inputRule[1] : '找不到 .input 规则');
+    }
+
     // --- 换头像（云存储）---
     {
       config.dataMode = 'cloud';

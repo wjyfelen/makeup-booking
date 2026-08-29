@@ -203,7 +203,7 @@ const services = [
   ];
 
 // ===== 化妆师（4 位，涵涵=店长；头衔只分两档：店长/高级化妆师）=====
-const artists = [
+const DEFAULT_ARTISTS = [
   {
     id: 1,
     name: '涵涵',
@@ -298,10 +298,10 @@ services.forEach(function (s) {
   s.slotCount = slotsFromDuration(s.duration);
 });
 
-artists[0].schedule = scheduleHanhan;
-artists[1].schedule = scheduleXiaomin;
-artists[2].schedule = scheduleXiaowei;
-artists[3].schedule = scheduleXiaoA;
+DEFAULT_ARTISTS[0].schedule = scheduleHanhan;
+DEFAULT_ARTISTS[1].schedule = scheduleXiaomin;
+DEFAULT_ARTISTS[2].schedule = scheduleXiaowei;
+DEFAULT_ARTISTS[3].schedule = scheduleXiaoA;
 
 // ===== 轮播 Banner（PRD 3.1）=====
 const banners = [
@@ -312,12 +312,12 @@ const banners = [
 
 // ===== 占位视觉（定制素材未到位前的统一口径） =====
 // 项目图 = 项目名首字、化妆师头像 = 名字末字（涵/敏/伟/A），配 avatarColor 暖色底。
-// 🔴 定制头像与项目图到位后：删掉下面两行，把 services[].image / artists[].avatar 换成图片路径。
+// 🔴 定制头像与项目图到位后：删掉下面两行，把 services[].image / DEFAULT_ARTISTS[].avatar 换成图片路径。
 services.forEach(s => { s.image = (s.name || '').trim().charAt(0); });
-artists.forEach(a => { const n = (a.name || '').trim(); a.avatar = n.charAt(n.length - 1); });
+DEFAULT_ARTISTS.forEach(a => { const n = (a.name || '').trim(); a.avatar = n.charAt(n.length - 1); });
 // 头像网图占位（randomuser.me 免费素材 128px，images/artist-<id>.jpg）
 // 🔴 定制头像拍好后直接覆盖同名文件即可，代码不用动
-artists.forEach(a => { a.avatarImage = '/images/artist-' + a.id + '.jpg'; });
+DEFAULT_ARTISTS.forEach(a => { a.avatarImage = '/images/artist-' + a.id + '.jpg'; });
 // 分类图标（icons8 ios 线性风 PNG，焦糖色）与项目小图（暂用所属分类图标）
 // 🔴 定制素材到位后：覆盖 images/cat-<分类id>.png，或给 services[].imageIcon 换成实拍图路径
 categories.forEach(c => { c.iconImage = '/images/cat-' + c.id + '.png'; });
@@ -334,6 +334,69 @@ const shopInfo = {
   hours: '07:00 ~ 24:00',   // 与时段模型一致（07:00 起可约早妆）
   wechatQr: '' // 老板微信二维码图片地址
 };
+
+// ===== 化妆师数据源 =====
+//
+// 云模式下权威数据在云集合 artists（云函数 cloudfunctions/artists，
+// 见 doc/化妆师管理方案.md）。DEFAULT_ARTISTS 退居「首次种子 + 离线兜底」：
+// 云函数返空表、集合还没建、或本地演示模式（config.dataMode='local'）时用它，
+// 保证小程序照常能用。
+//
+// 🔴 模块不再导出 artists 数组 —— 一律走 getArtists()。留个静态出口出去，
+//    新代码抄过去就又变回读不到店长改动的死数据了。
+let artistCache = null;
+
+/**
+ * 归一化一条化妆师记录：补齐页面要用、但云端不存的字段。
+ *
+ * 🔴 schedule 必须补 {} —— 云集合里的化妆师没有这个字段，
+ *    setScheduleCache 回退到 a.schedule 时会拿到 undefined，预约页画档期就崩。
+ *    空排班 = 一格不开，新人要等店长去排班页排（2026-08-29 用户拍板）。
+ * 🔴 id 别名必须留 —— 6 个页面的 wxml 都按 item.id 渲染、按 data-id 埋点。
+ */
+function normalizeArtist(a) {
+  const id = Number(a.artistId !== undefined && a.artistId !== null ? a.artistId : a.id);
+  const name = String(a.name || '').trim();
+  return Object.assign({}, a, {
+    id: id,
+    artistId: id,
+    name: name,
+    specialties: a.specialties || [],
+    schedule: a.schedule || {},
+    // 占位视觉：头像用名字末字（定制素材到位前的统一口径，与 services 同理）
+    avatar: a.avatar || name.charAt(name.length - 1),
+    // 店长传过头像就用云存储地址，否则回退本地占位图 images/artist-<id>.jpg
+    avatarImage: a.avatarFileId || ('/images/artist-' + id + '.jpg'),
+    active: a.active !== false
+  });
+}
+
+/**
+ * 注入云端化妆师列表。
+ * 空表 / 非数组一律回退默认种子——宁可显示 4 位默认化妆师，
+ * 也不能让顾客端出现空白列表（云函数抖一下顾客就没人可约了）。
+ * @param {Array} list 云函数 artists.list 返回的数组
+ * @returns {Array} 归一化并按 sort 排好的列表
+ */
+function setArtistCache(list) {
+  const src = (Array.isArray(list) && list.length) ? list : DEFAULT_ARTISTS;
+  artistCache = src.map(normalizeArtist).sort(function (x, y) { return (x.sort || 0) - (y.sort || 0); });
+  return artistCache;
+}
+
+/**
+ * 取化妆师列表。
+ * @param {boolean} [includeInactive] 含已停用（只有店长视角要传；顾客端不要传）
+ */
+function getArtists(includeInactive) {
+  if (!artistCache) setArtistCache(null);
+  return includeInactive ? artistCache : artistCache.filter(function (a) { return a.active !== false; });
+}
+
+/** 仅供测试重置模块缓存——生产代码不要调用 */
+function resetArtistCache() {
+  artistCache = null;
+}
 
 // ===== 排班存取 =====
 //
@@ -356,8 +419,9 @@ function loadScheduleCache() {
   if (scheduleCache) return scheduleCache;
   const stored = wx.getStorageSync(SCHEDULE_KEY);
   scheduleCache = (stored && typeof stored === 'object') ? stored : {};
-  if (Object.keys(scheduleCache).length < artists.length) {
-    artists.forEach(a => { if (!scheduleCache[a.id]) scheduleCache[a.id] = a.schedule; });
+  const roster = getArtists(true);
+  if (Object.keys(scheduleCache).length < roster.length) {
+    roster.forEach(a => { if (!scheduleCache[a.id]) scheduleCache[a.id] = a.schedule || {}; });
     wx.setStorageSync(SCHEDULE_KEY, scheduleCache);
   }
   return scheduleCache;
@@ -370,8 +434,8 @@ function initScheduleCache() {
 function getArtistSchedule(artistId) {
   const cache = loadScheduleCache();
   if (cache[artistId]) return cache[artistId];
-  const artist = artists.find(a => a.id === artistId);
-  return artist ? artist.schedule : {};
+  const artist = getArtists(true).find(a => a.id === artistId);
+  return (artist && artist.schedule) ? artist.schedule : {};
 }
 
 function saveArtistSchedule(artistId, schedule) {
@@ -387,8 +451,9 @@ function saveArtistSchedule(artistId, schedule) {
  */
 function setScheduleCache(map) {
   scheduleCache = {};
-  artists.forEach(a => {
-    scheduleCache[a.id] = (map && map[a.id] && Object.keys(map[a.id]).length) ? map[a.id] : a.schedule;
+  getArtists(true).forEach(a => {
+    // a.schedule 可能不存在（云端新增的化妆师没有这个字段），兜 {} —— 空排班 = 一格不开
+    scheduleCache[a.id] = (map && map[a.id] && Object.keys(map[a.id]).length) ? map[a.id] : (a.schedule || {});
   });
   return scheduleCache;
 }
@@ -534,12 +599,12 @@ function buildDayGrid(p) {
 
 /**
  * 「该时间任意化妆师」的分配（PRD 5.2）
- * 在候选人中选当日已接单量最少的一位；并列时取 artists 列表中靠前的。
+ * 在候选人中选当日已接单量最少的一位；并列时取当前在职名单里靠前的。
  */
 function pickLeastLoadedArtist(bookings, date, candidateIds, artistList) {
   const ids = candidateIds || [];
   if (ids.length === 0) return null;
-  const order = (artistList || artists).map(function (a) { return a.id; });
+  const order = (artistList || getArtists()).map(function (a) { return a.id; });
   const load = {};
   ids.forEach(function (id) { load[id] = 0; });
   (bookings || []).forEach(function (b) {
@@ -582,7 +647,10 @@ module.exports = {
   activeServices,
   isServiceEnabled,
   SHOP_NOTES: serviceCatalog.SHOP_NOTES,
-  artists,
+  DEFAULT_ARTISTS,
+  setArtistCache,
+  getArtists,
+  resetArtistCache,
   banners,
   shopInfo,
   SLOT_ALL,

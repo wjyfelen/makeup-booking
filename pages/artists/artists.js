@@ -1,4 +1,5 @@
 // pages/artists/artists.js - 化妆师列表页
+const app = getApp();
 const mock = require('../../data/mock.js');
 
 Page({
@@ -8,7 +9,12 @@ Page({
   },
 
   onLoad() {
-    this.setData({ artists: mock.artists });
+    // 先用缓存渲染（立刻可见），启动预取没成功时再补拉一次。
+    // 注意用非强制版：已经拉到过就直接返回，不会每次进页面都打云函数。
+    this.setData({ artists: mock.getArtists() });
+    app.loadArtists()
+      .then(() => this.setData({ artists: mock.getArtists(), sortBy: 'default' }))
+      .catch(() => {});
   },
 
   // 排序
@@ -27,7 +33,7 @@ Page({
         list.sort((a, b) => b.orderCount - a.orderCount);
         break;
       default:
-        list = mock.artists;
+        list = mock.getArtists();
     }
 
     this.setData({ sortBy, artists: list });

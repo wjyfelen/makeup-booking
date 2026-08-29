@@ -42,7 +42,7 @@ Page({
 
   // 推荐擅长该服务分类的化妆师（PRD 3.3：擅长该服务的化妆师卡片）
   matchArtists(service, categoryName) {
-    const artists = mock.artists.slice();
+    const artists = mock.getArtists().slice();
     if (!categoryName || categoryName === '全部') return artists;
     const matched = artists.filter(a => (a.specialties || []).some(s => categoryName.indexOf(s) >= 0 || s.indexOf(categoryName) >= 0));
     if (matched.length > 0) return matched;

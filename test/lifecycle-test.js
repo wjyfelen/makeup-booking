@@ -114,7 +114,7 @@ async function main() {
   console.log('测试1: 数据层（48 半小时格 / 7 分类 / 18 服务）');
   assertTrue('SLOT_ALL 共 48 格（00:00~24:00 全时段，每格 30 分钟）', mock.SLOT_ALL.length === 48, `got ${mock.SLOT_ALL.length}`);
   assertTrue('首格 00:00 / 末格 23:30', mock.SLOT_ALL[0] === '00:00' && mock.SLOT_ALL[47] === '23:30', `${mock.SLOT_ALL[0]}~${mock.SLOT_ALL[47]}`);
-  assertTrue('默认排班不开凌晨（06:00 起，36 格）', mock.artists[0].schedule[1].length === 36 && mock.artists[0].schedule[1][0] === '06:00', `got ${mock.artists[0].schedule[1].length}/${mock.artists[0].schedule[1][0]}`);
+  assertTrue('默认排班不开凌晨（06:00 起，36 格）', mock.DEFAULT_ARTISTS[0].schedule[1].length === 36 && mock.DEFAULT_ARTISTS[0].schedule[1][0] === '06:00', `got ${mock.DEFAULT_ARTISTS[0].schedule[1].length}/${mock.DEFAULT_ARTISTS[0].schedule[1][0]}`);
   assertTrue('凌晨段 12 格（00:00~05:30）', mock.SLOT_DAWN.length === 12 && mock.SLOT_DAWN[11] === '05:30', `got ${JSON.stringify(mock.SLOT_DAWN)}`);
   assertTrue('相邻两格相差 30 分钟', mock.slotToMinutes(mock.SLOT_ALL[1]) - mock.slotToMinutes(mock.SLOT_ALL[0]) === 30, 'step != 30');
   assertTrue('含半点格 09:30', mock.SLOT_ALL.indexOf('09:30') >= 0, '缺少半点格');
@@ -138,7 +138,7 @@ async function main() {
   assertTrue('私人定制妆有评分/销量', svc17.rating === 5.0 && svc17.sales === 120, `got ${svc17.rating}/${svc17.sales}`);
   assertTrue('私人定制妆有服务内容明细', Array.isArray(svc17.content) && svc17.content.length >= 4, 'missing content');
   assertTrue('私人定制妆有温馨提示', Array.isArray(svc17.notice) && svc17.notice.length >= 3, 'missing notice');
-  assertTrue('化妆师 4 位且涵涵为老板', mock.artists.length === 4 && mock.artists[0].isBoss === true, `got ${mock.artists.length}`);
+  assertTrue('化妆师 4 位且涵涵为老板', mock.DEFAULT_ARTISTS.length === 4 && mock.DEFAULT_ARTISTS[0].isBoss === true, `got ${mock.DEFAULT_ARTISTS.length}`);
   console.log('');
 
   // ===== 2. 工具层 =====
@@ -467,7 +467,7 @@ async function main() {
     assertTrue('下单取用的日期就是 dates[0]', ctx.data.dates[ctx.data.selectedDateIdx].date === ctx.data.dates[0].date, 'selectedDateIdx 与 dates[0] 不一致');
 
     // 定人职责收拢在 applyPick（旧 selectArtist 已随网格交互一起删除）
-    const target = mock.artists[mock.artists.length - 1];
+    const target = mock.getArtists()[mock.getArtists().length - 1];
     ctx.applyPick(target.id, '10:00', false);
     assertTrue('applyPick 写入 selectedArtist 对象', !!ctx.data.selectedArtist, 'selectedArtist 为空');
     assertTrue('selectedArtist 是按 id 查到的那位', ctx.data.selectedArtist.id === target.id && ctx.data.selectedArtist.name === target.name, `got ${JSON.stringify(ctx.data.selectedArtist)}`);
@@ -719,7 +719,7 @@ async function main() {
       assertTrue('纯 onLoad 直达：落在第 2 步', raw.data.step === 2, `got ${raw.data.step}`);
       assertTrue('纯 onLoad 直达：时段视图已就位', raw.data.slotSections.length === 4 && raw.data.pickerArtists.length > 0, `sections=${raw.data.slotSections.length} picker=${raw.data.pickerArtists.length}`);
     }
-    assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.artists.length + 1, `got ${a.data.pickerArtists.length}`);
+    assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.DEFAULT_ARTISTS.length + 1, `got ${a.data.pickerArtists.length}`);
     assertTrue('时段分四段（含凌晨）', a.data.slotSections.length === 4, `got ${a.data.slotSections.length}`);
     const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
     assertTrue('四段格数合计 = 48 格', totalSlots === 48, `got ${totalSlots}`);
@@ -760,7 +760,7 @@ async function main() {
     assertTrue('未选时间时不能进下一步', b.data.step === 2, `got ${b.data.step}`);
 
     // 路径 B：带 artistId 进来 → 选人行预选 TA（可再切）
-    const target2 = mock.artists[1];
+    const target2 = mock.getArtists()[1];
     const c = mk({ artistId: String(target2.id) });
     assertTrue('路径 B：选人行预选带入的人', c.data.pickerId === target2.id, `got ${c.data.pickerId}`);
     assertTrue('路径 B：人已定不再整排选人（紧凑条+换人入口）', c.data.showPicker === false, `got ${c.data.showPicker}`);
@@ -2304,8 +2304,8 @@ async function main() {
       return ctx;
     };
     // 挑一个「不是第一个」的化妆师，否则自动分配也可能碰巧选到他，断言等于没测
-    const target = mock.artists[mock.artists.length - 1];
-    assertTrue('测试用化妆师不是列表首位', target.id !== mock.artists[0].id, '换个人做断言');
+    const target = mock.getArtists()[mock.getArtists().length - 1];
+    assertTrue('测试用化妆师不是列表首位', target.id !== mock.DEFAULT_ARTISTS[0].id, '换个人做断言');
 
     // 路径 1：只带 artistId（首页化妆师推荐 / 化妆师列表）→ 落第 1 步
     const c1 = newCtx();
@@ -2619,6 +2619,131 @@ async function main() {
     // --- 未知 action ---
     r = await artistsFn.main({ action: 'drop' });
     assertTrue('未知 action 被拒', r.code === -1, JSON.stringify(r));
+  }
+  console.log('');
+
+  // ===== 测试47: 端上化妆师数据层（DEFAULT_ARTISTS / setArtistCache / getArtists）=====
+  console.log('\n测试47: 端上化妆师数据层');
+  {
+    mock.resetArtistCache();
+    assertTrue('未注入云数据时用默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+    assertTrue('mock.artists 导出已删除（防止新代码又读到静态数据）', mock.artists === undefined, '仍在导出 artists');
+    assertTrue('DEFAULT_ARTISTS 仍保留 4 人作种子', mock.DEFAULT_ARTISTS.length === 4, 'got ' + mock.DEFAULT_ARTISTS.length);
+
+    // --- 注入云端数据后以云端为准 ---
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, specialties: ['新娘妆'] },
+      { artistId: 5, name: '小新', title: '高级化妆师', sort: 2, active: true, specialties: [] },
+      { artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false, specialties: [] }
+    ]);
+    assertTrue('注入后默认只返在职', mock.getArtists().length === 2, 'got ' + mock.getArtists().length);
+    assertTrue('includeInactive 返全部', mock.getArtists(true).length === 3, 'got ' + mock.getArtists(true).length);
+    assertTrue('按 sort 升序', mock.getArtists(true).map(a => a.artistId).join(',') === '1,5,3',
+      mock.getArtists(true).map(a => a.artistId).join(','));
+    assertTrue('结果带 id 别名（页面一律按 item.id 渲染与埋 data-id）',
+      mock.getArtists()[0].id === 1 && mock.getArtists()[0].artistId === 1, JSON.stringify(mock.getArtists()[0]));
+
+    // 🔴 云端记录没有 schedule 字段，回退会拿到 undefined —— 方案 §9 记的坑
+    assertTrue('云端化妆师被补上空排班对象',
+      mock.getArtists()[1].schedule && typeof mock.getArtists()[1].schedule === 'object',
+      'schedule=' + JSON.stringify(mock.getArtists()[1].schedule));
+    mock.setScheduleCache({});
+    assertTrue('新化妆师排班回退为空对象而非 undefined',
+      JSON.stringify(mock.getArtistSchedule(5)) === '{}', JSON.stringify(mock.getArtistSchedule(5)));
+    assertTrue('新化妆师默认一格都不开（要店长去排班，别让顾客约到没安排好的人）',
+      Object.keys(mock.getArtistSchedule(5)).length === 0, '新人默认有排班');
+    assertTrue('云端有排班时以云端为准',
+      (mock.setScheduleCache({ 5: { '1': ['10:00'] } }), mock.getArtistSchedule(5)['1'].join(',') === '10:00'),
+      JSON.stringify(mock.getArtistSchedule(5)));
+
+    // --- 头像：有云图用云图，没有回退本地占位 ---
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, avatarFileId: 'cloud://x/a.jpg' },
+      { artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true, avatarFileId: '' }
+    ]);
+    assertTrue('有云端头像时用云端地址', mock.getArtists()[0].avatarImage === 'cloud://x/a.jpg',
+      mock.getArtists()[0].avatarImage);
+    assertTrue('没传过头像时回退本地占位图', mock.getArtists()[1].avatarImage === '/images/artist-2.jpg',
+      mock.getArtists()[1].avatarImage);
+
+    // --- 兜底：空表/脏数据不能让顾客端空白 ---
+    mock.setArtistCache([]);
+    assertTrue('云端返空表时回退默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+    mock.setArtistCache(null);
+    assertTrue('云端返 null 时回退默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+
+    // --- pickLeastLoadedArtist 默认用当前在职名单，不是写死的 4 人 ---
+    mock.setArtistCache([
+      { artistId: 8, name: '甲', title: '高级化妆师', sort: 1, active: true },
+      { artistId: 9, name: '乙', title: '高级化妆师', sort: 2, active: true }
+    ]);
+    const pick = mock.pickLeastLoadedArtist([], '2099-01-01', [9, 8]);
+    assertTrue('并列时按当前在职名单的顺序取靠前的', pick === 8, 'got ' + pick);
+
+    // --- app.loadArtists：本地模式不打云，云模式注入缓存，失败要兜底 ---
+    {
+      const savedMode = config.dataMode;
+      config.dataMode = 'local';
+      mock.resetArtistCache();
+      await app.loadArtists(true);
+      assertTrue('本地模式不拉云端，用默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+
+      config.dataMode = 'cloud';
+      const origCloudCall = wx.cloud.callFunction;
+      let calledWith = null;
+      wx.cloud.callFunction = (opts) => {
+        calledWith = opts;
+        opts.success({ result: { code: 0, artists: [
+          { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+          { artistId: 7, name: '小云', title: '高级化妆师', sort: 2, active: true }
+        ] } });
+      };
+      try {
+        await app.loadArtists(true);
+        assertTrue('云模式调 artists 云函数', calledWith && calledWith.name === 'artists', JSON.stringify(calledWith));
+        assertTrue('云端数据注入生效', mock.getArtists().map(a => a.id).join(',') === '1,7',
+          mock.getArtists().map(a => a.id).join(','));
+
+        // 云函数挂了不能把小程序拖垮：退回默认名单，顾客照样能约
+        wx.cloud.callFunction = (opts) => opts.fail({ errMsg: 'boom' });
+        mock.resetArtistCache();
+        let threw = false;
+        await app.loadArtists(true).catch(() => { threw = true; });
+        assertTrue('云函数失败时把错误抛给调用方', threw === true, '错误被吞了');
+        assertTrue('云函数失败时名单退回默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+      } finally {
+        wx.cloud.callFunction = origCloudCall;
+        config.dataMode = savedMode;
+        mock.resetArtistCache();
+      }
+    }
+
+    // --- 防回退：页面不许再直读静态名单 ---
+    {
+      const fs47 = require('fs');
+      const files47 = [
+        'pages/index/index.js', 'pages/artists/artists.js', 'pages/detail/detail.js',
+        'pages/booking/booking.js', 'pages/schedule/schedule.js', 'app.js'
+      ];
+      const stale = files47.filter(f =>
+        /mock\.artists\b/.test(fs47.readFileSync(__dirname + '/../' + f, 'utf8')));
+      assertTrue('页面与 app 不再直读 mock.artists（静态名单看不到店长的改动）',
+        stale.length === 0, '仍在直读：' + stale.join(', '));
+
+      // 排班页是店长视角，必须带 includeInactive，否则停用的人历史排班就看不到了
+      const schedSrc = fs47.readFileSync(__dirname + '/../pages/schedule/schedule.js', 'utf8');
+      assertTrue('排班页用 getArtists(true)（店长要看得到已停用的人）',
+        /getArtists\(true\)/.test(schedSrc) && !/getArtists\(\)/.test(schedSrc), '排班页取的是在职名单');
+
+      // 顾客端三页反过来：绝不能带 true，否则离职的人会露出去
+      ['pages/index/index.js', 'pages/artists/artists.js', 'pages/detail/detail.js'].forEach(f => {
+        const src = fs47.readFileSync(__dirname + '/../' + f, 'utf8');
+        assertTrue(f + ' 不含已停用的人', !/getArtists\(true\)/.test(src), f + ' 把停用的化妆师露给顾客了');
+      });
+    }
+
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
   }
   console.log('');
 

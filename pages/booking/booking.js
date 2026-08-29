@@ -50,7 +50,7 @@ Page({
     balanceDue: 0,           // 尾款 = 订单金额 − 预收（PRD 5.4 定金抵扣）
     fullPrepay: false,       // 金额 ≤ 定金上限 → 全额预收，文案改说「全额预付」
     // 化妆师
-    // 注：全量 mock.artists 不进 data —— 本页 wxml 渲染的是 pickerArtists（选人行），
+    // 注：全量化妆师名单不进 data —— 本页 wxml 渲染的是 pickerArtists（选人行），
     // 用不到的字段进 data 会被深拷贝并传到视图层
     // （官方《合理使用 setData》§4「data 应只包括渲染相关的数据」）。
     selectedArtistId: 0,
@@ -107,7 +107,7 @@ Page({
         pickerId: aid,
         showPicker: false,   // 人已定，选时间步不再展示整排选人（有「换人」入口）
         selectedArtistId: aid,
-        selectedArtist: mock.artists.find(a => a.id === aid) || null
+        selectedArtist: mock.getArtists().find(a => a.id === aid) || null
       });
     }
 
@@ -296,10 +296,10 @@ Page({
     this._gridBookings = bookings;
 
     const schedules = {};
-    mock.artists.forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
+    mock.getArtists().forEach(a => { schedules[a.id] = mock.getArtistSchedule(a.id); });
 
     const grid = mock.buildDayGrid({
-      artists: mock.artists,
+      artists: mock.getArtists(),
       schedules: schedules,
       bookings: bookings,
       date: date.date,
@@ -315,7 +315,7 @@ Page({
     grid.columns.forEach(c => { this._cellsByArtist[c.artistId] = c.cells; });
 
     const pickerArtists = [{ id: -1, name: '谁都行', avatarImage: '', avatar: '任', avatarColor: '#EFE7D9', isBoss: false }]
-      .concat(mock.artists.map(a => ({
+      .concat(mock.getArtists().map(a => ({
         id: a.id, name: a.name, avatarImage: a.avatarImage || '', avatar: a.avatar,
         avatarColor: a.avatarColor, isBoss: a.isBoss
       })));
@@ -387,10 +387,10 @@ Page({
     const row = this._rowByTime[time];
     if (!row || row.okCount === 0) { util.showToast('该时间暂无化妆师有空'); return; }
     const date = this.data.dates[this.data.selectedDateIdx];
-    const aid = mock.pickLeastLoadedArtist(this._gridBookings || app.globalData.bookings, date.date, row.okArtistIds, mock.artists);
+    const aid = mock.pickLeastLoadedArtist(this._gridBookings || app.globalData.bookings, date.date, row.okArtistIds, mock.getArtists());
     if (!aid) { util.showToast('该时间暂无化妆师有空'); return; }
     this.applyPick(aid, time, true);
-    const artist = mock.artists.find(a => a.id === aid);
+    const artist = mock.getArtists().find(a => a.id === aid);
     util.showToast('已为你安排 ' + (artist ? artist.name : ''), 'success');
   },
 
@@ -398,7 +398,7 @@ Page({
     const slotCount = this.data.totalSlotCount || 1;
     this.setData({
       selectedArtistId: artistId,
-      selectedArtist: mock.artists.find(a => a.id === artistId) || null,
+      selectedArtist: mock.getArtists().find(a => a.id === artistId) || null,
       selectedTime: time,
       endTime: mock.calcEndTime(time, slotCount),
       autoAssigned: !!auto
@@ -437,7 +437,7 @@ Page({
     this.askSubscribe();
     const { selectedServices, selectedArtistId, selectedTime, endTime, remark } = this.data;
     if (!selectedServices || selectedServices.length === 0) { util.showToast('预约信息不完整，请返回重选'); return; }
-    const artist = mock.artists.find(a => a.id === selectedArtistId);
+    const artist = mock.getArtists().find(a => a.id === selectedArtistId);
     if (!artist) { util.showToast('请选择化妆师'); return; }
     const date = this.data.dates[this.data.selectedDateIdx];
 

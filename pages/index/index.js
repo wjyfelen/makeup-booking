@@ -16,13 +16,16 @@ Page({
   // 原来 onLoad 与 onShow 各调一次 loadData，进首页时同一份 setData 白跑两遍
   // （官方《合理使用 setData》§2「避免不必要的数据更新调用」）。
   onShow() {
+    // 化妆师名单启动时预取；没取到（首启失败/还在路上）时补一次，回来再渲染
+    app.loadArtists().then(() => this.loadData()).catch(() => {});
     this.loadData();
   },
 
   loadData() {
     // 首页只出「上架」项目与「有上架项目」的分类（上下架配置见 data/service-catalog.js）。
     // 全量 mock.services 只留给历史订单查名字，浏览面不能用它，否则会露出已下架项目。
-    const { banners, artists } = mock;
+    const banners = mock.banners;
+    const artists = mock.getArtists();
     const categories = mock.activeCategories;
     const services = mock.activeServices;
     // 热门服务：hot=true 的优先，不足 4 个补满

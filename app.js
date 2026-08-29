@@ -29,6 +29,7 @@ App({
     // 两个函数各自有冷启动，必须并行——串行等于把两次冷启动相加。
     this.loadBookings().catch((err) => console.warn('启动预取订单失败（页面 onShow 会重拉）', err));
     this.loadSchedules().catch(() => {});   // 预热 schedules，进预约页时已是热的
+    this.loadArtists().catch(() => {});     // 预热化妆师，首页与预约页立刻有人可选
     this.watchMemory();
   },
 
@@ -40,6 +41,7 @@ App({
     if (!wx.onMemoryWarning) return;
     wx.onMemoryWarning(() => {
       mock.resetScheduleCache();   // 下次访问会从 storage 重新载入
+      mock.resetArtistCache();     // 同上：下次访问回退默认名单，云数据再拉
     });
   },
 
@@ -140,6 +142,62 @@ App({
         this._schedulesLoaded = true;   // 本地缓存已同步，无需再拉
         return r;
       });
+  },
+
+  // ===== 化妆师（doc/化妆师管理方案.md）=====
+  /**
+   * 载入化妆师名单。与排班同理：变动很少（只有店长改），一次会话内缓存复用。
+   * 🔴 失败时退回 DEFAULT_ARTISTS 再把错误抛出去——顾客端拿到空列表就没人可约了，
+   *    云函数抖一下不该让整个小程序不能用。
+   * @param {boolean} [force] 强制重新拉（店长保存后调用）
+   * @returns {Promise}
+   */
+  loadArtists(force) {
+    if (!this.isCloudData()) { mock.setArtistCache(null); return Promise.resolve(null); }
+    if (!force && this._artistsLoaded) return Promise.resolve(null);
+    if (!force && this._artistsPending) return this._artistsPending;   // 并发合流，别打两次
+    const p = this.callData('artists', { action: 'list' })
+      .then((r) => {
+        mock.setArtistCache((r && r.artists) || null);
+        this._artistsLoaded = true;
+        this._artistsPending = null;
+      })
+      .catch((e) => {
+        mock.setArtistCache(null);
+        this._artistsPending = null;
+        throw e;
+      });
+    this._artistsPending = p;
+    return p;
+  },
+
+  /**
+   * 店长视角的名单：含已停用。
+   * 🔴 不进 mock 缓存 —— 缓存是顾客端各页共用的，混进离职的人就会被顾客看到。
+   * @returns {Promise<Array>}
+   */
+  loadArtistsForBoss() {
+    if (!this.isCloudData()) return Promise.resolve(mock.getArtists(true));
+    return this.callData('artists', { action: 'list', includeInactive: true })
+      .then((r) => (r && r.artists) || []);
+  },
+
+  /** 保存化妆师资料（不带 artistId 即新增）。成功后刷新缓存，店长不用重启小程序 */
+  saveArtist(artist) {
+    return this.callData('artists', { action: 'save', artist: artist })
+      .then((r) => this.loadArtists(true).then(() => r));
+  },
+
+  /** 停用 / 恢复。服务端会拦未完成订单，拒绝原因原样带在 reject 的 message 里 */
+  setArtistActive(artistId, active) {
+    return this.callData('artists', { action: 'setActive', artistId: artistId, active: active })
+      .then((r) => this.loadArtists(true).then(() => r));
+  },
+
+  /** 调整展示顺序。order 必须是全量 artistId 列表（服务端要求） */
+  reorderArtists(order) {
+    return this.callData('artists', { action: 'reorder', order: order })
+      .then((r) => this.loadArtists(true).then(() => r));
   },
 
   // ===== 订单管理（PRD 3.6 / 4.4）=====

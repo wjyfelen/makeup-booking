@@ -18,6 +18,11 @@ Page({
   },
 
   onShow() {
+    // tabBar 选中态按路径同步（自定义 tabBar：老板 5 个、顾客 4 个，写死下标会错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/profile/profile');
+    }
     const isBoss = app.isBoss();
     // 先用缓存渲染（菜单与计数立刻可见），云数据回来再刷一次
     this.renderCounts(isBoss);
@@ -63,6 +68,12 @@ Page({
         const role = roles[res.tapIndex];
         app.setRole(role);
         this.setData({ isBoss: role === 'boss' });
+        // 切完模式 tabBar 要立刻跟着变（老板多一个「管理」），
+        // 不刷新的话得重启小程序才生效
+        if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+          this.getTabBar().refresh();
+          this.getTabBar().setActive('/pages/profile/profile');
+        }
         util.showToast(role === 'boss' ? '已切换为老板模式（涵涵）' : '已切换为顾客模式');
       }
     });

@@ -940,8 +940,8 @@ async function main() {
 
     // 4.5) tabBar 页只能 switchTab 进：redirectTo/navigateTo 到订单页会静默失败
     //      （真机复现：支付完不跳转，2026-08-28）
-    const TABS = ['/pages/index/index', '/pages/services/services', '/pages/orders/orders', '/pages/profile/profile'];
-    ['pages/booking/booking.js', 'pages/detail/detail.js', 'pages/index/index.js', 'pages/orders/orders.js', 'pages/profile/profile.js'].forEach(f => {
+    const TABS = ['/pages/index/index', '/pages/services/services', '/pages/orders/orders', '/pages/manage/manage', '/pages/profile/profile'];
+    ['pages/booking/booking.js', 'pages/detail/detail.js', 'pages/index/index.js', 'pages/orders/orders.js', 'pages/profile/profile.js', 'pages/manage/manage.js', 'pages/artist-admin/artist-admin.js'].forEach(f => {
       const src = read(f);
       TABS.forEach(t => {
         const bad = (src.indexOf("redirectTo({ url: '" + t) >= 0) || (src.indexOf("navigateTo({ url: '" + t) >= 0);
@@ -3148,6 +3148,113 @@ async function main() {
 
     assertTrue('所有页面的 WXML 事件绑定与字段引用都对得上 JS',
       problems.length === 0, problems.slice(0, 10).join(' | '));
+  }
+  console.log('');
+
+  // ===== 测试50: 自定义 tabBar（老板 = 化妆师 + 多一个「管理」入口）=====
+  console.log('\n测试50: 自定义 tabBar');
+  {
+    const fs50 = require('fs');
+    const read50 = (f) => fs50.readFileSync(__dirname + '/../' + f, 'utf8');
+    const appJson50 = JSON.parse(read50('app.json'));
+
+    // --- 注册 ---
+    assertTrue('app.json 开了自定义 tabBar', appJson50.tabBar.custom === true, 'custom=' + appJson50.tabBar.custom);
+    const paths50 = appJson50.tabBar.list.map(t => t.pagePath);
+    assertTrue('tabBar 声明了全部 5 个页面（微信要求，含降级用）',
+      paths50.length === 5, paths50.join(','));
+    assertTrue('管理排第 4 位（我的永远最右）',
+      paths50[3] === 'pages/manage/manage' && paths50[4] === 'pages/profile/profile', paths50.join(','));
+    assertTrue('管理页在 pages 里注册', appJson50.pages.indexOf('pages/manage/manage') >= 0, appJson50.pages.join(','));
+
+    ['custom-tab-bar/index.js', 'custom-tab-bar/index.json', 'custom-tab-bar/index.wxml', 'custom-tab-bar/index.wxss']
+      .forEach(f => assertTrue('存在 ' + f, fs50.existsSync(__dirname + '/../' + f), '缺文件'));
+
+    // --- 组件逻辑：按角色出 4 / 5 个 ---
+    const loadComp = () => {
+      const realComponent = global.Component;
+      let opts = null;
+      global.Component = (o) => { opts = o; };
+      delete require.cache[require.resolve('../custom-tab-bar/index.js')];
+      require('../custom-tab-bar/index.js');
+      global.Component = realComponent;
+      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+      Object.keys(opts.methods || {}).forEach(k => { ctx[k] = opts.methods[k].bind(ctx); });
+      if (opts.lifetimes && opts.lifetimes.attached) ctx.attached = opts.lifetimes.attached.bind(ctx);
+      return ctx;
+    };
+
+    const prevRole50 = app.globalData.role;
+
+    app.setRole('customer');
+    const barC = loadComp();
+    barC.refresh();
+    assertTrue('顾客看到 4 个 tab', barC.data.list.length === 4, 'got ' + barC.data.list.length);
+    assertTrue('顾客看不到「管理」',
+      !barC.data.list.some(t => t.text === '管理'), barC.data.list.map(t => t.text).join(','));
+    assertTrue('顾客 tab 顺序 = 首页/服务/订单/我的',
+      barC.data.list.map(t => t.text).join(',') === '首页,服务,订单,我的', barC.data.list.map(t => t.text).join(','));
+
+    app.setRole('boss');
+    const barB = loadComp();
+    barB.refresh();
+    assertTrue('老板看到 5 个 tab', barB.data.list.length === 5, 'got ' + barB.data.list.length);
+    assertTrue('老板 tab 顺序 = 首页/服务/订单/管理/我的',
+      barB.data.list.map(t => t.text).join(',') === '首页,服务,订单,管理,我的', barB.data.list.map(t => t.text).join(','));
+    assertTrue('老板保留全部顾客入口（老板本身也是化妆师，要能像顾客一样用）',
+      ['首页', '服务', '订单', '我的'].every(t => barB.data.list.some(x => x.text === t)),
+      barB.data.list.map(t => t.text).join(','));
+
+    // --- 🔴 选中态必须按路径算，不能按数字下标 ---
+    //     「我的」在顾客模式是第 4 个（idx 3）、老板模式是第 5 个（idx 4），
+    //     页面若传死下标，切完模式高亮就错位。
+    barB.setActive('/pages/profile/profile');
+    assertTrue('老板模式「我的」高亮在第 5 个', barB.data.selected === 4, 'got ' + barB.data.selected);
+    barC.setActive('/pages/profile/profile');
+    assertTrue('顾客模式「我的」高亮在第 4 个', barC.data.selected === 3, 'got ' + barC.data.selected);
+    barB.setActive('/pages/manage/manage');
+    assertTrue('管理页高亮在第 4 个', barB.data.selected === 3, 'got ' + barB.data.selected);
+
+    // 传了不存在的路径不能把高亮清成 -1 之外的怪值
+    barC.setActive('/pages/manage/manage');
+    assertTrue('顾客模式收到管理页路径时不高亮任何一个', barC.data.selected === -1, 'got ' + barC.data.selected);
+
+    // --- 5 个 tab 页都要同步选中态，漏一个那页 tab 就不高亮 ---
+    const tabFiles50 = {
+      'pages/index/index.js': '/pages/index/index',
+      'pages/services/services.js': '/pages/services/services',
+      'pages/orders/orders.js': '/pages/orders/orders',
+      'pages/manage/manage.js': '/pages/manage/manage',
+      'pages/profile/profile.js': '/pages/profile/profile'
+    };
+    Object.keys(tabFiles50).forEach(f => {
+      const src = read50(f);
+      assertTrue(f + ' 的 onShow 同步了 tabBar 选中态',
+        src.indexOf('getTabBar') >= 0 && src.indexOf(tabFiles50[f]) >= 0,
+        '缺 getTabBar().setActive(...)，这页的 tab 不会高亮');
+      assertTrue(f + ' 按路径而不是数字下标同步',
+        !/setData\(\s*\{\s*selected:\s*\d/.test(src),
+        '传死下标：切模式后「我的」高亮会错位');
+    });
+
+    // --- 切角色后 tabBar 要跟着变，不能等重启小程序 ---
+    const profSrc50 = read50('pages/profile/profile.js');
+    assertTrue('切角色后刷新 tabBar', /onRoleSwitch[\s\S]{0,900}getTabBar/.test(profSrc50),
+      '切完模式 tab 不变，得重启小程序才生效');
+
+    // --- 管理页把老板功能收进去 ---
+    const manageSrc50 = read50('pages/manage/manage.js');
+    ['/pages/schedule/schedule', '/pages/artist-admin/artist-admin'].forEach(p => {
+      assertTrue('管理页有入口 ' + p, manageSrc50.indexOf(p) >= 0, '缺入口');
+    });
+    assertTrue('管理页用 navigateTo 进二级页（它们不是 tab 页）',
+      manageSrc50.indexOf('navigateTo') >= 0, '缺 navigateTo');
+    assertTrue('管理页不用 navigateTo/redirectTo 指向 tab 页',
+      !/(navigateTo|redirectTo)[^\n]*pages\/(index|services|orders|profile|manage)\//.test(manageSrc50),
+      '会静默失败，须用 switchTab');
+
+    app.globalData.role = prevRole50;
+    app.setRole(prevRole50 || 'customer');
   }
   console.log('');
 

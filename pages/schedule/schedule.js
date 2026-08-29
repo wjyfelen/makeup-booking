@@ -14,7 +14,7 @@ Page({
   // 该化妆师的整张排班表（7 天 × 34 格）wxml 用不到，挂在 this.scheduleMap 上，
   // 不再随 setData 传到视图层。
   data: {
-    artists: mock.artists,
+    artists: mock.getArtists(true),
     selectedArtistId: null,
     selectedDay: 1,
     slotsDAWN: mock.SLOT_DAWN,
@@ -46,11 +46,11 @@ Page({
     // 先用缓存把界面画出来，云数据回来再刷一次——否则冷启动时页面白等 1s。
     // ⚠️ 「该时段已有预约」的关闭保护依赖 bookedMap，云数据未到时会暂时缺失，
     // 所以 onSlotTap 里对未加载完成的情况另有兜底（见 dataReady）。
-    this.selectArtist(mock.artists[0].id, new Date().getDay());
+    this.selectArtist(mock.getArtists(true)[0].id, new Date().getDay());
     Promise.all([app.loadBookings().catch(() => {}), app.loadSchedules().catch(() => {})])
       .then(() => {
         this.dataReady = true;
-        this.selectArtist(this.data.selectedArtistId || mock.artists[0].id, this.data.selectedDay);
+        this.selectArtist(this.data.selectedArtistId || mock.getArtists(true)[0].id, this.data.selectedDay);
       });
   },
 

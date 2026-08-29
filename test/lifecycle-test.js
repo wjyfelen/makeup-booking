@@ -30,7 +30,22 @@ global.wx = {
   hideLoading() {},
   cloud: {
     init() {},   // 云模式下 app.onLaunch 会调；桩里空实现即可
-    callFunction() { return Promise.reject(new Error('不应走到云支付分支')); }
+    callFunction() { return Promise.reject(new Error('不应走到云支付分支')); },
+    // 云存储：换头像用（global.__uploadFail 可模拟失败）
+    uploadFile(opts) {
+      if (global.__uploadFail) return Promise.reject(new Error('upload fail'));
+      global.__uploadedPaths = (global.__uploadedPaths || []).concat(opts.cloudPath);
+      return Promise.resolve({ fileID: 'cloud://test/' + opts.cloudPath });
+    },
+    deleteFile(opts) {
+      global.__deletedFiles = (global.__deletedFiles || []).concat(opts.fileList);
+      return Promise.resolve({ fileList: [] });
+    }
+  },
+  // 选图（global.__chooseMediaFail 模拟用户取消）
+  chooseMedia(opts) {
+    if (global.__chooseMediaFail) { (opts.fail || (() => {}))({ errMsg: 'chooseMedia:fail cancel' }); return; }
+    (opts.success || (() => {}))({ tempFiles: [{ tempFilePath: '/tmp/pick.jpg', size: 102400 }] });
   }
 };
 
@@ -82,6 +97,22 @@ function stubSetData(o) {
   });
 }
 
+/**
+ * 加载一个页面模块并返回可直接调方法的实例。
+ * 与测试28 里的手写套路同一做法（临时替换 global.Page 拿到 options），抽出来复用。
+ */
+function requirePage(rel) {
+  const realPage = global.Page;
+  let opts = null;
+  global.Page = (o) => { opts = o; };
+  delete require.cache[require.resolve(rel)];
+  require(rel);
+  global.Page = realPage;
+  const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+  Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+  return ctx;
+}
+
 function assertTrue(name, cond, detail) {
   if (cond) { pass++; results.push(`  ✅ ${name}`); }
   else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
@@ -114,7 +145,7 @@ async function main() {
   console.log('测试1: 数据层（48 半小时格 / 7 分类 / 18 服务）');
   assertTrue('SLOT_ALL 共 48 格（00:00~24:00 全时段，每格 30 分钟）', mock.SLOT_ALL.length === 48, `got ${mock.SLOT_ALL.length}`);
   assertTrue('首格 00:00 / 末格 23:30', mock.SLOT_ALL[0] === '00:00' && mock.SLOT_ALL[47] === '23:30', `${mock.SLOT_ALL[0]}~${mock.SLOT_ALL[47]}`);
-  assertTrue('默认排班不开凌晨（06:00 起，36 格）', mock.artists[0].schedule[1].length === 36 && mock.artists[0].schedule[1][0] === '06:00', `got ${mock.artists[0].schedule[1].length}/${mock.artists[0].schedule[1][0]}`);
+  assertTrue('默认排班不开凌晨（06:00 起，36 格）', mock.DEFAULT_ARTISTS[0].schedule[1].length === 36 && mock.DEFAULT_ARTISTS[0].schedule[1][0] === '06:00', `got ${mock.DEFAULT_ARTISTS[0].schedule[1].length}/${mock.DEFAULT_ARTISTS[0].schedule[1][0]}`);
   assertTrue('凌晨段 12 格（00:00~05:30）', mock.SLOT_DAWN.length === 12 && mock.SLOT_DAWN[11] === '05:30', `got ${JSON.stringify(mock.SLOT_DAWN)}`);
   assertTrue('相邻两格相差 30 分钟', mock.slotToMinutes(mock.SLOT_ALL[1]) - mock.slotToMinutes(mock.SLOT_ALL[0]) === 30, 'step != 30');
   assertTrue('含半点格 09:30', mock.SLOT_ALL.indexOf('09:30') >= 0, '缺少半点格');
@@ -138,7 +169,7 @@ async function main() {
   assertTrue('私人定制妆有评分/销量', svc17.rating === 5.0 && svc17.sales === 120, `got ${svc17.rating}/${svc17.sales}`);
   assertTrue('私人定制妆有服务内容明细', Array.isArray(svc17.content) && svc17.content.length >= 4, 'missing content');
   assertTrue('私人定制妆有温馨提示', Array.isArray(svc17.notice) && svc17.notice.length >= 3, 'missing notice');
-  assertTrue('化妆师 4 位且涵涵为老板', mock.artists.length === 4 && mock.artists[0].isBoss === true, `got ${mock.artists.length}`);
+  assertTrue('化妆师 4 位且涵涵为老板', mock.DEFAULT_ARTISTS.length === 4 && mock.DEFAULT_ARTISTS[0].isBoss === true, `got ${mock.DEFAULT_ARTISTS.length}`);
   console.log('');
 
   // ===== 2. 工具层 =====
@@ -467,7 +498,7 @@ async function main() {
     assertTrue('下单取用的日期就是 dates[0]', ctx.data.dates[ctx.data.selectedDateIdx].date === ctx.data.dates[0].date, 'selectedDateIdx 与 dates[0] 不一致');
 
     // 定人职责收拢在 applyPick（旧 selectArtist 已随网格交互一起删除）
-    const target = mock.artists[mock.artists.length - 1];
+    const target = mock.getArtists()[mock.getArtists().length - 1];
     ctx.applyPick(target.id, '10:00', false);
     assertTrue('applyPick 写入 selectedArtist 对象', !!ctx.data.selectedArtist, 'selectedArtist 为空');
     assertTrue('selectedArtist 是按 id 查到的那位', ctx.data.selectedArtist.id === target.id && ctx.data.selectedArtist.name === target.name, `got ${JSON.stringify(ctx.data.selectedArtist)}`);
@@ -719,7 +750,7 @@ async function main() {
       assertTrue('纯 onLoad 直达：落在第 2 步', raw.data.step === 2, `got ${raw.data.step}`);
       assertTrue('纯 onLoad 直达：时段视图已就位', raw.data.slotSections.length === 4 && raw.data.pickerArtists.length > 0, `sections=${raw.data.slotSections.length} picker=${raw.data.pickerArtists.length}`);
     }
-    assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.artists.length + 1, `got ${a.data.pickerArtists.length}`);
+    assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.DEFAULT_ARTISTS.length + 1, `got ${a.data.pickerArtists.length}`);
     assertTrue('时段分四段（含凌晨）', a.data.slotSections.length === 4, `got ${a.data.slotSections.length}`);
     const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
     assertTrue('四段格数合计 = 48 格', totalSlots === 48, `got ${totalSlots}`);
@@ -760,7 +791,7 @@ async function main() {
     assertTrue('未选时间时不能进下一步', b.data.step === 2, `got ${b.data.step}`);
 
     // 路径 B：带 artistId 进来 → 选人行预选 TA（可再切）
-    const target2 = mock.artists[1];
+    const target2 = mock.getArtists()[1];
     const c = mk({ artistId: String(target2.id) });
     assertTrue('路径 B：选人行预选带入的人', c.data.pickerId === target2.id, `got ${c.data.pickerId}`);
     assertTrue('路径 B：人已定不再整排选人（紧凑条+换人入口）', c.data.showPicker === false, `got ${c.data.showPicker}`);
@@ -2304,8 +2335,8 @@ async function main() {
       return ctx;
     };
     // 挑一个「不是第一个」的化妆师，否则自动分配也可能碰巧选到他，断言等于没测
-    const target = mock.artists[mock.artists.length - 1];
-    assertTrue('测试用化妆师不是列表首位', target.id !== mock.artists[0].id, '换个人做断言');
+    const target = mock.getArtists()[mock.getArtists().length - 1];
+    assertTrue('测试用化妆师不是列表首位', target.id !== mock.DEFAULT_ARTISTS[0].id, '换个人做断言');
 
     // 路径 1：只带 artistId（首页化妆师推荐 / 化妆师列表）→ 落第 1 步
     const c1 = newCtx();
@@ -2362,6 +2393,761 @@ async function main() {
         `${f} 跳预约页没带 artistId，预选必然失效`);
     });
     config.dataMode = prevMode45;
+  }
+  console.log('');
+
+  // ===== 测试46: 云函数 artists（化妆师管理，doc/化妆师管理方案.md）=====
+  console.log('\n测试46: 云函数 artists');
+  {
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    const sdk = require('./wx-server-sdk-stub.js');
+    const artistsFn = require('../cloudfunctions/artists/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    const as = (openid) => { st.openid = openid; };
+    st.collections.users = [{ _id: 'ua1', openid: 'o-boss', role: 'boss' }];
+
+    // --- 集合未建时必须降级，不能让顾客端崩掉 ---
+    delete st.collections.artists;
+    as('o-customer-1');
+    let r = await artistsFn.main({ action: 'list' });
+    assertTrue('artists 集合未建时 list 返空表而非报错',
+      r.code === 0 && Array.isArray(r.artists) && r.artists.length === 0, JSON.stringify(r));
+
+    // --- 建好集合后按 sort 升序返回，且只返在职 ---
+    sdk.__createCollection('artists');
+    st.collections.artists.push(
+      { _id: 'a2', artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+      { _id: 'a1', artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+      { _id: 'a3', artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false }
+    );
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('list 默认只返在职', r.artists.length === 2, 'got ' + r.artists.length);
+    assertTrue('list 按 sort 升序', r.artists.map(a => a.artistId).join(',') === '1,2',
+      r.artists.map(a => a.artistId).join(','));
+
+    // --- includeInactive 只对店长生效（顾客不该看到离职的人）---
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('顾客传 includeInactive 无效', r.artists.length === 2, '顾客拿到了 ' + r.artists.length + ' 条');
+    as('o-boss');
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('店长传 includeInactive 拿到全部', r.artists.length === 3, 'got ' + r.artists.length);
+
+    // --- 🔴 集合还没建时 save 不能崩（2026-08-29 真机实测：报 functions execute fail 天书）---
+    {
+      delete st.collections.artists;
+      as('o-boss');
+      const firstSave = await artistsFn.main({ action: 'save', artist: {
+        name: '首位', title: '店长', intro: '', desc: '', specialties: [],
+        rating: 5, experience: 1, orderCount: 0, certified: false, isBoss: true,
+        avatarFileId: '', avatarColor: ''
+      } });
+      assertTrue('集合没建时 save 自己把集合建掉并写入成功',
+        firstSave.code === 0 && firstSave.created === true, JSON.stringify(firstSave));
+      assertTrue('首位分配 artistId = 1', firstSave.artistId === 1, 'got ' + firstSave.artistId);
+      const back = await artistsFn.main({ action: 'list' });
+      assertTrue('建完能立刻读出来', back.artists.length === 1 && back.artists[0].name === '首位',
+        JSON.stringify(back));
+      // 复原成后面用例期望的三条数据
+      delete st.collections.artists;
+      sdk.__createCollection('artists');
+      st.collections.artists.push(
+        { _id: 'a2', artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+        { _id: 'a1', artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+        { _id: 'a3', artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false }
+      );
+    }
+
+    // --- save：写权限只给店长 ---
+    const goodArtist = {
+      name: '小新', title: '高级化妆师', intro: '日常淡妆性价比之选',
+      desc: '从业 3 年，擅长通勤妆。', specialties: ['日常妆', '通勤妆'],
+      rating: 4.6, experience: 3, orderCount: 120, certified: false,
+      avatarFileId: '', avatarColor: '#E0D2C2', isBoss: false
+    };
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'save', artist: goodArtist });
+    assertTrue('顾客不能新增化妆师', r.code === -1, JSON.stringify(r));
+
+    // --- 新增：artistId 取 max+1，停用的人仍占号 ---
+    as('o-boss');
+    r = await artistsFn.main({ action: 'save', artist: goodArtist });
+    assertTrue('店长新增成功', r.code === 0 && r.created === true, JSON.stringify(r));
+    assertTrue('新增 artistId = max+1（3 已停用但占号）', r.artistId === 4, 'got ' + r.artistId);
+    assertTrue('新人默认在职', st.collections.artists.find(a => a.artistId === 4).active === true, '新人未默认在职');
+    assertTrue('新人 sort 排在末尾', st.collections.artists.find(a => a.artistId === 4).sort === 4,
+      'got ' + st.collections.artists.find(a => a.artistId === 4).sort);
+
+    // --- 改资料：带 artistId 是更新，不是再插一条 ---
+    const beforeLen = st.collections.artists.length;
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, name: '小新新' }) });
+    assertTrue('改资料成功', r.code === 0 && r.created === false, JSON.stringify(r));
+    assertTrue('改资料不新增记录', st.collections.artists.length === beforeLen,
+      beforeLen + ' -> ' + st.collections.artists.length);
+    assertTrue('改资料真的写进去了', st.collections.artists.find(a => a.artistId === 4).name === '小新新',
+      st.collections.artists.find(a => a.artistId === 4).name);
+    assertTrue('save 记录操作人', st.collections.artists.find(a => a.artistId === 4).updatedBy === 'o-boss', '未记 updatedBy');
+
+    // --- 改不存在的人要拒，不能静默新建（打错 id 会变成幽灵记录）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 99 }) });
+    assertTrue('改不存在的化妆师被拒', r.code === -1, JSON.stringify(r));
+
+    // --- 字段校验逐项（上限见方案 §5，用户 2026-08-29 拍板）---
+    const badSave = async (over, why) => {
+      const x = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, over) });
+      assertTrue(why, x.code === -1, '未拦：' + JSON.stringify(x));
+    };
+    await badSave({ name: '' }, '空名字被拒');
+    await badSave({ name: '一'.repeat(21) }, '名字超 20 字被拒');
+    await badSave({ name: '一'.repeat(21) + '  ' }, '名字 trim 后仍超 20 字被拒');
+    await badSave({ title: '首席化妆师' }, '非法头衔被拒（只有店长/高级化妆师两档）');
+    await badSave({ intro: '一'.repeat(41) }, '一句话简介超 40 字被拒');
+    await badSave({ desc: '一'.repeat(257) }, '详细介绍超 256 字被拒');
+    // 11 个互不相同的标签：要测的是「超 10 个」，不能用重复标签（那撞的是去重校验）
+    await badSave({ specialties: Array.from({ length: 11 }, (_, i) => '妆' + i) }, '擅长标签超 10 个被拒');
+    await badSave({ specialties: ['日常妆', '日常妆'] }, '擅长标签重复被拒');
+    await badSave({ specialties: ['一'.repeat(9)] }, '单个标签超 8 字被拒');
+    await badSave({ specialties: 'x' }, '标签非数组被拒');
+    await badSave({ specialties: ['  '] }, '空白标签被拒');
+    await badSave({ rating: 5.5 }, '评分越界被拒');
+    await badSave({ rating: 4.55 }, '评分超一位小数被拒');
+    await badSave({ rating: 'x' }, '评分非数字被拒');
+    await badSave({ experience: -1 }, '负数从业年限被拒');
+    await badSave({ experience: 51 }, '从业年限超 50 被拒');
+    await badSave({ experience: 3.5 }, '非整数从业年限被拒');
+    await badSave({ orderCount: 1000000 }, '接单数超上限被拒');
+    await badSave({ avatarFileId: 'https://evil.example/x.jpg' }, '非 cloud:// 头像被拒');
+
+    // 先 trim 再判长度：原始 30 字符、trim 后正好 20 字，必须放行（不 trim 就会被误拒）
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, {
+      artistId: 4, name: '     ' + '一'.repeat(20) + '     '
+    }) });
+    assertTrue('名字先 trim 再判长度（trim 后 20 字放行）', r.code === 0, JSON.stringify(r));
+
+    // --- 边界值必须放行（上限本身是合法的）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, {
+      artistId: 4, name: '一'.repeat(20), intro: '一'.repeat(40), desc: '一'.repeat(256),
+      specialties: Array.from({ length: 10 }, (_, i) => '妆' + i), rating: 5, experience: 50, orderCount: 999999
+    }) });
+    assertTrue('恰好到上限的值放行', r.code === 0, JSON.stringify(r));
+
+    // --- 名字前后空格要 trim ---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, name: '  小新新  ' }) });
+    assertTrue('名字前后空格被 trim',
+      r.code === 0 && st.collections.artists.find(a => a.artistId === 4).name === '小新新',
+      st.collections.artists.find(a => a.artistId === 4).name);
+
+    // --- 杂字段不许落库（端上塞什么都不该污染集合）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, role: 'boss', _openid: 'o-hack' }) });
+    assertTrue('白名单外的字段不落库',
+      st.collections.artists.find(a => a.artistId === 4).role === undefined, '杂字段 role 落库了');
+
+    // --- 守护断言：未完成订单口径必须与 createBooking 逐字一致 ---
+    // 云函数各自独立打包没法共享模块，只能各存一份，靠这条盯着两处别走散
+    {
+      const fs46 = require('fs');
+      const pickStatuses = (rel) => {
+        const src = fs46.readFileSync(__dirname + '/../cloudfunctions/' + rel, 'utf8');
+        const m = src.match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+        return m ? m[1].replace(/[\s'"]/g, '') : null;
+      };
+      const inArtists = pickStatuses('artists/index.js');
+      const inCreate = pickStatuses('createBooking/index.js');
+      assertTrue('artists 与 createBooking 的 ACTIVE_STATUSES 一致',
+        !!inArtists && inArtists === inCreate,
+        'artists=[' + inArtists + '] createBooking=[' + inCreate + '] —— 改一处必须同步另一处');
+    }
+
+    // --- 停用拦截：名下有未完成订单不许停用 ---
+    sdk.__createCollection('bookings');
+    st.collections.bookings.length = 0;   // 本段是最后一批用例，清干净免得被前面的单干扰
+    st.collections.bookings.push(
+      { _id: 'ab1', artistId: 2, status: 'confirmed' },
+      { _id: 'ab2', artistId: 2, status: 'completed' }
+    );
+    as('o-boss');
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('有 confirmed 订单时停用被拒', r.code === -1, JSON.stringify(r));
+    assertTrue('拒绝时告知未完成单数', r.pendingCount === 1, 'got ' + r.pendingCount);
+    assertTrue('停用失败后仍在职',
+      st.collections.artists.find(a => a.artistId === 2).active !== false, '被误停用');
+
+    // unpaid / pending 同样算未完成
+    for (const s of ['unpaid', 'pending']) {
+      st.collections.bookings[0].status = s;
+      r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+      assertTrue('有 ' + s + ' 订单时停用被拒', r.code === -1, JSON.stringify(r));
+    }
+
+    // 🔴 历史订单超过单次 get() 的 100 条上限时，未完成的那单会掉出前 100 条。
+    // 用 get().slice 数就会误判成「没有未完成订单」而放行停用 —— 必须用 count()。
+    st.collections.bookings.length = 0;
+    for (let i = 0; i < 120; i++) {
+      st.collections.bookings.push({ _id: 'abulk' + i, artistId: 2, status: 'completed' });
+    }
+    st.collections.bookings.push({ _id: 'ablast', artistId: 2, status: 'confirmed' });
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('历史订单超 100 条时仍能查出未完成单（不能只看前 100 条）',
+      r.code === -1 && r.pendingCount === 1,
+      '第 121 条才是未完成单，用 get() 前 100 条会漏掉 → got ' + JSON.stringify(r));
+
+    // --- 只剩已完成/已取消时可以停用 ---
+    st.collections.bookings.length = 0;
+    st.collections.bookings.push(
+      { _id: 'ab3', artistId: 2, status: 'completed' },
+      { _id: 'ab4', artistId: 2, status: 'cancelled' }
+    );
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('只剩 completed/cancelled 时可停用', r.code === 0, JSON.stringify(r));
+    assertTrue('停用后 active=false',
+      st.collections.artists.find(a => a.artistId === 2).active === false, '未停用');
+    assertTrue('停用是软删，记录还在（历史订单要能查到她）',
+      st.collections.artists.some(a => a.artistId === 2), '记录被物理删了');
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('停用后顾客端看不到她', !r.artists.some(a => a.artistId === 2), '停用的人仍在顾客列表');
+
+    // --- 别人的未完成订单不影响本人停用 ---
+    st.collections.bookings.push({ _id: 'ab5', artistId: 1, status: 'confirmed' });
+    r = await artistsFn.main({ action: 'setActive', artistId: 4, active: false });
+    assertTrue('别人的未完成订单不拦本人停用', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'setActive', artistId: 4, active: true });
+
+    // --- 恢复在职不受未完成订单限制 ---
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: true });
+    assertTrue('可以恢复在职', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('恢复后重新出现在顾客列表', r.artists.some(a => a.artistId === 2), '恢复未生效');
+
+    // --- 参数与权限 ---
+    r = await artistsFn.main({ action: 'setActive', artistId: 999, active: false });
+    assertTrue('停用不存在的化妆师被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'setActive', artistId: 'x', active: false });
+    assertTrue('非法 artistId 被拒', r.code === -1, JSON.stringify(r));
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('顾客不能停用化妆师', r.code === -1, JSON.stringify(r));
+    as('o-boss');
+
+    // --- reorder：顺序决定顾客端列表与首页推荐的展示次序 ---
+    as('o-boss');
+    r = await artistsFn.main({ action: 'reorder', order: [2, 1, 4, 3] });
+    assertTrue('reorder 成功', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('list 顺序跟着 reorder 变',
+      r.artists.map(a => a.artistId).join(',') === '2,1,4,3',
+      r.artists.map(a => a.artistId).join(','));
+
+    // 只排一部分要拒：没列出的人留着旧 sort 会和新写的 1..n 撞号，最终顺序没定义
+    r = await artistsFn.main({ action: 'reorder', order: [2, 1] });
+    assertTrue('部分排序被拒（必须给全量）', r.code === -1, JSON.stringify(r));
+
+    // 停用的人也能参与排序（店长视角看得见她，得能挪）
+    r = await artistsFn.main({ action: 'reorder', order: [3, 2, 1, 4] });
+    assertTrue('停用的人也能参与排序', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('停用的人排到了首位', r.artists[0].artistId === 3, JSON.stringify(r.artists.map(a => a.artistId)));
+
+    // --- 非法入参：整体校验通过才写，不许写一半 ---
+    const sortBefore = st.collections.artists.map(a => a.artistId + ':' + a.sort).join(',');
+    r = await artistsFn.main({ action: 'reorder', order: [1, 999] });
+    assertTrue('order 含不存在的 id 被拒', r.code === -1, JSON.stringify(r));
+    assertTrue('校验失败时一条 sort 都没写（不留半套顺序）',
+      st.collections.artists.map(a => a.artistId + ':' + a.sort).join(',') === sortBefore,
+      '写了一半：' + st.collections.artists.map(a => a.artistId + ':' + a.sort).join(','));
+    r = await artistsFn.main({ action: 'reorder', order: [1, 1, 2] });
+    assertTrue('order 有重复被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'reorder', order: 'x' });
+    assertTrue('order 非数组被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'reorder', order: [] });
+    assertTrue('order 空数组被拒', r.code === -1, JSON.stringify(r));
+
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'reorder', order: [1, 2] });
+    assertTrue('顾客不能调顺序', r.code === -1, JSON.stringify(r));
+    as('o-boss');
+
+    // --- 未知 action ---
+    r = await artistsFn.main({ action: 'drop' });
+    assertTrue('未知 action 被拒', r.code === -1, JSON.stringify(r));
+  }
+  console.log('');
+
+  // ===== 测试47: 端上化妆师数据层（DEFAULT_ARTISTS / setArtistCache / getArtists）=====
+  console.log('\n测试47: 端上化妆师数据层');
+  {
+    mock.resetArtistCache();
+    assertTrue('未注入云数据时用默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+    assertTrue('mock.artists 导出已删除（防止新代码又读到静态数据）', mock.artists === undefined, '仍在导出 artists');
+    assertTrue('DEFAULT_ARTISTS 仍保留 4 人作种子', mock.DEFAULT_ARTISTS.length === 4, 'got ' + mock.DEFAULT_ARTISTS.length);
+
+    // --- 注入云端数据后以云端为准 ---
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, specialties: ['新娘妆'] },
+      { artistId: 5, name: '小新', title: '高级化妆师', sort: 2, active: true, specialties: [] },
+      { artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false, specialties: [] }
+    ]);
+    assertTrue('注入后默认只返在职', mock.getArtists().length === 2, 'got ' + mock.getArtists().length);
+    assertTrue('includeInactive 返全部', mock.getArtists(true).length === 3, 'got ' + mock.getArtists(true).length);
+    assertTrue('按 sort 升序', mock.getArtists(true).map(a => a.artistId).join(',') === '1,5,3',
+      mock.getArtists(true).map(a => a.artistId).join(','));
+    assertTrue('结果带 id 别名（页面一律按 item.id 渲染与埋 data-id）',
+      mock.getArtists()[0].id === 1 && mock.getArtists()[0].artistId === 1, JSON.stringify(mock.getArtists()[0]));
+
+    // 🔴 云端记录没有 schedule 字段，回退会拿到 undefined —— 方案 §9 记的坑
+    assertTrue('云端化妆师被补上空排班对象',
+      mock.getArtists()[1].schedule && typeof mock.getArtists()[1].schedule === 'object',
+      'schedule=' + JSON.stringify(mock.getArtists()[1].schedule));
+    mock.setScheduleCache({});
+    assertTrue('新化妆师排班回退为空对象而非 undefined',
+      JSON.stringify(mock.getArtistSchedule(5)) === '{}', JSON.stringify(mock.getArtistSchedule(5)));
+    assertTrue('新化妆师默认一格都不开（要店长去排班，别让顾客约到没安排好的人）',
+      Object.keys(mock.getArtistSchedule(5)).length === 0, '新人默认有排班');
+    assertTrue('云端有排班时以云端为准',
+      (mock.setScheduleCache({ 5: { '1': ['10:00'] } }), mock.getArtistSchedule(5)['1'].join(',') === '10:00'),
+      JSON.stringify(mock.getArtistSchedule(5)));
+
+    // --- 🔴 回归复现（2026-08-29 体验版报障「选不了时间」）---
+    //     云端 artists 记录只有资料没有 schedule 字段，云端 schedules 又是空的。
+    //     若一律兜成 {}，原有这几位的默认排班就没了，顾客一个时段都选不到。
+    //     「新人默认排班全空」只该对**云端新增的人**生效，不该殃及默认种子那几位。
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+      { artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+      { artistId: 9, name: '新来的', title: '高级化妆师', sort: 3, active: true }
+    ]);
+    mock.setScheduleCache({});   // 云端没有任何排班记录
+    assertTrue('云端无排班时，原有化妆师仍有默认排班（否则顾客一个时段都选不到）',
+      Object.keys(mock.getArtistSchedule(1)).length > 0,
+      '涵涵的排班空了 → 预约页无时段可选');
+    assertTrue('默认排班仍是 06:00 起 36 格',
+      (mock.getArtistSchedule(1)['1'] || []).length === 36 && mock.getArtistSchedule(1)['1'][0] === '06:00',
+      JSON.stringify((mock.getArtistSchedule(1)['1'] || []).slice(0, 3)));
+    assertTrue('云端新增的化妆师仍然默认全空（用户拍板：要店长先去排班）',
+      Object.keys(mock.getArtistSchedule(9)).length === 0,
+      '新人默认有排班，顾客会约到没安排好的人');
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
+
+    // --- 头像：有云图用云图，没有回退本地占位 ---
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, avatarFileId: 'cloud://x/a.jpg' },
+      { artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true, avatarFileId: '' }
+    ]);
+    assertTrue('有云端头像时用云端地址', mock.getArtists()[0].avatarImage === 'cloud://x/a.jpg',
+      mock.getArtists()[0].avatarImage);
+    assertTrue('没传过头像时回退本地占位图', mock.getArtists()[1].avatarImage === '/images/artist-2.jpg',
+      mock.getArtists()[1].avatarImage);
+
+    // --- 兜底：空表/脏数据不能让顾客端空白 ---
+    mock.setArtistCache([]);
+    assertTrue('云端返空表时回退默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+    mock.setArtistCache(null);
+    assertTrue('云端返 null 时回退默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+
+    // --- pickLeastLoadedArtist 默认用当前在职名单，不是写死的 4 人 ---
+    mock.setArtistCache([
+      { artistId: 8, name: '甲', title: '高级化妆师', sort: 1, active: true },
+      { artistId: 9, name: '乙', title: '高级化妆师', sort: 2, active: true }
+    ]);
+    const pick = mock.pickLeastLoadedArtist([], '2099-01-01', [9, 8]);
+    assertTrue('并列时按当前在职名单的顺序取靠前的', pick === 8, 'got ' + pick);
+
+    // --- app.loadArtists：本地模式不打云，云模式注入缓存，失败要兜底 ---
+    {
+      const savedMode = config.dataMode;
+      config.dataMode = 'local';
+      mock.resetArtistCache();
+      await app.loadArtists(true);
+      assertTrue('本地模式不拉云端，用默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+
+      config.dataMode = 'cloud';
+      const origCloudCall = wx.cloud.callFunction;
+      let calledWith = null;
+      wx.cloud.callFunction = (opts) => {
+        calledWith = opts;
+        opts.success({ result: { code: 0, artists: [
+          { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+          { artistId: 7, name: '小云', title: '高级化妆师', sort: 2, active: true }
+        ] } });
+      };
+      try {
+        await app.loadArtists(true);
+        assertTrue('云模式调 artists 云函数', calledWith && calledWith.name === 'artists', JSON.stringify(calledWith));
+        assertTrue('云端数据注入生效', mock.getArtists().map(a => a.id).join(',') === '1,7',
+          mock.getArtists().map(a => a.id).join(','));
+
+        // 云函数挂了不能把小程序拖垮：退回默认名单，顾客照样能约
+        wx.cloud.callFunction = (opts) => opts.fail({ errMsg: 'boom' });
+        mock.resetArtistCache();
+        let threw = false;
+        await app.loadArtists(true).catch(() => { threw = true; });
+        assertTrue('云函数失败时把错误抛给调用方', threw === true, '错误被吞了');
+        assertTrue('云函数失败时名单退回默认 4 人', mock.getArtists().length === 4, 'got ' + mock.getArtists().length);
+      } finally {
+        wx.cloud.callFunction = origCloudCall;
+        config.dataMode = savedMode;
+        mock.resetArtistCache();
+      }
+    }
+
+    // --- 防回退：页面不许再直读静态名单 ---
+    {
+      const fs47 = require('fs');
+      const files47 = [
+        'pages/index/index.js', 'pages/artists/artists.js', 'pages/detail/detail.js',
+        'pages/booking/booking.js', 'pages/schedule/schedule.js', 'app.js'
+      ];
+      const stale = files47.filter(f =>
+        /mock\.artists\b/.test(fs47.readFileSync(__dirname + '/../' + f, 'utf8')));
+      assertTrue('页面与 app 不再直读 mock.artists（静态名单看不到店长的改动）',
+        stale.length === 0, '仍在直读：' + stale.join(', '));
+
+      // 排班页是店长视角，必须带 includeInactive，否则停用的人历史排班就看不到了
+      const schedSrc = fs47.readFileSync(__dirname + '/../pages/schedule/schedule.js', 'utf8');
+      assertTrue('排班页用 getArtists(true)（店长要看得到已停用的人）',
+        /getArtists\(true\)/.test(schedSrc) && !/getArtists\(\)/.test(schedSrc), '排班页取的是在职名单');
+
+      // 顾客端三页反过来：绝不能带 true，否则离职的人会露出去
+      ['pages/index/index.js', 'pages/artists/artists.js', 'pages/detail/detail.js'].forEach(f => {
+        const src = fs47.readFileSync(__dirname + '/../' + f, 'utf8');
+        assertTrue(f + ' 不含已停用的人', !/getArtists\(true\)/.test(src), f + ' 把停用的化妆师露给顾客了');
+      });
+    }
+
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
+  }
+  console.log('');
+
+  // ===== 测试48: 化妆师管理页（pages/artist-admin）=====
+  console.log('\n测试48: 化妆师管理页');
+  {
+    const fs48 = require('fs');
+
+    // --- 注册与入口 ---
+    const appJson = JSON.parse(fs48.readFileSync(__dirname + '/../app.json', 'utf8'));
+    assertTrue('管理页已注册进 app.json',
+      appJson.pages.indexOf('pages/artist-admin/artist-admin') >= 0, appJson.pages.join(','));
+    assertTrue('管理页不是 tabBar 页（要用 navigateTo 进）',
+      !appJson.tabBar.list.some(t => t.pagePath === 'pages/artist-admin/artist-admin'), '被误加进 tabBar');
+
+    const profileSrc = fs48.readFileSync(__dirname + '/../pages/profile/profile.js', 'utf8');
+    assertTrue('老板菜单有「化妆师管理」入口', profileSrc.indexOf('化妆师管理') >= 0, '未加入口');
+    assertTrue('入口标了 isTab: false（标错会走 switchTab 静默失败）',
+      /化妆师管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
+    assertTrue('入口在 isBoss 分支里（顾客不该看到）',
+      profileSrc.indexOf('化妆师管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
+
+    // --- 防回退：2026-08-28 吃过两次 tab 跳转静默失败 ---
+    const adminSrc = fs48.readFileSync(__dirname + '/../pages/artist-admin/artist-admin.js', 'utf8');
+    const tabPages48 = ['pages/index/index', 'pages/services/services', 'pages/orders/orders', 'pages/profile/profile'];
+    const badJump = tabPages48.filter(p => new RegExp('(redirectTo|navigateTo)[^\\n]*' + p).test(adminSrc));
+    assertTrue('管理页不用 redirectTo/navigateTo 指向 tab 页', badJump.length === 0, '命中：' + badJump.join(', '));
+
+    // --- 端上与云端的字段上限必须同口径 ---
+    const cloudSrc = fs48.readFileSync(__dirname + '/../cloudfunctions/artists/index.js', 'utf8');
+    const grabLimits = (src) => {
+      const m = src.match(/LIMITS\s*=\s*\{([\s\S]*?)\}/);
+      if (!m) return null;
+      const o = {};
+      m[1].replace(/(\w+):\s*(\d+)/g, (_, k, v) => { o[k] = Number(v); return ''; });
+      return o;
+    };
+    const cl = grabLimits(cloudSrc), al = grabLimits(adminSrc);
+    assertTrue('管理页与云函数的字段上限一致', !!cl && !!al &&
+      ['nameMax', 'introMax', 'descMax', 'specialtyMax', 'specialtyLenMax'].every(k => cl[k] === al[k]),
+      '端上=' + JSON.stringify(al) + ' 云端=' + JSON.stringify(cl));
+
+    // --- 页面逻辑 ---
+    const prevMode48 = config.dataMode;
+    config.dataMode = 'local';
+    mock.resetArtistCache();
+    const page48 = requirePage('../pages/artist-admin/artist-admin.js');
+
+    await page48.onShow();
+    assertTrue('列表态默认展示', page48.data.mode === 'list', page48.data.mode);
+    assertTrue('列表含全部化妆师（店长视角要看得到停用的人）', page48.data.list.length === 4,
+      'got ' + page48.data.list.length);
+    assertTrue('本地演示模式标记为不可编辑', page48.data.editable === false, 'editable=' + page48.data.editable);
+
+    page48.onEditTap({ currentTarget: { dataset: { id: 1 } } });
+    assertTrue('点编辑进编辑态', page48.data.mode === 'edit', page48.data.mode);
+    assertTrue('编辑态带出原值', page48.data.form.name === '涵涵', page48.data.form.name);
+    assertTrue('编辑态记住 artistId', page48.data.form.artistId === 1, String(page48.data.form.artistId));
+    assertTrue('头衔 picker 选中项对得上', page48.data.titles[page48.data.titleIndex] === '店长',
+      page48.data.titles[page48.data.titleIndex]);
+
+    page48.onBackToList();
+    assertTrue('返回列表态', page48.data.mode === 'list', page48.data.mode);
+
+    page48.onAddTap();
+    assertTrue('新增进编辑态且无 artistId',
+      page48.data.mode === 'edit' && !page48.data.form.artistId, JSON.stringify(page48.data.form));
+    assertTrue('新增默认头衔是高级化妆师', page48.data.form.title === '高级化妆师', page48.data.form.title);
+    assertTrue('新增表单是干净的（不带上一位的残留）', page48.data.form.name === '', page48.data.form.name);
+
+    // --- 端上先拦一道，省得白跑一趟云函数 ---
+    page48.setData({ 'form.name': '' });
+    assertTrue('空名字端上就被拦', (await page48.onSave()) === false, '空名字放过去了');
+    page48.setData({ 'form.name': '一'.repeat(21) });
+    assertTrue('名字超 20 字端上就被拦', (await page48.onSave()) === false, '超长名字放过去了');
+    page48.setData({ 'form.name': '小测', 'form.desc': '一'.repeat(257) });
+    assertTrue('详细介绍超 256 字端上就被拦', (await page48.onSave()) === false, '超长简介放过去了');
+    page48.setData({ 'form.desc': '正常简介', 'form.specialties': Array.from({ length: 11 }, (_, i) => '妆' + i) });
+    assertTrue('擅长标签超 10 个端上就被拦', (await page48.onSave()) === false, '超量标签放过去了');
+
+    // --- 保存走 app.saveArtist，成功后回列表 ---
+    page48.setData({ 'form.specialties': ['日常妆'] });
+    const origSave48 = app.saveArtist;
+    let savedPayload = null;
+    app.saveArtist = (a) => { savedPayload = a; return Promise.resolve({ code: 0, artistId: 9, created: true }); };
+    try {
+      const ok48 = await page48.onSave();
+      assertTrue('保存成功返回 true', ok48 === true, String(ok48));
+      assertTrue('保存后回到列表态', page48.data.mode === 'list', page48.data.mode);
+      assertTrue('新增时不带 artistId 字段（由服务端分配）',
+        savedPayload && savedPayload.artistId === undefined, JSON.stringify(savedPayload));
+      assertTrue('保存时名字已 trim', savedPayload.name === '小测', JSON.stringify(savedPayload.name));
+    } finally { app.saveArtist = origSave48; }
+
+    // --- 停用被服务端拦下时，把原因原样告诉店长 ---
+    {
+      const origSetActive = app.setArtistActive;
+      const origModal = wx.showModal;
+      let toastMsg = '';
+      const origToast = util.showToast;
+      util.showToast = (m) => { toastMsg = m; };
+      wx.showModal = (o) => o.success({ confirm: true });
+      app.setArtistActive = () => Promise.reject(new Error('她还有 2 单未完成，请先改约或取消'));
+      try {
+        await page48.onToggleActive({ currentTarget: { dataset: { id: 1 } } });
+        assertTrue('停用被拒时把服务端原因显示出来', toastMsg.indexOf('2 单未完成') >= 0, 'toast=' + toastMsg);
+      } finally {
+        app.setArtistActive = origSetActive; wx.showModal = origModal; util.showToast = origToast;
+      }
+    }
+
+    // --- 上移/下移传的是全量顺序（服务端要求覆盖全部）---
+    {
+      const origReorder = app.reorderArtists;
+      let sentOrder = null;
+      app.reorderArtists = (o) => { sentOrder = o; return Promise.resolve({ code: 0 }); };
+      try {
+        await page48.onShow();
+        const ids48 = page48.data.list.map(x => Number(x.artistId || x.id));
+        await page48.onMove({ currentTarget: { dataset: { id: ids48[1], dir: 'up' } } });
+        assertTrue('上移传全量 id 列表', sentOrder && sentOrder.length === ids48.length,
+          JSON.stringify(sentOrder) + ' vs 全量 ' + JSON.stringify(ids48));
+        assertTrue('上移把这个人换到前一位',
+          sentOrder[0] === ids48[1] && sentOrder[1] === ids48[0], JSON.stringify(sentOrder));
+        sentOrder = null;
+        await page48.onMove({ currentTarget: { dataset: { id: ids48[0], dir: 'up' } } });
+        assertTrue('已在首位再上移不发请求', sentOrder === null, JSON.stringify(sentOrder));
+      } finally { app.reorderArtists = origReorder; }
+    }
+
+
+    // --- 换头像（云存储）---
+    {
+      config.dataMode = 'cloud';
+      const pageAv = requirePage('../pages/artist-admin/artist-admin.js');
+      pageAv.setData({
+        editable: true, mode: 'edit',
+        form: Object.assign({}, pageAv.data.form, {
+          artistId: 1, name: '涵涵', title: '店长', avatarFileId: 'cloud://test/artists/1-old.jpg'
+        })
+      });
+
+      global.__uploadedPaths = []; global.__deletedFiles = [];
+      const okAv = await pageAv.onAvatarTap();
+      assertTrue('上传成功后 form 里是 cloud:// 地址',
+        okAv === true && /^cloud:\/\//.test(pageAv.data.form.avatarFileId), pageAv.data.form.avatarFileId);
+      assertTrue('云存储路径按 artists/<id>-<时间戳> 命名',
+        /^artists\/1-\d+\.jpg$/.test(global.__uploadedPaths[0]), global.__uploadedPaths[0]);
+      assertTrue('换图后删掉旧文件（免得云存储堆着计费）',
+        global.__deletedFiles.indexOf('cloud://test/artists/1-old.jpg') >= 0, JSON.stringify(global.__deletedFiles));
+
+      // 🔴 上传失败不能把店长刚填的一堆字冲掉
+      pageAv.setData({ 'form.name': '改了一半的名字', 'form.intro': '刚写的简介' });
+      const keepId = pageAv.data.form.avatarFileId;
+      global.__uploadFail = true;
+      const badAv = await pageAv.onAvatarTap();
+      global.__uploadFail = false;
+      assertTrue('上传失败返回 false', badAv === false, String(badAv));
+      assertTrue('上传失败不动已填字段',
+        pageAv.data.form.name === '改了一半的名字' && pageAv.data.form.intro === '刚写的简介',
+        JSON.stringify(pageAv.data.form));
+      assertTrue('上传失败保留原头像', pageAv.data.form.avatarFileId === keepId, pageAv.data.form.avatarFileId);
+
+      // 取消选图不算错误，也不该删旧图
+      global.__deletedFiles = [];
+      global.__chooseMediaFail = true;
+      const cancelled = await pageAv.onAvatarTap();
+      global.__chooseMediaFail = false;
+      assertTrue('取消选图静默返回 false', cancelled === false, String(cancelled));
+      assertTrue('取消选图不删旧头像', global.__deletedFiles.length === 0, JSON.stringify(global.__deletedFiles));
+
+      // 演示模式不给传
+      pageAv.setData({ editable: false });
+      assertTrue('演示模式不允许换头像', (await pageAv.onAvatarTap()) === false, '演示模式放行了');
+      config.dataMode = 'local';
+    }
+
+
+    // --- 云端不可用：不能装作一切正常（2026-08-29 真机实测抓到）---
+    {
+      config.dataMode = 'cloud';
+      const pageDown = requirePage('../pages/artist-admin/artist-admin.js');
+      const origBossDown = app.loadArtistsForBoss;
+      app.loadArtistsForBoss = () => Promise.reject(new Error('cloud.callFunction:fail errCode: -501000 FUNCTION_NOT_FOUND'));
+      try {
+        await pageDown.onShow();
+        assertTrue('云函数没部署时标记 cloudDown', pageDown.data.cloudDown === true, 'cloudDown=' + pageDown.data.cloudDown);
+        assertTrue('提示文案点名是云函数没部署，不是含糊的网络异常',
+          pageDown.data.cloudDownMsg.indexOf('云函数') >= 0, pageDown.data.cloudDownMsg);
+        assertTrue('云端不可用时不提示一键导入（导了也存不进去）',
+          pageDown.data.needSeed === false, 'needSeed=' + pageDown.data.needSeed);
+        assertTrue('仍退回本地名单让页面有东西看', pageDown.data.list.length === 4, 'got ' + pageDown.data.list.length);
+
+        // 云端恢复后提示要消失
+        app.loadArtistsForBoss = () => Promise.resolve([{ artistId: 1, name: '涵涵', title: '店长', active: true }]);
+        await pageDown.onShow();
+        assertTrue('云端恢复后 cloudDown 复位', pageDown.data.cloudDown === false, 'cloudDown=' + pageDown.data.cloudDown);
+      } finally {
+        app.loadArtistsForBoss = origBossDown;
+        config.dataMode = 'local';
+      }
+    }
+
+    // --- 存量导入：云集合为空时引导店长把现有化妆师写进去 ---
+    {
+      config.dataMode = 'cloud';
+      const pageSeed = requirePage('../pages/artist-admin/artist-admin.js');
+      const savedList = [];
+      const origSaveSeed = app.saveArtist;
+      const origBossSeed = app.loadArtistsForBoss;
+      app.saveArtist = (a) => { savedList.push(a); return Promise.resolve({ code: 0, artistId: savedList.length }); };
+      app.loadArtistsForBoss = () => Promise.resolve([]);
+      try {
+        await pageSeed.onShow();
+        assertTrue('云集合为空时提示导入', pageSeed.data.needSeed === true, 'needSeed=' + pageSeed.data.needSeed);
+
+        const n = await pageSeed.onSeedTap();
+        assertTrue('导入现有 4 位', n === 4, 'got ' + n);
+        assertTrue('导入的是默认种子的名字',
+          savedList.map(a => a.name).join(',') === mock.DEFAULT_ARTISTS.map(a => a.name).join(','),
+          savedList.map(a => a.name).join(','));
+        assertTrue('导入不带 artistId（由服务端分配 1..4）',
+          savedList.every(a => a.artistId === undefined), JSON.stringify(savedList.map(a => a.artistId)));
+        assertTrue('导入保留店长标记', savedList[0].isBoss === true, JSON.stringify(savedList[0]));
+        assertTrue('导入不带本地占位头像路径（云端要用云存储地址）',
+          savedList.every(a => a.avatarFileId === ''), JSON.stringify(savedList.map(a => a.avatarFileId)));
+
+        // 🔴 重试要幂等：中断后再点，已导入的不能再插一遍
+        savedList.length = 0;
+        app.loadArtistsForBoss = () => Promise.resolve([
+          { artistId: 1, name: '涵涵', title: '店长', active: true },
+          { artistId: 2, name: '小敏', title: '高级化妆师', active: true }
+        ]);
+        const n2 = await pageSeed.onSeedTap();
+        assertTrue('重试只补没导过的那几位', n2 === 2, 'got ' + n2);
+        assertTrue('已存在的同名不再重复插入',
+          savedList.every(a => a.name !== '涵涵' && a.name !== '小敏'),
+          savedList.map(a => a.name).join(','));
+
+        // 云端记录只有 avatarFileId，列表得自己兜出可渲染的地址，否则图裂
+        app.loadArtistsForBoss = () => Promise.resolve([
+          { artistId: 1, name: '涵涵', title: '店长', active: true, avatarFileId: '' },
+          { artistId: 2, name: '小敏', title: '高级化妆师', active: true, avatarFileId: 'cloud://x/b.jpg' }
+        ]);
+        await pageSeed.onShow();
+        assertTrue('云端没传头像的回退本地占位图',
+          pageSeed.data.list[0].avatarImage === '/images/artist-1.jpg', pageSeed.data.list[0].avatarImage);
+        assertTrue('云端传过头像的用云存储地址',
+          pageSeed.data.list[1].avatarImage === 'cloud://x/b.jpg', pageSeed.data.list[1].avatarImage);
+
+        // 集合非空时不该再提示导入
+        await pageSeed.onShow();
+        assertTrue('集合非空时不提示导入', pageSeed.data.needSeed === false, 'needSeed=' + pageSeed.data.needSeed);
+      } finally {
+        app.saveArtist = origSaveSeed;
+        app.loadArtistsForBoss = origBossSeed;
+        config.dataMode = 'local';
+      }
+    }
+
+    config.dataMode = prevMode48;
+    mock.resetArtistCache();
+  }
+  console.log('');
+
+  // ===== 测试49: WXML ↔ JS 接线（绑了不存在的处理函数 = 点了没反应，单测抓不到）=====
+  console.log('\n测试49: WXML 与 JS 接线');
+  {
+    const fs49 = require('fs');
+    const path49 = require('path');
+    const ROOT49 = __dirname + '/..';
+    const BUILTIN49 = ['true', 'false', 'null', 'undefined', 'wx'];
+
+    /** 从页面 JS 里扒出方法名与 data 顶层字段（含 setData 路径写法用到的） */
+    const membersOf = (jsPath) => {
+      const src = fs49.readFileSync(jsPath, 'utf8');
+      const methods = [];
+      src.replace(/^\s{2}(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(/gm, (_, n) => { methods.push(n); return ''; });
+      src.replace(/^\s{2}([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function|\()/gm, (_, n) => { methods.push(n); return ''; });
+      const keys = [];
+      const dm = src.match(/\n\s{2}data:\s*\{([\s\S]*?)\n\s{2}\},/);
+      if (dm) dm[1].replace(/^\s{4}([A-Za-z_$][\w$]*)\s*:/gm, (_, n) => { keys.push(n); return ''; });
+      src.replace(/setData\(\s*\{([\s\S]*?)\}\s*\)/g, (_, body) => {
+        body.replace(/['"\[]?([A-Za-z_$][\w$]*)['"\]]?\s*[:.\[]/g, (__, n) => { keys.push(n); return ''; });
+        return '';
+      });
+      src.replace(/setData\(\s*\{\s*\[\s*'([A-Za-z_$][\w$]*)/g, (_, n) => { keys.push(n); return ''; });
+      return { methods: methods, keys: keys };
+    };
+
+    const pages49 = JSON.parse(fs49.readFileSync(ROOT49 + '/app.json', 'utf8')).pages;
+    const problems = [];
+    pages49.forEach((p) => {
+      const wxml = ROOT49 + '/' + p + '.wxml';
+      const js = ROOT49 + '/' + p + '.js';
+      if (!fs49.existsSync(wxml) || !fs49.existsSync(js)) return;
+      const src = fs49.readFileSync(wxml, 'utf8');
+      const m = membersOf(js);
+
+      // 1) 绑定的事件处理函数必须存在
+      src.replace(/\b(?:bind|catch|capture-bind|capture-catch)[:]?([a-z]+)\s*=\s*"([^"{}]+)"/g, (_, ev, h) => {
+        const name = h.trim();
+        if (m.methods.indexOf(name) < 0) problems.push(p + ' 绑了不存在的处理函数：' + name);
+        return '';
+      });
+
+      // 2) 模板引用的顶层字段必须在 data 里（wx:for 的局部变量除外）
+      const locals = ['item', 'index', 'idx'];
+      src.replace(/wx:for-item\s*=\s*"([^"]+)"/g, (_, v) => { locals.push(v); return ''; });
+      src.replace(/wx:for-index\s*=\s*"([^"]+)"/g, (_, v) => { locals.push(v); return ''; });
+      src.replace(/\{\{([^}]*)\}\}/g, (_, expr) => {
+        // 🔴 先剔掉字符串字面量：'row-off' / '/images/artist-' 里的片段不是字段名
+        const noStr = expr.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""');
+        noStr.replace(/(^|[^.\w$])([A-Za-z_$][\w$]*)/g, (__, pre, id) => {
+          if (BUILTIN49.indexOf(id) >= 0 || locals.indexOf(id) >= 0 || m.keys.indexOf(id) >= 0) return '';
+          problems.push(p + ' 模板引用了 data 里没有的字段：' + id);
+          return '';
+        });
+        return '';
+      });
+    });
+
+    assertTrue('所有页面的 WXML 事件绑定与字段引用都对得上 JS',
+      problems.length === 0, problems.slice(0, 10).join(' | '));
   }
   console.log('');
 

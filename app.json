@@ -7,7 +7,8 @@
     "pages/booking/booking",
     "pages/orders/orders",
     "pages/profile/profile",
-    "pages/schedule/schedule"
+    "pages/schedule/schedule",
+    "pages/artist-admin/artist-admin"
   ],
   "window": {
     "backgroundTextStyle": "light",

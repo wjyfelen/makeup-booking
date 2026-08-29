@@ -1,0 +1,246 @@
+// pages/artist-admin/artist-admin.js - 化妆师管理（仅店长，doc/化妆师管理方案.md）
+//
+// 两态合一页：mode='list' 列表 / mode='edit' 编辑或新增。
+// 用户 2026-08-29 拍板合成一页——步骤少，店长改完一个能直接接着改下一个。
+const app = getApp();
+const mock = require('../../data/mock.js');
+const util = require('../../utils/util.js');
+const config = require('../../config.js');
+
+// 头衔只有两档（2026-08-28 用户拍板）
+const TITLES = ['店长', '高级化妆师'];
+
+// 字段上限。与 cloudfunctions/artists/index.js 的 LIMITS 同口径，
+// 测试48 有守护断言盯着两处别走散。
+// 端上这份只为「少跑一趟网络」——真正的把关在服务端，端上校验能被绕过。
+const LIMITS = {
+  nameMax: 20, introMax: 40, descMax: 256,
+  specialtyMax: 10, specialtyLenMax: 8
+};
+
+const EMPTY_FORM = {
+  artistId: null, name: '', title: '高级化妆师', intro: '', desc: '',
+  specialties: [], rating: 5, experience: 1, orderCount: 0,
+  certified: false, isBoss: false, avatarFileId: '', avatarColor: '#DCCBB6'
+};
+
+Page({
+  data: {
+    mode: 'list',
+    list: [],
+    form: Object.assign({}, EMPTY_FORM),
+    titles: TITLES,
+    titleIndex: 1,
+    limits: LIMITS,
+    saving: false,
+    editable: true,      // 本地演示模式不可编辑（数据只在本机，改了别人也看不见）
+    needSeed: false,     // 云集合为空，提示把现有化妆师导入云端
+    newTag: ''           // 「擅长项目」输入框
+  },
+
+  onShow() {
+    this.setData({ editable: config.dataMode === 'cloud' });
+    return this.refreshList();
+  },
+
+  /** 拉店长视角的名单（含已停用）。云端拿不到就退回本地名单，页面不能空着 */
+  refreshList() {
+    return app.loadArtistsForBoss()
+      .then((list) => {
+        const rows = (list && list.length) ? list : mock.getArtists(true);
+        // 停用的人置灰排到末尾，在职的按 sort
+        const sorted = rows.slice().sort((a, b) =>
+          ((a.active === false ? 1 : 0) - (b.active === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));
+        this.setData({
+          list: sorted,
+          needSeed: config.dataMode === 'cloud' && (!list || list.length === 0)
+        });
+      })
+      .catch(() => { this.setData({ list: mock.getArtists(true) }); });
+  },
+
+  // ===== 列表态 =====
+  onAddTap() {
+    this.setData({
+      mode: 'edit',
+      form: Object.assign({}, EMPTY_FORM, { specialties: [] }),
+      titleIndex: TITLES.indexOf(EMPTY_FORM.title),
+      newTag: ''
+    });
+  },
+
+  onEditTap(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const a = this.data.list.find(x => Number(x.artistId || x.id) === id);
+    if (!a) return;
+    const form = Object.assign({}, EMPTY_FORM, a, {
+      artistId: id,
+      specialties: (a.specialties || []).slice()
+    });
+    this.setData({
+      mode: 'edit',
+      form: form,
+      titleIndex: Math.max(0, TITLES.indexOf(form.title)),
+      newTag: ''
+    });
+  },
+
+  onBackToList() { this.setData({ mode: 'list', newTag: '' }); },
+
+  /**
+   * 停用 / 恢复。服务端会拦「还有未完成订单」，
+   * 拒绝原因原样弹给店长（她要照着去改约或取消）。
+   */
+  onToggleActive(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const a = this.data.list.find(x => Number(x.artistId || x.id) === id);
+    if (!a) return Promise.resolve();
+    const next = a.active === false;      // 当前停用 → 点了就是恢复
+    return new Promise((resolve) => {
+      wx.showModal({
+        // 🔴 标题按钮文案 4 字上限的坑见 commit 6d4c758；正文不限
+        title: next ? '恢复在职' : '停用',
+        content: next
+          ? '恢复后顾客可以重新预约她。'
+          : '停用后顾客看不到她、也约不了；历史订单不受影响，之后可以再恢复。',
+        success: (res) => resolve(!!res.confirm),
+        fail: () => resolve(false)
+      });
+    }).then((confirmed) => {
+      if (!confirmed) return;
+      return app.setArtistActive(id, next)
+        .then(() => { util.showToast(next ? '已恢复' : '已停用', 'success'); return this.refreshList(); })
+        .catch((err) => { util.showToast((err && err.message) || '操作失败，请重试'); });
+    });
+  },
+
+  /**
+   * 上移 / 下移。
+   * 🔴 传全量 id 列表 —— 服务端要求 order 覆盖全部化妆师，
+   *    只传两个人的话没列出的人会留着旧 sort 撞号，最终顺序没定义。
+   */
+  onMove(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const dir = e.currentTarget.dataset.dir;
+    const ids = this.data.list.map(x => Number(x.artistId || x.id));
+    const i = ids.indexOf(id);
+    const j = dir === 'up' ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= ids.length) return Promise.resolve();   // 已在两端，不发请求
+    ids[i] = ids[j];
+    ids[j] = id;
+    return app.reorderArtists(ids)
+      .then(() => this.refreshList())
+      .catch((err) => util.showToast('调整顺序失败：' + ((err && err.message) || '请重试')));
+  },
+
+  /**
+   * 首次使用：把代码里的默认化妆师一次性写进云集合。
+   * 不做成云函数自动播种——list 是顾客也在调的公开接口，
+   * 带上写操作等于顾客随便浏览一下就触发写库（方案 §11）。
+   * 重试要幂等：已存在的同名记录跳过。
+   * @returns {Promise<number>} 成功导入的条数
+   */
+  onSeedTap() {
+    return app.loadArtistsForBoss()
+      .catch(() => [])
+      .then((existed) => {
+        const had = (existed || []).map(a => String(a.name || '').trim());
+        const todo = mock.DEFAULT_ARTISTS.filter(a => had.indexOf(String(a.name || '').trim()) < 0);
+        let done = 0;
+        // 串行写：artistId 由服务端取 max+1 分配，并发会撞号
+        return todo.reduce((chain, a) => chain.then(() => {
+          return app.saveArtist({
+            name: a.name, title: a.title, intro: a.intro || '', desc: a.desc || '',
+            specialties: (a.specialties || []).slice(),
+            rating: a.rating, experience: a.experience, orderCount: a.orderCount,
+            certified: !!a.certified, isBoss: !!a.isBoss,
+            avatarFileId: '', avatarColor: a.avatarColor || ''
+          }).then(() => { done++; });
+        }), Promise.resolve())
+          .then(() => { util.showToast('已导入 ' + done + ' 位', 'success'); return this.refreshList().then(() => done); })
+          .catch(() => { util.showToast('导入中断，已导入 ' + done + ' 位，可重试'); return done; });
+      });
+  },
+
+  // ===== 编辑态 =====
+  onFieldInput(e) {
+    const key = e.currentTarget.dataset.key;
+    this.setData({ ['form.' + key]: e.detail.value });
+  },
+
+  onNumberInput(e) {
+    const key = e.currentTarget.dataset.key;
+    const v = Number(e.detail.value);
+    this.setData({ ['form.' + key]: isNaN(v) ? 0 : v });
+  },
+
+  onTitleChange(e) {
+    const i = Number(e.detail.value);
+    this.setData({ titleIndex: i, 'form.title': TITLES[i] });
+  },
+
+  onSwitchChange(e) {
+    const key = e.currentTarget.dataset.key;
+    this.setData({ ['form.' + key]: !!e.detail.value });
+  },
+
+  onTagInput(e) { this.setData({ newTag: e.detail.value }); },
+
+  onTagAdd() {
+    const tag = String(this.data.newTag || '').trim();
+    if (!tag) return;
+    const list = this.data.form.specialties || [];
+    if (list.length >= LIMITS.specialtyMax) { util.showToast('最多 ' + LIMITS.specialtyMax + ' 个'); return; }
+    if (tag.length > LIMITS.specialtyLenMax) { util.showToast('单个不超过 ' + LIMITS.specialtyLenMax + ' 字'); return; }
+    if (list.indexOf(tag) >= 0) { util.showToast('已经有这个了'); return; }
+    this.setData({ 'form.specialties': list.concat([tag]), newTag: '' });
+  },
+
+  onTagRemove(e) {
+    const i = Number(e.currentTarget.dataset.index);
+    const list = (this.data.form.specialties || []).slice();
+    list.splice(i, 1);
+    this.setData({ 'form.specialties': list });
+  },
+
+  /** 端上先拦一道明显的错，省一趟网络；服务端仍会全量校验 */
+  validate(f) {
+    const name = String(f.name || '').trim();
+    if (!name) return '请填写名字';
+    if (name.length > LIMITS.nameMax) return '名字不能超过 ' + LIMITS.nameMax + ' 字';
+    if (TITLES.indexOf(f.title) < 0) return '请选择头衔';
+    if (String(f.intro || '').length > LIMITS.introMax) return '一句话简介不能超过 ' + LIMITS.introMax + ' 字';
+    if (String(f.desc || '').length > LIMITS.descMax) return '详细介绍不能超过 ' + LIMITS.descMax + ' 字';
+    if ((f.specialties || []).length > LIMITS.specialtyMax) return '擅长项目最多 ' + LIMITS.specialtyMax + ' 个';
+    return null;
+  },
+
+  /** @returns {Promise<boolean>} 是否保存成功 */
+  onSave() {
+    if (this.data.saving) return Promise.resolve(false);
+    const f = this.data.form;
+    const err = this.validate(f);
+    if (err) { util.showToast(err); return Promise.resolve(false); }
+
+    this.setData({ saving: true });
+    const payload = {
+      name: String(f.name).trim(), title: f.title,
+      intro: String(f.intro || '').trim(), desc: String(f.desc || '').trim(),
+      specialties: (f.specialties || []).slice(),
+      rating: Number(f.rating), experience: Number(f.experience), orderCount: Number(f.orderCount),
+      certified: !!f.certified, isBoss: !!f.isBoss,
+      avatarFileId: f.avatarFileId || '', avatarColor: f.avatarColor || ''
+    };
+    // 新增时不带 artistId，由服务端分配（带个 null 过去会被当成非法参数）
+    if (f.artistId !== null && f.artistId !== undefined) payload.artistId = Number(f.artistId);
+
+    return app.saveArtist(payload)
+      .then(() => {
+        util.showToast('已保存', 'success');
+        this.setData({ mode: 'list' });
+        return this.refreshList().then(() => true);
+      })
+      .catch((e) => { util.showToast('保存失败：' + ((e && e.message) || '请重试')); return false; })
+      .then((ok) => { this.setData({ saving: false }); return ok; });
+  }
+});

@@ -82,6 +82,22 @@ function stubSetData(o) {
   });
 }
 
+/**
+ * 加载一个页面模块并返回可直接调方法的实例。
+ * 与测试28 里的手写套路同一做法（临时替换 global.Page 拿到 options），抽出来复用。
+ */
+function requirePage(rel) {
+  const realPage = global.Page;
+  let opts = null;
+  global.Page = (o) => { opts = o; };
+  delete require.cache[require.resolve(rel)];
+  require(rel);
+  global.Page = realPage;
+  const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+  Object.keys(opts).forEach(k => { if (typeof opts[k] === 'function') ctx[k] = opts[k].bind(ctx); });
+  return ctx;
+}
+
 function assertTrue(name, cond, detail) {
   if (cond) { pass++; results.push(`  ✅ ${name}`); }
   else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
@@ -2744,6 +2760,138 @@ async function main() {
 
     mock.resetArtistCache();
     mock.resetScheduleCache();
+  }
+  console.log('');
+
+  // ===== 测试48: 化妆师管理页（pages/artist-admin）=====
+  console.log('\n测试48: 化妆师管理页');
+  {
+    const fs48 = require('fs');
+
+    // --- 注册与入口 ---
+    const appJson = JSON.parse(fs48.readFileSync(__dirname + '/../app.json', 'utf8'));
+    assertTrue('管理页已注册进 app.json',
+      appJson.pages.indexOf('pages/artist-admin/artist-admin') >= 0, appJson.pages.join(','));
+    assertTrue('管理页不是 tabBar 页（要用 navigateTo 进）',
+      !appJson.tabBar.list.some(t => t.pagePath === 'pages/artist-admin/artist-admin'), '被误加进 tabBar');
+
+    const profileSrc = fs48.readFileSync(__dirname + '/../pages/profile/profile.js', 'utf8');
+    assertTrue('老板菜单有「化妆师管理」入口', profileSrc.indexOf('化妆师管理') >= 0, '未加入口');
+    assertTrue('入口标了 isTab: false（标错会走 switchTab 静默失败）',
+      /化妆师管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
+    assertTrue('入口在 isBoss 分支里（顾客不该看到）',
+      profileSrc.indexOf('化妆师管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
+
+    // --- 防回退：2026-08-28 吃过两次 tab 跳转静默失败 ---
+    const adminSrc = fs48.readFileSync(__dirname + '/../pages/artist-admin/artist-admin.js', 'utf8');
+    const tabPages48 = ['pages/index/index', 'pages/services/services', 'pages/orders/orders', 'pages/profile/profile'];
+    const badJump = tabPages48.filter(p => new RegExp('(redirectTo|navigateTo)[^\\n]*' + p).test(adminSrc));
+    assertTrue('管理页不用 redirectTo/navigateTo 指向 tab 页', badJump.length === 0, '命中：' + badJump.join(', '));
+
+    // --- 端上与云端的字段上限必须同口径 ---
+    const cloudSrc = fs48.readFileSync(__dirname + '/../cloudfunctions/artists/index.js', 'utf8');
+    const grabLimits = (src) => {
+      const m = src.match(/LIMITS\s*=\s*\{([\s\S]*?)\}/);
+      if (!m) return null;
+      const o = {};
+      m[1].replace(/(\w+):\s*(\d+)/g, (_, k, v) => { o[k] = Number(v); return ''; });
+      return o;
+    };
+    const cl = grabLimits(cloudSrc), al = grabLimits(adminSrc);
+    assertTrue('管理页与云函数的字段上限一致', !!cl && !!al &&
+      ['nameMax', 'introMax', 'descMax', 'specialtyMax', 'specialtyLenMax'].every(k => cl[k] === al[k]),
+      '端上=' + JSON.stringify(al) + ' 云端=' + JSON.stringify(cl));
+
+    // --- 页面逻辑 ---
+    const prevMode48 = config.dataMode;
+    config.dataMode = 'local';
+    mock.resetArtistCache();
+    const page48 = requirePage('../pages/artist-admin/artist-admin.js');
+
+    await page48.onShow();
+    assertTrue('列表态默认展示', page48.data.mode === 'list', page48.data.mode);
+    assertTrue('列表含全部化妆师（店长视角要看得到停用的人）', page48.data.list.length === 4,
+      'got ' + page48.data.list.length);
+    assertTrue('本地演示模式标记为不可编辑', page48.data.editable === false, 'editable=' + page48.data.editable);
+
+    page48.onEditTap({ currentTarget: { dataset: { id: 1 } } });
+    assertTrue('点编辑进编辑态', page48.data.mode === 'edit', page48.data.mode);
+    assertTrue('编辑态带出原值', page48.data.form.name === '涵涵', page48.data.form.name);
+    assertTrue('编辑态记住 artistId', page48.data.form.artistId === 1, String(page48.data.form.artistId));
+    assertTrue('头衔 picker 选中项对得上', page48.data.titles[page48.data.titleIndex] === '店长',
+      page48.data.titles[page48.data.titleIndex]);
+
+    page48.onBackToList();
+    assertTrue('返回列表态', page48.data.mode === 'list', page48.data.mode);
+
+    page48.onAddTap();
+    assertTrue('新增进编辑态且无 artistId',
+      page48.data.mode === 'edit' && !page48.data.form.artistId, JSON.stringify(page48.data.form));
+    assertTrue('新增默认头衔是高级化妆师', page48.data.form.title === '高级化妆师', page48.data.form.title);
+    assertTrue('新增表单是干净的（不带上一位的残留）', page48.data.form.name === '', page48.data.form.name);
+
+    // --- 端上先拦一道，省得白跑一趟云函数 ---
+    page48.setData({ 'form.name': '' });
+    assertTrue('空名字端上就被拦', (await page48.onSave()) === false, '空名字放过去了');
+    page48.setData({ 'form.name': '一'.repeat(21) });
+    assertTrue('名字超 20 字端上就被拦', (await page48.onSave()) === false, '超长名字放过去了');
+    page48.setData({ 'form.name': '小测', 'form.desc': '一'.repeat(257) });
+    assertTrue('详细介绍超 256 字端上就被拦', (await page48.onSave()) === false, '超长简介放过去了');
+    page48.setData({ 'form.desc': '正常简介', 'form.specialties': Array.from({ length: 11 }, (_, i) => '妆' + i) });
+    assertTrue('擅长标签超 10 个端上就被拦', (await page48.onSave()) === false, '超量标签放过去了');
+
+    // --- 保存走 app.saveArtist，成功后回列表 ---
+    page48.setData({ 'form.specialties': ['日常妆'] });
+    const origSave48 = app.saveArtist;
+    let savedPayload = null;
+    app.saveArtist = (a) => { savedPayload = a; return Promise.resolve({ code: 0, artistId: 9, created: true }); };
+    try {
+      const ok48 = await page48.onSave();
+      assertTrue('保存成功返回 true', ok48 === true, String(ok48));
+      assertTrue('保存后回到列表态', page48.data.mode === 'list', page48.data.mode);
+      assertTrue('新增时不带 artistId 字段（由服务端分配）',
+        savedPayload && savedPayload.artistId === undefined, JSON.stringify(savedPayload));
+      assertTrue('保存时名字已 trim', savedPayload.name === '小测', JSON.stringify(savedPayload.name));
+    } finally { app.saveArtist = origSave48; }
+
+    // --- 停用被服务端拦下时，把原因原样告诉店长 ---
+    {
+      const origSetActive = app.setArtistActive;
+      const origModal = wx.showModal;
+      let toastMsg = '';
+      const origToast = util.showToast;
+      util.showToast = (m) => { toastMsg = m; };
+      wx.showModal = (o) => o.success({ confirm: true });
+      app.setArtistActive = () => Promise.reject(new Error('她还有 2 单未完成，请先改约或取消'));
+      try {
+        await page48.onToggleActive({ currentTarget: { dataset: { id: 1 } } });
+        assertTrue('停用被拒时把服务端原因显示出来', toastMsg.indexOf('2 单未完成') >= 0, 'toast=' + toastMsg);
+      } finally {
+        app.setArtistActive = origSetActive; wx.showModal = origModal; util.showToast = origToast;
+      }
+    }
+
+    // --- 上移/下移传的是全量顺序（服务端要求覆盖全部）---
+    {
+      const origReorder = app.reorderArtists;
+      let sentOrder = null;
+      app.reorderArtists = (o) => { sentOrder = o; return Promise.resolve({ code: 0 }); };
+      try {
+        await page48.onShow();
+        const ids48 = page48.data.list.map(x => Number(x.artistId || x.id));
+        await page48.onMove({ currentTarget: { dataset: { id: ids48[1], dir: 'up' } } });
+        assertTrue('上移传全量 id 列表', sentOrder && sentOrder.length === ids48.length,
+          JSON.stringify(sentOrder) + ' vs 全量 ' + JSON.stringify(ids48));
+        assertTrue('上移把这个人换到前一位',
+          sentOrder[0] === ids48[1] && sentOrder[1] === ids48[0], JSON.stringify(sentOrder));
+        sentOrder = null;
+        await page48.onMove({ currentTarget: { dataset: { id: ids48[0], dir: 'up' } } });
+        assertTrue('已在首位再上移不发请求', sentOrder === null, JSON.stringify(sentOrder));
+      } finally { app.reorderArtists = origReorder; }
+    }
+
+    config.dataMode = prevMode48;
+    mock.resetArtistCache();
   }
   console.log('');
 

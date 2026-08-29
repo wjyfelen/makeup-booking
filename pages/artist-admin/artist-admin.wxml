@@ -1,0 +1,113 @@
+<!--pages/artist-admin/artist-admin.wxml - 化妆师管理（列表 ⇄ 编辑合一页）-->
+<view class="page-admin">
+
+  <!-- 演示模式提示：数据只在本机，改了别人看不见 -->
+  <view class="tip tip-warn" wx:if="{{!editable}}">演示模式：数据只存在这台手机上，改动不会同步。上云后即可编辑。</view>
+
+  <!-- 首次使用：把现有化妆师导入云端 -->
+  <view class="tip tip-seed" wx:if="{{needSeed}}">
+    <text>云端还没有化妆师资料，先把现有的导进去。</text>
+    <view class="tip-btn" bindtap="onSeedTap">一键导入</view>
+  </view>
+
+  <!-- ===== 列表态 ===== -->
+  <block wx:if="{{mode === 'list'}}">
+    <view class="list">
+      <view class="row {{item.active === false ? 'row-off' : ''}}" wx:for="{{list}}" wx:key="artistId">
+        <image class="row-avatar" src="{{item.avatarImage || item.avatarFileId}}" mode="aspectFill"></image>
+        <view class="row-main">
+          <view class="row-name">
+            {{item.name}}
+            <text class="row-badge" wx:if="{{item.active === false}}">已停用</text>
+          </view>
+          <view class="row-title">{{item.title}}</view>
+          <view class="row-intro">{{item.intro}}</view>
+        </view>
+        <view class="row-ops">
+          <view class="op-move">
+            <view class="op-arrow" data-id="{{item.artistId}}" data-dir="up" bindtap="onMove">↑</view>
+            <view class="op-arrow" data-id="{{item.artistId}}" data-dir="down" bindtap="onMove">↓</view>
+          </view>
+          <view class="op-btn" data-id="{{item.artistId}}" bindtap="onEditTap">编辑</view>
+          <view class="op-btn op-danger" data-id="{{item.artistId}}" bindtap="onToggleActive">
+            {{item.active === false ? '恢复' : '停用'}}
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="add-btn" bindtap="onAddTap">+ 新增化妆师</view>
+  </block>
+
+  <!-- ===== 编辑态（新增复用同一表单）===== -->
+  <block wx:else>
+    <view class="section">
+      <view class="avatar-row" bindtap="onAvatarTap">
+        <image class="avatar-big" src="{{form.avatarFileId || '/images/artist-' + (form.artistId || 1) + '.jpg'}}" mode="aspectFill"></image>
+        <view class="avatar-hint">点击更换头像</view>
+      </view>
+
+      <view class="field">
+        <view class="label">名字<text class="count">{{form.name.length}}/{{limits.nameMax}}</text></view>
+        <input class="input" value="{{form.name}}" data-key="name" bindinput="onFieldInput"
+               maxlength="{{limits.nameMax}}" placeholder="化妆师名字" />
+      </view>
+
+      <view class="field">
+        <view class="label">头衔</view>
+        <picker range="{{titles}}" value="{{titleIndex}}" bindchange="onTitleChange">
+          <view class="picker">{{titles[titleIndex]}}</view>
+        </picker>
+      </view>
+
+      <view class="field">
+        <view class="label">一句话简介<text class="count">{{form.intro.length}}/{{limits.introMax}}</text></view>
+        <input class="input" value="{{form.intro}}" data-key="intro" bindinput="onFieldInput"
+               maxlength="{{limits.introMax}}" placeholder="卡片上显示的一句话" />
+      </view>
+
+      <view class="field">
+        <view class="label">详细介绍<text class="count">{{form.desc.length}}/{{limits.descMax}}</text></view>
+        <textarea class="textarea" value="{{form.desc}}" data-key="desc" bindinput="onFieldInput"
+                  maxlength="{{limits.descMax}}" placeholder="详情页显示的完整介绍"></textarea>
+      </view>
+
+      <view class="field">
+        <view class="label">擅长项目<text class="count">{{form.specialties.length}}/{{limits.specialtyMax}}</text></view>
+        <view class="tags">
+          <view class="tag" wx:for="{{form.specialties}}" wx:key="*this" data-index="{{index}}" bindtap="onTagRemove">
+            {{item}}<text class="tag-x">×</text>
+          </view>
+        </view>
+        <view class="tag-add">
+          <input class="input input-tag" value="{{newTag}}" bindinput="onTagInput"
+                 maxlength="{{limits.specialtyLenMax}}" placeholder="输入后点添加" />
+          <view class="tag-btn" bindtap="onTagAdd">添加</view>
+        </view>
+      </view>
+
+      <view class="field field-inline">
+        <view class="label">评分</view>
+        <input class="input input-num" type="digit" value="{{form.rating}}" data-key="rating" bindinput="onNumberInput" />
+      </view>
+      <view class="field field-inline">
+        <view class="label">从业年限</view>
+        <input class="input input-num" type="number" value="{{form.experience}}" data-key="experience" bindinput="onNumberInput" />
+      </view>
+      <view class="field field-inline">
+        <view class="label">接单数</view>
+        <input class="input input-num" type="number" value="{{form.orderCount}}" data-key="orderCount" bindinput="onNumberInput" />
+      </view>
+      <view class="field field-inline">
+        <view class="label">认证标</view>
+        <switch checked="{{form.certified}}" data-key="certified" bindchange="onSwitchChange" color="#A2664A" />
+      </view>
+    </view>
+
+    <view class="edit-ops">
+      <view class="btn btn-ghost" bindtap="onBackToList">返回</view>
+      <view class="btn btn-primary {{saving ? 'btn-disabled' : ''}}" bindtap="onSave">{{saving ? '保存中…' : '保存'}}</view>
+    </view>
+  </block>
+
+</view>

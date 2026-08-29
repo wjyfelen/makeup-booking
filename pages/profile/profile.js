@@ -37,6 +37,7 @@ Page({
     ];
     if (isBoss) {
       menuList.push({ text: '排班管理', page: '/pages/schedule/schedule', isTab: false });
+      menuList.push({ text: '化妆师管理', page: '/pages/artist-admin/artist-admin', isTab: false });
       // 订阅授权必须由点击手势触发，所以给店长一个显式入口（见 onMenuTap 的 'subscribe' 分支）
       menuList.push({ text: '开启接单提醒', page: 'subscribe', isTab: false });
     }

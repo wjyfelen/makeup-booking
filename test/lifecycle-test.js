@@ -3015,6 +3015,68 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试49: WXML ↔ JS 接线（绑了不存在的处理函数 = 点了没反应，单测抓不到）=====
+  console.log('\n测试49: WXML 与 JS 接线');
+  {
+    const fs49 = require('fs');
+    const path49 = require('path');
+    const ROOT49 = __dirname + '/..';
+    const BUILTIN49 = ['true', 'false', 'null', 'undefined', 'wx'];
+
+    /** 从页面 JS 里扒出方法名与 data 顶层字段（含 setData 路径写法用到的） */
+    const membersOf = (jsPath) => {
+      const src = fs49.readFileSync(jsPath, 'utf8');
+      const methods = [];
+      src.replace(/^\s{2}(?:async\s+)?([A-Za-z_$][\w$]*)\s*\(/gm, (_, n) => { methods.push(n); return ''; });
+      src.replace(/^\s{2}([A-Za-z_$][\w$]*)\s*:\s*(?:async\s*)?(?:function|\()/gm, (_, n) => { methods.push(n); return ''; });
+      const keys = [];
+      const dm = src.match(/\n\s{2}data:\s*\{([\s\S]*?)\n\s{2}\},/);
+      if (dm) dm[1].replace(/^\s{4}([A-Za-z_$][\w$]*)\s*:/gm, (_, n) => { keys.push(n); return ''; });
+      src.replace(/setData\(\s*\{([\s\S]*?)\}\s*\)/g, (_, body) => {
+        body.replace(/['"\[]?([A-Za-z_$][\w$]*)['"\]]?\s*[:.\[]/g, (__, n) => { keys.push(n); return ''; });
+        return '';
+      });
+      src.replace(/setData\(\s*\{\s*\[\s*'([A-Za-z_$][\w$]*)/g, (_, n) => { keys.push(n); return ''; });
+      return { methods: methods, keys: keys };
+    };
+
+    const pages49 = JSON.parse(fs49.readFileSync(ROOT49 + '/app.json', 'utf8')).pages;
+    const problems = [];
+    pages49.forEach((p) => {
+      const wxml = ROOT49 + '/' + p + '.wxml';
+      const js = ROOT49 + '/' + p + '.js';
+      if (!fs49.existsSync(wxml) || !fs49.existsSync(js)) return;
+      const src = fs49.readFileSync(wxml, 'utf8');
+      const m = membersOf(js);
+
+      // 1) 绑定的事件处理函数必须存在
+      src.replace(/\b(?:bind|catch|capture-bind|capture-catch)[:]?([a-z]+)\s*=\s*"([^"{}]+)"/g, (_, ev, h) => {
+        const name = h.trim();
+        if (m.methods.indexOf(name) < 0) problems.push(p + ' 绑了不存在的处理函数：' + name);
+        return '';
+      });
+
+      // 2) 模板引用的顶层字段必须在 data 里（wx:for 的局部变量除外）
+      const locals = ['item', 'index', 'idx'];
+      src.replace(/wx:for-item\s*=\s*"([^"]+)"/g, (_, v) => { locals.push(v); return ''; });
+      src.replace(/wx:for-index\s*=\s*"([^"]+)"/g, (_, v) => { locals.push(v); return ''; });
+      src.replace(/\{\{([^}]*)\}\}/g, (_, expr) => {
+        // 🔴 先剔掉字符串字面量：'row-off' / '/images/artist-' 里的片段不是字段名
+        const noStr = expr.replace(/'[^']*'/g, "''").replace(/"[^"]*"/g, '""');
+        noStr.replace(/(^|[^.\w$])([A-Za-z_$][\w$]*)/g, (__, pre, id) => {
+          if (BUILTIN49.indexOf(id) >= 0 || locals.indexOf(id) >= 0 || m.keys.indexOf(id) >= 0) return '';
+          problems.push(p + ' 模板引用了 data 里没有的字段：' + id);
+          return '';
+        });
+        return '';
+      });
+    });
+
+    assertTrue('所有页面的 WXML 事件绑定与字段引用都对得上 JS',
+      problems.length === 0, problems.slice(0, 10).join(' | '));
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

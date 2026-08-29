@@ -2365,6 +2365,51 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试46: 云函数 artists（化妆师管理，doc/化妆师管理方案.md）=====
+  console.log('\n测试46: 云函数 artists');
+  {
+    const Module = require('module');
+    const origResolve = Module._resolveFilename;
+    Module._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve.call(this, request, ...rest);
+    };
+    const sdk = require('./wx-server-sdk-stub.js');
+    const artistsFn = require('../cloudfunctions/artists/index.js');
+    Module._resolveFilename = origResolve;
+
+    const st = sdk.__state;
+    const as = (openid) => { st.openid = openid; };
+    st.collections.users = [{ _id: 'ua1', openid: 'o-boss', role: 'boss' }];
+
+    // --- 集合未建时必须降级，不能让顾客端崩掉 ---
+    delete st.collections.artists;
+    as('o-customer-1');
+    let r = await artistsFn.main({ action: 'list' });
+    assertTrue('artists 集合未建时 list 返空表而非报错',
+      r.code === 0 && Array.isArray(r.artists) && r.artists.length === 0, JSON.stringify(r));
+
+    // --- 建好集合后按 sort 升序返回，且只返在职 ---
+    sdk.__createCollection('artists');
+    st.collections.artists.push(
+      { _id: 'a2', artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+      { _id: 'a1', artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+      { _id: 'a3', artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false }
+    );
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('list 默认只返在职', r.artists.length === 2, 'got ' + r.artists.length);
+    assertTrue('list 按 sort 升序', r.artists.map(a => a.artistId).join(',') === '1,2',
+      r.artists.map(a => a.artistId).join(','));
+
+    // --- includeInactive 只对店长生效（顾客不该看到离职的人）---
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('顾客传 includeInactive 无效', r.artists.length === 2, '顾客拿到了 ' + r.artists.length + ' 条');
+    as('o-boss');
+    r = await artistsFn.main({ action: 'list', includeInactive: true });
+    assertTrue('店长传 includeInactive 拿到全部', r.artists.length === 3, 'got ' + r.artists.length);
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

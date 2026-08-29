@@ -2712,6 +2712,30 @@ async function main() {
       (mock.setScheduleCache({ 5: { '1': ['10:00'] } }), mock.getArtistSchedule(5)['1'].join(',') === '10:00'),
       JSON.stringify(mock.getArtistSchedule(5)));
 
+    // --- 🔴 回归复现（2026-08-29 体验版报障「选不了时间」）---
+    //     云端 artists 记录只有资料没有 schedule 字段，云端 schedules 又是空的。
+    //     若一律兜成 {}，原有这几位的默认排班就没了，顾客一个时段都选不到。
+    //     「新人默认排班全空」只该对**云端新增的人**生效，不该殃及默认种子那几位。
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
+    mock.setArtistCache([
+      { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+      { artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+      { artistId: 9, name: '新来的', title: '高级化妆师', sort: 3, active: true }
+    ]);
+    mock.setScheduleCache({});   // 云端没有任何排班记录
+    assertTrue('云端无排班时，原有化妆师仍有默认排班（否则顾客一个时段都选不到）',
+      Object.keys(mock.getArtistSchedule(1)).length > 0,
+      '涵涵的排班空了 → 预约页无时段可选');
+    assertTrue('默认排班仍是 06:00 起 36 格',
+      (mock.getArtistSchedule(1)['1'] || []).length === 36 && mock.getArtistSchedule(1)['1'][0] === '06:00',
+      JSON.stringify((mock.getArtistSchedule(1)['1'] || []).slice(0, 3)));
+    assertTrue('云端新增的化妆师仍然默认全空（用户拍板：要店长先去排班）',
+      Object.keys(mock.getArtistSchedule(9)).length === 0,
+      '新人默认有排班，顾客会约到没安排好的人');
+    mock.resetArtistCache();
+    mock.resetScheduleCache();
+
     // --- 头像：有云图用云图，没有回退本地占位 ---
     mock.setArtistCache([
       { artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, avatarFileId: 'cloud://x/a.jpg' },

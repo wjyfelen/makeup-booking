@@ -349,11 +349,20 @@ let artistCache = null;
 /**
  * 归一化一条化妆师记录：补齐页面要用、但云端不存的字段。
  *
- * 🔴 schedule 必须补 {} —— 云集合里的化妆师没有这个字段，
- *    setScheduleCache 回退到 a.schedule 时会拿到 undefined，预约页画档期就崩。
- *    空排班 = 一格不开，新人要等店长去排班页排（2026-08-29 用户拍板）。
+ * 🔴 schedule 的回退分两种，别搞混（2026-08-29 体验版报障「选不了时间」的根因）：
+ *    ① 云端记录只有资料没有 schedule 字段。**默认种子那几位**要回退到她们自带的
+ *       默认排班（06:00 起），否则云端 schedules 一空，顾客一个时段都选不到——
+ *       现象是预约页一直提示「排不下所有项目」。
+ *    ② **云端新增的化妆师**在种子里查无此人，才是空排班：一格不开，
+ *       要店长先去排班页排（2026-08-29 用户拍板，免得顾客约到没安排好的人）。
  * 🔴 id 别名必须留 —— 6 个页面的 wxml 都按 item.id 渲染、按 data-id 埋点。
  */
+/** 默认种子里同 id 的排班；查无此人（云端新增的）返回空排班 */
+function defaultScheduleOf(id) {
+  const seed = DEFAULT_ARTISTS.find(function (d) { return d.id === id; });
+  return (seed && seed.schedule) ? seed.schedule : {};
+}
+
 function normalizeArtist(a) {
   const id = Number(a.artistId !== undefined && a.artistId !== null ? a.artistId : a.id);
   const name = String(a.name || '').trim();
@@ -362,7 +371,7 @@ function normalizeArtist(a) {
     artistId: id,
     name: name,
     specialties: a.specialties || [],
-    schedule: a.schedule || {},
+    schedule: a.schedule || defaultScheduleOf(id),
     // 占位视觉：头像用名字末字（定制素材到位前的统一口径，与 services 同理）
     avatar: a.avatar || name.charAt(name.length - 1),
     // 店长传过头像就用云存储地址，否则回退本地占位图 images/artist-<id>.jpg

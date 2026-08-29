@@ -133,10 +133,37 @@ function normalize(a) {
   }
 }
 
-/** 取全表。化妆师是个位数量级，一次 100 条足够（真机单次 get 上限也是 100） */
+/**
+ * 确保 artists 集合存在。
+ * 🔴 2026-08-29 真机实测踩到：集合没建时 save 直接抛 -502005，
+ *    店长点「一键导入」看到的是 "functions execute fail" 这种天书。
+ *    云数据库不会自动建集合，但云函数可以自己建，就不用麻烦店长去控制台点。
+ *    已存在时重复建会报错，忽略即可。
+ */
+async function ensureCollection() {
+  try {
+    await db.createCollection('artists')
+  } catch (e) {
+    const msg = String(e && (e.errMsg || e.message) || '')
+    // 已存在（-501001 / already exist）是正常情况，其它错误才往上抛
+    if (msg.indexOf('already exist') < 0 && String(e.errCode || '').indexOf('501001') < 0) {
+      console.log('createCollection 返回:', e.errCode || msg)
+    }
+  }
+}
+
+/**
+ * 取全表。化妆师是个位数量级，一次 100 条足够（真机单次 get 上限也是 100）。
+ * 集合不存在时返回空数组——调用方自己决定是要降级还是先建集合。
+ */
 async function fetchAll() {
-  const res = await db.collection('artists').limit(100).get()
-  return res.data
+  try {
+    const res = await db.collection('artists').limit(100).get()
+    return res.data
+  } catch (e) {
+    if (isCollectionMissing(e)) return []
+    throw e
+  }
 }
 
 exports.main = async (event) => {
@@ -145,16 +172,8 @@ exports.main = async (event) => {
 
   if (action === 'list') {
     // 公开：顾客端要靠它画列表，不做角色限制
-    let rows = []
-    try {
-      rows = await fetchAll()
-    } catch (e) {
-      if (isCollectionMissing(e)) {
-        console.log('artists 集合不可读，返回空表:', e.errCode || e.message)
-        return { code: 0, artists: [] }
-      }
-      throw e
-    }
+    // fetchAll 自己兜了「集合不存在」→ 空表，端上会退回代码里的默认名单
+    const rows = await fetchAll()
     // includeInactive 只有店长说了算：顾客不该看到已离职的人
     const wantAll = event.includeInactive === true && await isBoss(OPENID)
     const list = rows
@@ -188,7 +207,9 @@ exports.main = async (event) => {
       return { code: 0, artistId: artistId, created: false }
     }
 
-    // 新增：id 取 max+1。停用的人仍占号——回收 id 会让新人继承前任的历史排班
+    // 新增：集合可能还没建（首次使用），云函数自己建掉，别让店长去控制台点
+    await ensureCollection()
+    // id 取 max+1。停用的人仍占号——回收 id 会让新人继承前任的历史排班
     const maxId = rows.reduce((m, d) => Math.max(m, Number(d.artistId) || 0), 0)
     const maxSort = rows.reduce((m, d) => Math.max(m, Number(d.sort) || 0), 0)
     data.artistId = maxId + 1

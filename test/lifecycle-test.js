@@ -2439,6 +2439,31 @@ async function main() {
     r = await artistsFn.main({ action: 'list', includeInactive: true });
     assertTrue('店长传 includeInactive 拿到全部', r.artists.length === 3, 'got ' + r.artists.length);
 
+    // --- 🔴 集合还没建时 save 不能崩（2026-08-29 真机实测：报 functions execute fail 天书）---
+    {
+      delete st.collections.artists;
+      as('o-boss');
+      const firstSave = await artistsFn.main({ action: 'save', artist: {
+        name: '首位', title: '店长', intro: '', desc: '', specialties: [],
+        rating: 5, experience: 1, orderCount: 0, certified: false, isBoss: true,
+        avatarFileId: '', avatarColor: ''
+      } });
+      assertTrue('集合没建时 save 自己把集合建掉并写入成功',
+        firstSave.code === 0 && firstSave.created === true, JSON.stringify(firstSave));
+      assertTrue('首位分配 artistId = 1', firstSave.artistId === 1, 'got ' + firstSave.artistId);
+      const back = await artistsFn.main({ action: 'list' });
+      assertTrue('建完能立刻读出来', back.artists.length === 1 && back.artists[0].name === '首位',
+        JSON.stringify(back));
+      // 复原成后面用例期望的三条数据
+      delete st.collections.artists;
+      sdk.__createCollection('artists');
+      st.collections.artists.push(
+        { _id: 'a2', artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true },
+        { _id: 'a1', artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true },
+        { _id: 'a3', artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: false }
+      );
+    }
+
     // --- save：写权限只给店长 ---
     const goodArtist = {
       name: '小新', title: '高级化妆师', intro: '日常淡妆性价比之选',

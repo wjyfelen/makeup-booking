@@ -88,6 +88,14 @@ function applyUpdate(target, data, path) {
 }
 
 const dbApi = {
+  // 云函数可以自己建集合（真机 wx-server-sdk 有这个 API）；已存在时报错
+  async createCollection(name) {
+    if (existingCollections.has(name)) {
+      const e = new Error('collection already exist'); e.errCode = -501001; throw e;
+    }
+    createCollection(name);
+    return { errMsg: 'createCollection:ok' };
+  },
   collection(name) {
     const arr = coll(name);
     // 条件匹配：普通值全等；_.in(list) 判断字段值是否落在集合内

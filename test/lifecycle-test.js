@@ -30,7 +30,22 @@ global.wx = {
   hideLoading() {},
   cloud: {
     init() {},   // 云模式下 app.onLaunch 会调；桩里空实现即可
-    callFunction() { return Promise.reject(new Error('不应走到云支付分支')); }
+    callFunction() { return Promise.reject(new Error('不应走到云支付分支')); },
+    // 云存储：换头像用（global.__uploadFail 可模拟失败）
+    uploadFile(opts) {
+      if (global.__uploadFail) return Promise.reject(new Error('upload fail'));
+      global.__uploadedPaths = (global.__uploadedPaths || []).concat(opts.cloudPath);
+      return Promise.resolve({ fileID: 'cloud://test/' + opts.cloudPath });
+    },
+    deleteFile(opts) {
+      global.__deletedFiles = (global.__deletedFiles || []).concat(opts.fileList);
+      return Promise.resolve({ fileList: [] });
+    }
+  },
+  // 选图（global.__chooseMediaFail 模拟用户取消）
+  chooseMedia(opts) {
+    if (global.__chooseMediaFail) { (opts.fail || (() => {}))({ errMsg: 'chooseMedia:fail cancel' }); return; }
+    (opts.success || (() => {}))({ tempFiles: [{ tempFilePath: '/tmp/pick.jpg', size: 102400 }] });
   }
 };
 
@@ -2888,6 +2903,53 @@ async function main() {
         await page48.onMove({ currentTarget: { dataset: { id: ids48[0], dir: 'up' } } });
         assertTrue('已在首位再上移不发请求', sentOrder === null, JSON.stringify(sentOrder));
       } finally { app.reorderArtists = origReorder; }
+    }
+
+
+    // --- 换头像（云存储）---
+    {
+      config.dataMode = 'cloud';
+      const pageAv = requirePage('../pages/artist-admin/artist-admin.js');
+      pageAv.setData({
+        editable: true, mode: 'edit',
+        form: Object.assign({}, pageAv.data.form, {
+          artistId: 1, name: '涵涵', title: '店长', avatarFileId: 'cloud://test/artists/1-old.jpg'
+        })
+      });
+
+      global.__uploadedPaths = []; global.__deletedFiles = [];
+      const okAv = await pageAv.onAvatarTap();
+      assertTrue('上传成功后 form 里是 cloud:// 地址',
+        okAv === true && /^cloud:\/\//.test(pageAv.data.form.avatarFileId), pageAv.data.form.avatarFileId);
+      assertTrue('云存储路径按 artists/<id>-<时间戳> 命名',
+        /^artists\/1-\d+\.jpg$/.test(global.__uploadedPaths[0]), global.__uploadedPaths[0]);
+      assertTrue('换图后删掉旧文件（免得云存储堆着计费）',
+        global.__deletedFiles.indexOf('cloud://test/artists/1-old.jpg') >= 0, JSON.stringify(global.__deletedFiles));
+
+      // 🔴 上传失败不能把店长刚填的一堆字冲掉
+      pageAv.setData({ 'form.name': '改了一半的名字', 'form.intro': '刚写的简介' });
+      const keepId = pageAv.data.form.avatarFileId;
+      global.__uploadFail = true;
+      const badAv = await pageAv.onAvatarTap();
+      global.__uploadFail = false;
+      assertTrue('上传失败返回 false', badAv === false, String(badAv));
+      assertTrue('上传失败不动已填字段',
+        pageAv.data.form.name === '改了一半的名字' && pageAv.data.form.intro === '刚写的简介',
+        JSON.stringify(pageAv.data.form));
+      assertTrue('上传失败保留原头像', pageAv.data.form.avatarFileId === keepId, pageAv.data.form.avatarFileId);
+
+      // 取消选图不算错误，也不该删旧图
+      global.__deletedFiles = [];
+      global.__chooseMediaFail = true;
+      const cancelled = await pageAv.onAvatarTap();
+      global.__chooseMediaFail = false;
+      assertTrue('取消选图静默返回 false', cancelled === false, String(cancelled));
+      assertTrue('取消选图不删旧头像', global.__deletedFiles.length === 0, JSON.stringify(global.__deletedFiles));
+
+      // 演示模式不给传
+      pageAv.setData({ editable: false });
+      assertTrue('演示模式不允许换头像', (await pageAv.onAvatarTap()) === false, '演示模式放行了');
+      config.dataMode = 'local';
     }
 
     config.dataMode = prevMode48;

@@ -163,6 +163,42 @@ Page({
   },
 
   // ===== 编辑态 =====
+  /**
+   * 换头像：选图 → 传云存储 → 存 fileID。
+   *
+   * 🔴 上传失败只提示重试，**不动 form 里其它已填字段** ——
+   *    不能因为头像没传上去，就把店长刚填的一堆文字冲掉。
+   * 换新图成功后删掉旧文件，避免云存储堆积计费；删旧图失败不影响换图本身。
+   * @returns {Promise<boolean>} 是否换成功
+   */
+  onAvatarTap() {
+    if (!this.data.editable) { util.showToast('演示模式不支持编辑'); return Promise.resolve(false); }
+    return new Promise((resolve) => {
+      wx.chooseMedia({
+        count: 1, mediaType: ['image'], sizeType: ['compressed'], sourceType: ['album', 'camera'],
+        success: (res) => resolve((res.tempFiles || [])[0]),
+        fail: () => resolve(null)      // 用户取消不是错误
+      });
+    }).then((file) => {
+      if (!file) return false;
+      const id = this.data.form.artistId || 'new';
+      const cloudPath = 'artists/' + id + '-' + Date.now() + '.jpg';
+      wx.showLoading({ title: '上传中' });
+      return wx.cloud.uploadFile({ cloudPath: cloudPath, filePath: file.tempFilePath })
+        .then((r) => {
+          const oldId = this.data.form.avatarFileId;
+          this.setData({ 'form.avatarFileId': r.fileID });   // 只动这一个字段
+          if (oldId && oldId.indexOf('cloud://') === 0 && oldId !== r.fileID) {
+            const del = wx.cloud.deleteFile({ fileList: [oldId] });
+            if (del && del.catch) del.catch(() => {});
+          }
+          return true;
+        })
+        .catch(() => { util.showToast('头像上传失败，请重试'); return false; })
+        .then((ok) => { wx.hideLoading(); return ok; });
+    });
+  },
+
   onFieldInput(e) {
     const key = e.currentTarget.dataset.key;
     this.setData({ ['form.' + key]: e.detail.value });

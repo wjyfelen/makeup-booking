@@ -2952,6 +2952,64 @@ async function main() {
       config.dataMode = 'local';
     }
 
+
+    // --- 存量导入：云集合为空时引导店长把现有化妆师写进去 ---
+    {
+      config.dataMode = 'cloud';
+      const pageSeed = requirePage('../pages/artist-admin/artist-admin.js');
+      const savedList = [];
+      const origSaveSeed = app.saveArtist;
+      const origBossSeed = app.loadArtistsForBoss;
+      app.saveArtist = (a) => { savedList.push(a); return Promise.resolve({ code: 0, artistId: savedList.length }); };
+      app.loadArtistsForBoss = () => Promise.resolve([]);
+      try {
+        await pageSeed.onShow();
+        assertTrue('云集合为空时提示导入', pageSeed.data.needSeed === true, 'needSeed=' + pageSeed.data.needSeed);
+
+        const n = await pageSeed.onSeedTap();
+        assertTrue('导入现有 4 位', n === 4, 'got ' + n);
+        assertTrue('导入的是默认种子的名字',
+          savedList.map(a => a.name).join(',') === mock.DEFAULT_ARTISTS.map(a => a.name).join(','),
+          savedList.map(a => a.name).join(','));
+        assertTrue('导入不带 artistId（由服务端分配 1..4）',
+          savedList.every(a => a.artistId === undefined), JSON.stringify(savedList.map(a => a.artistId)));
+        assertTrue('导入保留店长标记', savedList[0].isBoss === true, JSON.stringify(savedList[0]));
+        assertTrue('导入不带本地占位头像路径（云端要用云存储地址）',
+          savedList.every(a => a.avatarFileId === ''), JSON.stringify(savedList.map(a => a.avatarFileId)));
+
+        // 🔴 重试要幂等：中断后再点，已导入的不能再插一遍
+        savedList.length = 0;
+        app.loadArtistsForBoss = () => Promise.resolve([
+          { artistId: 1, name: '涵涵', title: '店长', active: true },
+          { artistId: 2, name: '小敏', title: '高级化妆师', active: true }
+        ]);
+        const n2 = await pageSeed.onSeedTap();
+        assertTrue('重试只补没导过的那几位', n2 === 2, 'got ' + n2);
+        assertTrue('已存在的同名不再重复插入',
+          savedList.every(a => a.name !== '涵涵' && a.name !== '小敏'),
+          savedList.map(a => a.name).join(','));
+
+        // 云端记录只有 avatarFileId，列表得自己兜出可渲染的地址，否则图裂
+        app.loadArtistsForBoss = () => Promise.resolve([
+          { artistId: 1, name: '涵涵', title: '店长', active: true, avatarFileId: '' },
+          { artistId: 2, name: '小敏', title: '高级化妆师', active: true, avatarFileId: 'cloud://x/b.jpg' }
+        ]);
+        await pageSeed.onShow();
+        assertTrue('云端没传头像的回退本地占位图',
+          pageSeed.data.list[0].avatarImage === '/images/artist-1.jpg', pageSeed.data.list[0].avatarImage);
+        assertTrue('云端传过头像的用云存储地址',
+          pageSeed.data.list[1].avatarImage === 'cloud://x/b.jpg', pageSeed.data.list[1].avatarImage);
+
+        // 集合非空时不该再提示导入
+        await pageSeed.onShow();
+        assertTrue('集合非空时不提示导入', pageSeed.data.needSeed === false, 'needSeed=' + pageSeed.data.needSeed);
+      } finally {
+        app.saveArtist = origSaveSeed;
+        app.loadArtistsForBoss = origBossSeed;
+        config.dataMode = 'local';
+      }
+    }
+
     config.dataMode = prevMode48;
     mock.resetArtistCache();
   }

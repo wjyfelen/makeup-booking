@@ -43,11 +43,22 @@ Page({
     return this.refreshList();
   },
 
-  /** 拉店长视角的名单（含已停用）。云端拿不到就退回本地名单，页面不能空着 */
+  /**
+   * 拉店长视角的名单（含已停用）。云端拿不到就退回本地名单，页面不能空着。
+   * 🔴 云函数返回的记录只有 avatarFileId、没有 avatarImage，
+   *    不补一层回退的话，没传过头像的那几位在列表里 src 是空串（图裂）。
+   */
   refreshList() {
     return app.loadArtistsForBoss()
       .then((list) => {
-        const rows = (list && list.length) ? list : mock.getArtists(true);
+        const raw = (list && list.length) ? list : mock.getArtists(true);
+        const rows = raw.map((a) => {
+          const id = Number(a.artistId || a.id);
+          return Object.assign({}, a, {
+            artistId: id,
+            avatarImage: a.avatarFileId || a.avatarImage || ('/images/artist-' + id + '.jpg')
+          });
+        });
         // 停用的人置灰排到末尾，在职的按 sort
         const sorted = rows.slice().sort((a, b) =>
           ((a.active === false ? 1 : 0) - (b.active === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));

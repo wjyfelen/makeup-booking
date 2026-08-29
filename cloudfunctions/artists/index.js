@@ -12,6 +12,13 @@
 const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
+const _ = db.command
+
+// 视为「未完成」的订单状态（停用化妆师前要拦的就是这些）。
+// 🔴 必须与 cloudfunctions/createBooking/index.js 的 ACTIVE_STATUSES 逐字一致——
+//    云函数各自独立打包没法共享模块，只能各存一份，
+//    由 test/lifecycle-test.js 测试46 的守护断言盯着两处别走散。
+const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
 
 /**
  * 角色判定：优先业务字段 `openid`（管理端/云函数可设），兼容历史 `_openid` 记录。
@@ -189,6 +196,48 @@ exports.main = async (event) => {
     data.active = true
     await db.collection('artists').add({ data: data })
     return { code: 0, artistId: data.artistId, created: true }
+  }
+
+  if (action === 'setActive') {
+    const artistId = Number(event.artistId)
+    if (!Number.isInteger(artistId) || artistId <= 0) return { code: -1, msg: '化妆师参数非法' }
+    const active = event.active === true
+
+    const rows = await fetchAll()
+    const doc = rows.find(d => d.artistId === artistId)
+    if (!doc) return { code: -1, msg: '化妆师不存在' }
+
+    // 停用前查未完成订单：她还有活儿在身就不许停用，让店长先去改约或取消。
+    // 恢复在职不受此限。
+    // 🔴 必须用 count()，不能 get() 出来再数：单次 get 上限 100 条，
+    //    历史订单多的化妆师，未完成的那单会掉出前 100 条 → 误判成「没有未完成订单」而放行。
+    if (!active) {
+      let pendingCount = 0
+      try {
+        const res = await db.collection('bookings').where({
+          artistId: artistId,
+          status: _.in(ACTIVE_STATUSES)
+        }).count()
+        pendingCount = res.total
+      } catch (e) {
+        // 订单集合还没建 = 一单都没有，可以停用
+        if (!isCollectionMissing(e)) throw e
+      }
+      if (pendingCount > 0) {
+        return {
+          code: -1,
+          msg: '她还有 ' + pendingCount + ' 单未完成，请先改约或取消',
+          pendingCount: pendingCount
+        }
+      }
+    }
+
+    await db.collection('artists').doc(doc._id).update({ data: {
+      active: active,
+      updatedAt: new Date().toISOString(),
+      updatedBy: OPENID
+    } })
+    return { code: 0, active: active }
   }
 
   return { code: -1, msg: '未知操作：' + action }

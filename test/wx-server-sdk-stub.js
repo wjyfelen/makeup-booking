@@ -54,9 +54,12 @@ function rejectUndefined(data, path) {
 }
 
 // 数据库命令：只实现云函数用到的 set（整对象替换，绕开 update 的合并语义）
+// 与 in（字段值落在给定集合内，artists 云函数数未完成订单要用）
 const SET = Symbol('dbSet');
+const IN = Symbol('dbIn');
 const command = {
-  set: (v) => ({ [SET]: v })
+  set: (v) => ({ [SET]: v }),
+  in: (list) => ({ [IN]: list })
 };
 
 /**
@@ -87,11 +90,17 @@ function applyUpdate(target, data, path) {
 const dbApi = {
   collection(name) {
     const arr = coll(name);
-    const match = (f) => arr.filter(d => Object.keys(f || {}).every(k => d[k] === f[k]));
+    // 条件匹配：普通值全等；_.in(list) 判断字段值是否落在集合内
+    const hit = (docVal, cond) => (cond && typeof cond === 'object' && IN in cond)
+      ? cond[IN].indexOf(docVal) >= 0
+      : docVal === cond;
+    const match = (f) => arr.filter(d => Object.keys(f || {}).every(k => hit(d[k], f[k])));
     // 与真实云数据库一致：get() 单次最多 100 条（分页 bug 靠这个才测得出来）
     const paged = (rows, skip, limit) => rows.slice(skip, skip + Math.min(limit || 100, 100));
     const makeQuery = (f, skip, limit) => ({
       get: async () => ({ data: paged(match(f), skip || 0, limit).map(d => Object.assign({}, d)) }),
+      // 真机 count 返回全量条数，不受单次 get 的 100 条上限约束
+      count: async () => ({ total: match(f).length }),
       update: async ({ data }) => {
         rejectUndefined(data);
         const rows = match(f);
@@ -112,6 +121,7 @@ const dbApi = {
         const _id = 'doc' + (++seq); arr.push(Object.assign({}, data, { _id })); return { _id };
       },
       get: async () => ({ data: paged(arr, 0, 100).map(d => Object.assign({}, d)) }),
+      count: async () => ({ total: arr.length }),
       skip: (n) => makeQuery({}, n, undefined),
       limit: (m) => makeQuery({}, 0, m),
       where: (f) => makeQuery(f, 0, undefined),

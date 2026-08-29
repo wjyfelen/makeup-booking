@@ -2491,6 +2491,92 @@ async function main() {
     r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, role: 'boss', _openid: 'o-hack' }) });
     assertTrue('白名单外的字段不落库',
       st.collections.artists.find(a => a.artistId === 4).role === undefined, '杂字段 role 落库了');
+
+    // --- 守护断言：未完成订单口径必须与 createBooking 逐字一致 ---
+    // 云函数各自独立打包没法共享模块，只能各存一份，靠这条盯着两处别走散
+    {
+      const fs46 = require('fs');
+      const pickStatuses = (rel) => {
+        const src = fs46.readFileSync(__dirname + '/../cloudfunctions/' + rel, 'utf8');
+        const m = src.match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+        return m ? m[1].replace(/[\s'"]/g, '') : null;
+      };
+      const inArtists = pickStatuses('artists/index.js');
+      const inCreate = pickStatuses('createBooking/index.js');
+      assertTrue('artists 与 createBooking 的 ACTIVE_STATUSES 一致',
+        !!inArtists && inArtists === inCreate,
+        'artists=[' + inArtists + '] createBooking=[' + inCreate + '] —— 改一处必须同步另一处');
+    }
+
+    // --- 停用拦截：名下有未完成订单不许停用 ---
+    sdk.__createCollection('bookings');
+    st.collections.bookings.length = 0;   // 本段是最后一批用例，清干净免得被前面的单干扰
+    st.collections.bookings.push(
+      { _id: 'ab1', artistId: 2, status: 'confirmed' },
+      { _id: 'ab2', artistId: 2, status: 'completed' }
+    );
+    as('o-boss');
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('有 confirmed 订单时停用被拒', r.code === -1, JSON.stringify(r));
+    assertTrue('拒绝时告知未完成单数', r.pendingCount === 1, 'got ' + r.pendingCount);
+    assertTrue('停用失败后仍在职',
+      st.collections.artists.find(a => a.artistId === 2).active !== false, '被误停用');
+
+    // unpaid / pending 同样算未完成
+    for (const s of ['unpaid', 'pending']) {
+      st.collections.bookings[0].status = s;
+      r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+      assertTrue('有 ' + s + ' 订单时停用被拒', r.code === -1, JSON.stringify(r));
+    }
+
+    // 🔴 历史订单超过单次 get() 的 100 条上限时，未完成的那单会掉出前 100 条。
+    // 用 get().slice 数就会误判成「没有未完成订单」而放行停用 —— 必须用 count()。
+    st.collections.bookings.length = 0;
+    for (let i = 0; i < 120; i++) {
+      st.collections.bookings.push({ _id: 'abulk' + i, artistId: 2, status: 'completed' });
+    }
+    st.collections.bookings.push({ _id: 'ablast', artistId: 2, status: 'confirmed' });
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('历史订单超 100 条时仍能查出未完成单（不能只看前 100 条）',
+      r.code === -1 && r.pendingCount === 1,
+      '第 121 条才是未完成单，用 get() 前 100 条会漏掉 → got ' + JSON.stringify(r));
+
+    // --- 只剩已完成/已取消时可以停用 ---
+    st.collections.bookings.length = 0;
+    st.collections.bookings.push(
+      { _id: 'ab3', artistId: 2, status: 'completed' },
+      { _id: 'ab4', artistId: 2, status: 'cancelled' }
+    );
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('只剩 completed/cancelled 时可停用', r.code === 0, JSON.stringify(r));
+    assertTrue('停用后 active=false',
+      st.collections.artists.find(a => a.artistId === 2).active === false, '未停用');
+    assertTrue('停用是软删，记录还在（历史订单要能查到她）',
+      st.collections.artists.some(a => a.artistId === 2), '记录被物理删了');
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('停用后顾客端看不到她', !r.artists.some(a => a.artistId === 2), '停用的人仍在顾客列表');
+
+    // --- 别人的未完成订单不影响本人停用 ---
+    st.collections.bookings.push({ _id: 'ab5', artistId: 1, status: 'confirmed' });
+    r = await artistsFn.main({ action: 'setActive', artistId: 4, active: false });
+    assertTrue('别人的未完成订单不拦本人停用', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'setActive', artistId: 4, active: true });
+
+    // --- 恢复在职不受未完成订单限制 ---
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: true });
+    assertTrue('可以恢复在职', r.code === 0, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'list' });
+    assertTrue('恢复后重新出现在顾客列表', r.artists.some(a => a.artistId === 2), '恢复未生效');
+
+    // --- 参数与权限 ---
+    r = await artistsFn.main({ action: 'setActive', artistId: 999, active: false });
+    assertTrue('停用不存在的化妆师被拒', r.code === -1, JSON.stringify(r));
+    r = await artistsFn.main({ action: 'setActive', artistId: 'x', active: false });
+    assertTrue('非法 artistId 被拒', r.code === -1, JSON.stringify(r));
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'setActive', artistId: 2, active: false });
+    assertTrue('顾客不能停用化妆师', r.code === -1, JSON.stringify(r));
+    as('o-boss');
   }
   console.log('');
 

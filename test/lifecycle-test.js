@@ -2407,6 +2407,90 @@ async function main() {
     as('o-boss');
     r = await artistsFn.main({ action: 'list', includeInactive: true });
     assertTrue('店长传 includeInactive 拿到全部', r.artists.length === 3, 'got ' + r.artists.length);
+
+    // --- save：写权限只给店长 ---
+    const goodArtist = {
+      name: '小新', title: '高级化妆师', intro: '日常淡妆性价比之选',
+      desc: '从业 3 年，擅长通勤妆。', specialties: ['日常妆', '通勤妆'],
+      rating: 4.6, experience: 3, orderCount: 120, certified: false,
+      avatarFileId: '', avatarColor: '#E0D2C2', isBoss: false
+    };
+    as('o-customer-1');
+    r = await artistsFn.main({ action: 'save', artist: goodArtist });
+    assertTrue('顾客不能新增化妆师', r.code === -1, JSON.stringify(r));
+
+    // --- 新增：artistId 取 max+1，停用的人仍占号 ---
+    as('o-boss');
+    r = await artistsFn.main({ action: 'save', artist: goodArtist });
+    assertTrue('店长新增成功', r.code === 0 && r.created === true, JSON.stringify(r));
+    assertTrue('新增 artistId = max+1（3 已停用但占号）', r.artistId === 4, 'got ' + r.artistId);
+    assertTrue('新人默认在职', st.collections.artists.find(a => a.artistId === 4).active === true, '新人未默认在职');
+    assertTrue('新人 sort 排在末尾', st.collections.artists.find(a => a.artistId === 4).sort === 4,
+      'got ' + st.collections.artists.find(a => a.artistId === 4).sort);
+
+    // --- 改资料：带 artistId 是更新，不是再插一条 ---
+    const beforeLen = st.collections.artists.length;
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, name: '小新新' }) });
+    assertTrue('改资料成功', r.code === 0 && r.created === false, JSON.stringify(r));
+    assertTrue('改资料不新增记录', st.collections.artists.length === beforeLen,
+      beforeLen + ' -> ' + st.collections.artists.length);
+    assertTrue('改资料真的写进去了', st.collections.artists.find(a => a.artistId === 4).name === '小新新',
+      st.collections.artists.find(a => a.artistId === 4).name);
+    assertTrue('save 记录操作人', st.collections.artists.find(a => a.artistId === 4).updatedBy === 'o-boss', '未记 updatedBy');
+
+    // --- 改不存在的人要拒，不能静默新建（打错 id 会变成幽灵记录）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 99 }) });
+    assertTrue('改不存在的化妆师被拒', r.code === -1, JSON.stringify(r));
+
+    // --- 字段校验逐项（上限见方案 §5，用户 2026-08-29 拍板）---
+    const badSave = async (over, why) => {
+      const x = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, over) });
+      assertTrue(why, x.code === -1, '未拦：' + JSON.stringify(x));
+    };
+    await badSave({ name: '' }, '空名字被拒');
+    await badSave({ name: '一'.repeat(21) }, '名字超 20 字被拒');
+    await badSave({ name: '一'.repeat(21) + '  ' }, '名字 trim 后仍超 20 字被拒');
+    await badSave({ title: '首席化妆师' }, '非法头衔被拒（只有店长/高级化妆师两档）');
+    await badSave({ intro: '一'.repeat(41) }, '一句话简介超 40 字被拒');
+    await badSave({ desc: '一'.repeat(257) }, '详细介绍超 256 字被拒');
+    // 11 个互不相同的标签：要测的是「超 10 个」，不能用重复标签（那撞的是去重校验）
+    await badSave({ specialties: Array.from({ length: 11 }, (_, i) => '妆' + i) }, '擅长标签超 10 个被拒');
+    await badSave({ specialties: ['日常妆', '日常妆'] }, '擅长标签重复被拒');
+    await badSave({ specialties: ['一'.repeat(9)] }, '单个标签超 8 字被拒');
+    await badSave({ specialties: 'x' }, '标签非数组被拒');
+    await badSave({ specialties: ['  '] }, '空白标签被拒');
+    await badSave({ rating: 5.5 }, '评分越界被拒');
+    await badSave({ rating: 4.55 }, '评分超一位小数被拒');
+    await badSave({ rating: 'x' }, '评分非数字被拒');
+    await badSave({ experience: -1 }, '负数从业年限被拒');
+    await badSave({ experience: 51 }, '从业年限超 50 被拒');
+    await badSave({ experience: 3.5 }, '非整数从业年限被拒');
+    await badSave({ orderCount: 1000000 }, '接单数超上限被拒');
+    await badSave({ avatarFileId: 'https://evil.example/x.jpg' }, '非 cloud:// 头像被拒');
+
+    // 先 trim 再判长度：原始 30 字符、trim 后正好 20 字，必须放行（不 trim 就会被误拒）
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, {
+      artistId: 4, name: '     ' + '一'.repeat(20) + '     '
+    }) });
+    assertTrue('名字先 trim 再判长度（trim 后 20 字放行）', r.code === 0, JSON.stringify(r));
+
+    // --- 边界值必须放行（上限本身是合法的）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, {
+      artistId: 4, name: '一'.repeat(20), intro: '一'.repeat(40), desc: '一'.repeat(256),
+      specialties: Array.from({ length: 10 }, (_, i) => '妆' + i), rating: 5, experience: 50, orderCount: 999999
+    }) });
+    assertTrue('恰好到上限的值放行', r.code === 0, JSON.stringify(r));
+
+    // --- 名字前后空格要 trim ---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, name: '  小新新  ' }) });
+    assertTrue('名字前后空格被 trim',
+      r.code === 0 && st.collections.artists.find(a => a.artistId === 4).name === '小新新',
+      st.collections.artists.find(a => a.artistId === 4).name);
+
+    // --- 杂字段不许落库（端上塞什么都不该污染集合）---
+    r = await artistsFn.main({ action: 'save', artist: Object.assign({}, goodArtist, { artistId: 4, role: 'boss', _openid: 'o-hack' }) });
+    assertTrue('白名单外的字段不落库',
+      st.collections.artists.find(a => a.artistId === 4).role === undefined, '杂字段 role 落库了');
   }
   console.log('');
 

@@ -52,6 +52,80 @@ function toPublic(d) {
   }
 }
 
+const TITLES = ['店长', '高级化妆师']
+// 字段上限口径见 doc/化妆师管理方案.md §5（用户 2026-08-29 拍板）。
+// 端上 pages/artist-admin 也有一份同样的数字，那份只为少跑一趟网络；
+// 真正的把关在这里——直接调云函数能绕过端上校验。
+const LIMITS = {
+  nameMax: 20, introMax: 40, descMax: 256,
+  specialtyMax: 10, specialtyLenMax: 8,
+  ratingMax: 5, experienceMax: 50, orderCountMax: 999999
+}
+
+/** 字段校验。通过返回 null，否则返回给店长看的错误文案 */
+function validateArtist(a) {
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return '参数非法'
+  const name = String(a.name === undefined || a.name === null ? '' : a.name).trim()
+  if (!name) return '名字不能为空'
+  if (name.length > LIMITS.nameMax) return '名字不能超过 ' + LIMITS.nameMax + ' 字'
+  if (TITLES.indexOf(a.title) < 0) return '头衔只能是：' + TITLES.join(' / ')
+  if (String(a.intro || '').length > LIMITS.introMax) return '一句话简介不能超过 ' + LIMITS.introMax + ' 字'
+  if (String(a.desc || '').length > LIMITS.descMax) return '详细介绍不能超过 ' + LIMITS.descMax + ' 字'
+
+  const sp = a.specialties
+  if (sp !== undefined && sp !== null) {
+    if (!Array.isArray(sp)) return '擅长项目格式非法'
+    if (sp.length > LIMITS.specialtyMax) return '擅长项目最多 ' + LIMITS.specialtyMax + ' 个'
+    const trimmed = sp.map(s => (typeof s === 'string' ? s.trim() : s))
+    if (trimmed.some(s => typeof s !== 'string' || !s)) return '擅长项目不能为空'
+    if (new Set(trimmed).size !== trimmed.length) return '擅长项目有重复'
+    if (trimmed.some(s => s.length > LIMITS.specialtyLenMax)) {
+      return '单个擅长项目不能超过 ' + LIMITS.specialtyLenMax + ' 字'
+    }
+  }
+
+  // 战绩数字全部老板手填（方案 §4），但仍要挡住越界值——顾客端会照着渲染星级
+  const rating = Number(a.rating)
+  if (!isFinite(rating) || rating < 0 || rating > LIMITS.ratingMax) {
+    return '评分需在 0~' + LIMITS.ratingMax + ' 之间'
+  }
+  if (Math.round(rating * 10) !== rating * 10) return '评分最多一位小数'
+  const exp = Number(a.experience)
+  if (!Number.isInteger(exp) || exp < 0 || exp > LIMITS.experienceMax) {
+    return '从业年限需为 0~' + LIMITS.experienceMax + ' 的整数'
+  }
+  const oc = Number(a.orderCount)
+  if (!Number.isInteger(oc) || oc < 0 || oc > LIMITS.orderCountMax) {
+    return '接单数需为 0~' + LIMITS.orderCountMax + ' 的整数'
+  }
+
+  const fid = String(a.avatarFileId || '')
+  if (fid && fid.indexOf('cloud://') !== 0) return '头像地址非法'
+  return null
+}
+
+/**
+ * 归一化：只取白名单字段落库。
+ * 端上塞进来的杂字段（role / _openid / 前端临时态）一律丢弃，
+ * 否则一次误传就能往集合里写进不该有的东西。
+ */
+function normalize(a) {
+  return {
+    name: String(a.name).trim(),
+    title: a.title,
+    intro: String(a.intro || '').trim(),
+    desc: String(a.desc || '').trim(),
+    specialties: (a.specialties || []).map(s => String(s).trim()),
+    rating: Number(a.rating),
+    experience: Number(a.experience),
+    orderCount: Number(a.orderCount),
+    certified: !!a.certified,
+    isBoss: !!a.isBoss,
+    avatarFileId: String(a.avatarFileId || ''),
+    avatarColor: String(a.avatarColor || '')
+  }
+}
+
 /** 取全表。化妆师是个位数量级，一次 100 条足够（真机单次 get 上限也是 100） */
 async function fetchAll() {
   const res = await db.collection('artists').limit(100).get()
@@ -81,6 +155,40 @@ exports.main = async (event) => {
       .map(toPublic)
       .sort((a, b) => (a.sort || 0) - (b.sort || 0))
     return { code: 0, artists: list }
+  }
+
+  // 以下动作一律仅店长。list 是唯一公开的动作，已在上面返回
+  if (!await isBoss(OPENID)) return { code: -1, msg: '仅店长可管理化妆师' }
+
+  if (action === 'save') {
+    const input = event.artist
+    const err = validateArtist(input)
+    if (err) return { code: -1, msg: err }
+
+    const rows = await fetchAll()
+    const data = normalize(input)
+    data.updatedAt = new Date().toISOString()
+    data.updatedBy = OPENID
+
+    const rawId = input.artistId
+    const artistId = (rawId === undefined || rawId === null || rawId === '') ? null : Number(rawId)
+    if (artistId !== null) {
+      if (!Number.isInteger(artistId) || artistId <= 0) return { code: -1, msg: '化妆师参数非法' }
+      const doc = rows.find(d => d.artistId === artistId)
+      // 改不存在的人要拒。静默新建会让打错的 id 变成一条对不上号的幽灵记录
+      if (!doc) return { code: -1, msg: '化妆师不存在' }
+      await db.collection('artists').doc(doc._id).update({ data: data })
+      return { code: 0, artistId: artistId, created: false }
+    }
+
+    // 新增：id 取 max+1。停用的人仍占号——回收 id 会让新人继承前任的历史排班
+    const maxId = rows.reduce((m, d) => Math.max(m, Number(d.artistId) || 0), 0)
+    const maxSort = rows.reduce((m, d) => Math.max(m, Number(d.sort) || 0), 0)
+    data.artistId = maxId + 1
+    data.sort = maxSort + 1
+    data.active = true
+    await db.collection('artists').add({ data: data })
+    return { code: 0, artistId: data.artistId, created: true }
   }
 
   return { code: -1, msg: '未知操作：' + action }

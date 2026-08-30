@@ -47,7 +47,8 @@ function getStatusText(status) {
     pending: '待确认',
     confirmed: '已确认',
     completed: '已完成',
-    cancelled: '已取消'
+    cancelled: '已取消',
+    no_show: '未到店'
   };
   return map[status] || '未知';
 }
@@ -58,7 +59,8 @@ function getStatusColor(status) {
     pending: '#A87F3D',
     confirmed: '#1890FF',
     completed: '#52C41A',
-    cancelled: '#A89C8D'
+    cancelled: '#A89C8D',
+    no_show: '#C0654A'      // 偏红的焦糖色：不是错误，但要显眼（定金归店里了）
   };
   return map[status] || '#A89C8D';
 }

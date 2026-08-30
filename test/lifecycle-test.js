@@ -4021,6 +4021,180 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试61: 拒单 与 标记未到店（2026-08-30 用户拍板）=====
+  // 拒单：pending → cancelled，定金**全额退**（顾客没做错任何事，不退不合理）
+  // 未到店：confirmed → no_show，定金**不退归店里**（这正是定金存在的意义），
+  //         但老板可以走现有的手动退定金口子（用户拍板 D：留）
+  console.log('\n测试61: 拒单与未到店');
+  {
+    const M61 = require('module');
+    const o61 = M61._resolveFilename;
+    M61._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o61.call(this, request, ...rest);
+    };
+    const sdk61 = require('./wx-server-sdk-stub.js');
+    delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+    const ub61 = require('../cloudfunctions/updateBooking/index.js');
+    M61._resolveFilename = o61;
+
+    const st61 = sdk61.__state;
+    sdk61.__createCollection('bookings');
+    st61.collections.users = [{ _id: 'ur1', openid: 'o-boss', role: 'boss' }];
+    st61.callFunctionHandler = () => Promise.resolve({ result: { code: 0, refunded: true } });
+
+    let seq = 0;
+    const mkOrder = (over) => {
+      const id = 'BK-R' + (++seq);
+      const o = Object.assign({
+        // 🔴 _id 必须给：云函数按 doc(order._id).update() 落库，
+        //    不给的话桩里 doc(undefined) 会命中第一条没 _id 的记录，
+        //    更新全打歪（我第一版就是这么错的，表现是「第一条成功、后面全不生效」）
+        _id: 'doc-R' + seq,
+        id: id, _openid: 'o-cust-r', status: 'pending',
+        services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+        totalAmount: 88, totalDuration: 60, totalSlotCount: 2,
+        artistId: 1, artistName: '涵涵', date: '2099-12-30', dateLabel: '12月30日',
+        startTime: '10:00', endTime: '11:00',
+        deposit: 50, depositStatus: 'paid', payMode: 'simulate',
+        refundRecord: null, createdAt: new Date().toISOString()
+      }, over);
+      st61.collections.bookings.push(o);
+      return o;
+    };
+    const find = (id) => st61.collections.bookings.find(b => b.id === id);
+
+    // --- 拒单：只有老板能拒 ---
+    st61.openid = 'o-cust-r';
+    let o = mkOrder({});
+    let r = await ub61.main({ id: o.id, action: 'reject', reason: '当天有事' });
+    assertTrue('顾客不能拒单', r.code === -1, JSON.stringify(r));
+
+    st61.openid = 'o-boss';
+    r = await ub61.main({ id: o.id, action: 'reject', reason: '当天有事' });
+    assertTrue('老板拒单成功', r.code === 0, JSON.stringify(r));
+    assertTrue('拒单后状态是已取消', find(o.id).status === 'cancelled', find(o.id).status);
+    assertTrue('🔴 拒单定金全额退（顾客没做错任何事）',
+      find(o.id).depositStatus === 'refunded', find(o.id).depositStatus);
+    assertTrue('拒单记了原因', /当天有事/.test(find(o.id).cancelReason || ''), find(o.id).cancelReason);
+    assertTrue('拒单标记了是被拒的（跟顾客自己取消要能区分）',
+      find(o.id).rejectedBy === 'o-boss', JSON.stringify(find(o.id).rejectedBy));
+
+    // 🔴 临期也要全额退——拒单是店家的原因，2 小时规则不适用
+    const soon = new Date(Date.now() + 30 * 60000);
+    const pad = (n) => String(n).padStart(2, '0');
+    o = mkOrder({ date: soon.toISOString().slice(0, 10),
+      startTime: pad(soon.getHours()) + ':' + pad(soon.getMinutes() < 30 ? 0 : 30) });
+    r = await ub61.main({ id: o.id, action: 'reject', reason: '临时有事' });
+    assertTrue('临期拒单也全额退（2 小时规则只管顾客取消）',
+      r.code === 0 && find(o.id).depositStatus === 'refunded', find(o.id).depositStatus);
+
+    // 只有待确认的能拒
+    o = mkOrder({ status: 'confirmed' });
+    assertTrue('已确认的单不能拒（要取消走取消）',
+      (await ub61.main({ id: o.id, action: 'reject' })).code === -1, '未拦');
+    o = mkOrder({ status: 'unpaid' });
+    assertTrue('待支付的单不能拒', (await ub61.main({ id: o.id, action: 'reject' })).code === -1, '未拦');
+
+    // --- 标记未到店 ---
+    st61.openid = 'o-cust-r';
+    o = mkOrder({ status: 'confirmed' });
+    assertTrue('顾客不能标记未到店',
+      (await ub61.main({ id: o.id, action: 'noShow' })).code === -1, '未拦');
+
+    st61.openid = 'o-boss';
+    r = await ub61.main({ id: o.id, action: 'noShow' });
+    assertTrue('老板标记未到店成功', r.code === 0, JSON.stringify(r));
+    assertTrue('状态变 no_show', find(o.id).status === 'no_show', find(o.id).status);
+    assertTrue('🔴 定金不退，归店里（这正是定金的意义）',
+      find(o.id).depositStatus === 'paid', find(o.id).depositStatus);
+
+    // 只有已确认的能标未到店
+    o = mkOrder({ status: 'pending' });
+    assertTrue('待确认的单不能标未到店',
+      (await ub61.main({ id: o.id, action: 'noShow' })).code === -1, '未拦');
+    o = mkOrder({ status: 'completed' });
+    assertTrue('已完成的单不能标未到店',
+      (await ub61.main({ id: o.id, action: 'noShow' })).code === -1, '未拦');
+
+    // --- D：未到店后老板仍可手动退定金 ---
+    o = mkOrder({ status: 'confirmed' });
+    await ub61.main({ id: o.id, action: 'noShow' });
+    r = await ub61.main({ id: o.id, action: 'refund' });
+    assertTrue('未到店后老板仍可手动退定金（用户拍板 D：留这个口子）',
+      r.code === 0 && find(o.id).depositStatus === 'refunded',
+      JSON.stringify({ code: r.code, ds: find(o.id).depositStatus, msg: r.msg }));
+
+    // --- no_show 不占档期 ---
+    {
+      const fs61 = require('fs');
+      const cb = fs61.readFileSync(__dirname + '/../cloudfunctions/createBooking/index.js', 'utf8');
+      const m = cb.match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+      assertTrue('no_show 不在占档期的状态里（人没来，档期该放出来）',
+        !!m && m[1].indexOf('no_show') < 0, m ? m[1] : '找不到');
+    }
+
+    // --- 状态文案要有 ---
+    assertTrue('未到店有状态文案', util.getStatusText('no_show') === '未到店',
+      util.getStatusText('no_show'));
+    assertTrue('未到店有状态颜色', /^#/.test(util.getStatusColor('no_show') || ''),
+      util.getStatusColor('no_show'));
+  }
+  console.log('');
+
+  // ===== 测试62: 拒单/未到店 的页面接线 =====
+  console.log('\n测试62: 拒单与未到店的页面接线');
+  {
+    const fs62 = require('fs');
+    const rd62 = (f) => fs62.readFileSync(__dirname + '/../' + f, 'utf8');
+    const oj = rd62('pages/orders/orders.js');
+    const ow = rd62('pages/orders/orders.wxml');
+
+    assertTrue('订单页有「未到店」筛选 tab', /no_show/.test(oj), '筛不出未到店的单');
+    assertTrue('老板在待确认单上能拒单', /onRejectOrder/.test(oj) && /onRejectOrder/.test(ow), '缺拒单入口');
+    assertTrue('老板在已确认单上能标未到店', /onNoShow/.test(oj) && /onNoShow/.test(ow), '缺未到店入口');
+    assertTrue('拒单按钮只对老板显示',
+      /wx:if="\{\{item\.status === 'pending' && isBoss\}\}"[\s\S]{0,200}onRejectOrder/.test(ow),
+      '顾客也能看到拒单按钮');
+    assertTrue('未到店按钮只对老板显示',
+      /wx:if="\{\{item\.status === 'confirmed' && isBoss\}\}"[\s\S]{0,200}onNoShow/.test(ow),
+      '顾客也能看到未到店按钮');
+    assertTrue('未到店的单老板仍能退定金（用户拍板 D）',
+      /item\.status === 'no_show'[\s\S]{0,160}onRefundDeposit/.test(ow)
+      || /onRefundDeposit[\s\S]{0,160}no_show/.test(ow), '未到店后退不了定金');
+
+    // 两个都是不可逆操作，必须二次确认
+    assertTrue('拒单要二次确认', /onRejectOrder\(\)?[\s\S]{0,600}showModal/.test(oj), '点一下就拒了');
+    assertTrue('标未到店要二次确认', /onNoShow\(\)?[\s\S]{0,600}showModal/.test(oj), '点一下就标了');
+
+    // 页面逻辑
+    const prev62 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+    app.globalData.bookings = [
+      { id: 'N1', status: 'pending', services: [{ id: 9, name: '日常淡妆', price: 88 }],
+        serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, deposit: 50, balanceDue: 38,
+        artistName: '涵涵', date: '2099-12-30', dateLabel: '12月30日', startTime: '10:00', endTime: '11:00',
+        depositStatus: 'paid', customerName: '小王', _openid: 'o-a' },
+      { id: 'N2', status: 'no_show', services: [{ id: 9, name: '日常淡妆', price: 88 }],
+        serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, deposit: 50, balanceDue: 38,
+        artistName: '小敏', date: '2099-12-29', dateLabel: '12月29日', startTime: '10:00', endTime: '11:00',
+        depositStatus: 'paid', customerName: '小李', _openid: 'o-b' }
+    ];
+    const pageN = requirePage('../pages/orders/orders.js');
+    pageN.onShow();
+    assertTrue('未到店的单能筛出来',
+      pageN.buildBookingList('no_show').bookings.length === 1,
+      'got ' + pageN.buildBookingList('no_show').bookings.length);
+    assertTrue('未到店有正确文案',
+      pageN.buildBookingList('no_show').bookings[0].statusText === '未到店',
+      pageN.buildBookingList('no_show').bookings[0].statusText);
+
+    app.globalData.bookings = [];
+    config.dataMode = prev62;
+  }
+  console.log('');
+
   // ===== 测试60: 老板身份以服务端为准（2026-08-30 用户拍板）=====
   // 原来端上只看本机 storage，任何人在「我的」点两下就能切成老板模式、
   // 把门店管理入口露出来（写操作被云函数拦着，但入口看得见）。

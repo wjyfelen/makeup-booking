@@ -251,12 +251,48 @@ exports.main = async (event) => {
     patch.cancelBy = by
     patch.cancelReason = String(reason || (by === 'boss' ? '老板取消' : '顾客取消')).slice(0, 100)
 
+  } else if (action === 'reject') {
+    // 拒单：老板不接这一单。
+    // 🔴 定金**全额退**，不走 2 小时规则 —— 那条规则是约束顾客临期反悔的，
+    //    拒单是店家的原因，顾客没做错任何事，临期拒单同样得全额退。
+    if (!boss) return { code: -1, msg: '仅老板可拒单' }
+    if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可拒单' }
+    if (order.depositStatus === 'paid') {
+      // 先退款成功再落终态；退款失败订单保持原状，档期不释放（同 cancel 的口径）
+      try {
+        Object.assign(patch, await doRefund(order, 'boss'))
+      } catch (e) {
+        return { code: -1, msg: e.message || '退款失败，订单未拒绝' }
+      }
+    }
+    patch.status = 'cancelled'
+    patch.cancelBy = 'boss'
+    patch.rejectedBy = OPENID          // 与「顾客自己取消」「老板取消」区分开，事后能查
+    patch.cancelReason = String(reason || '店家无法接单').slice(0, 100)
+
+  } else if (action === 'noShow') {
+    // 标记未到店：顾客没来。
+    // 🔴 定金**不退，归店里** —— 这正是定金存在的意义。
+    //    但老板可以事后走 refund 手动退（熟客、天气原因这些她自己判断，
+    //    2026-08-30 用户拍板 D：留这个口子）。
+    if (!boss) return { code: -1, msg: '仅老板可标记未到店' }
+    if (order.status !== 'confirmed') return { code: -1, msg: '仅已确认订单可标记未到店' }
+    patch.status = 'no_show'
+    patch.noShowAt = new Date().toISOString()
+    patch.noShowBy = OPENID
+    // depositStatus 保持 paid：钱在店里，没有退款动作
+
   } else if (action === 'refund') {
     if (!boss) return { code: -1, msg: '仅老板可手动退定金' }
     if (order.depositStatus === 'refunded') return { code: -1, msg: '定金已退还，请勿重复操作' }
     if (order.depositStatus === 'refunding') return { code: -1, msg: '退款处理中，请勿重复操作' }
-    if (order.status !== 'cancelled' || order.depositStatus !== 'unrefunded') {
-      return { code: -1, msg: '仅已取消且定金未退的订单可手动退定金' }
+    // no_show 也允许手动退：定金默认归店里，但熟客/天气这些让老板自己判断
+    // （2026-08-30 用户拍板 D）。已取消的要求 unrefunded；未到店的是 paid。
+    const canRefundHere =
+      (order.status === 'cancelled' && order.depositStatus === 'unrefunded') ||
+      (order.status === 'no_show' && order.depositStatus === 'paid')
+    if (!canRefundHere) {
+      return { code: -1, msg: '仅已取消未退款、或已标记未到店的订单可手动退定金' }
     }
     try {
       Object.assign(patch, await doRefund(order, 'boss'))

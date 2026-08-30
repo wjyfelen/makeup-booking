@@ -16,7 +16,8 @@ Page({
       { key: 'pending', label: '待确认' },
       { key: 'confirmed', label: '已确认' },
       { key: 'completed', label: '已完成' },
-      { key: 'cancelled', label: '已取消' }
+      { key: 'cancelled', label: '已取消' },
+      { key: 'no_show', label: '未到店' }
     ]
   },
 
@@ -149,6 +150,41 @@ Page({
         app.acceptOrder(id)
           .then(() => { util.showToast('已接单', 'success'); this.loadBookings(); })
           .catch((err) => util.showToast(err.message || '接单失败'));
+      }
+    });
+  },
+
+  /** 老板：拒单。定金全额退，所以文案要把这句说清楚，免得老板以为定金还留着 */
+  onRejectOrder(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      // 🔴 标题 4 字上限（commit 6d4c758）
+      title: '拒单',
+      content: '拒绝这一单？定金会全额退还给顾客。',
+      confirmText: '确认拒单',
+      confirmColor: '#A2664A',
+      success: (res) => {
+        if (!res.confirm) return;
+        app.rejectOrder(id)
+          .then(() => { util.showToast('已拒单，定金已退', 'success'); this.loadBookings(); })
+          .catch((err) => util.showToast(err.message || '拒单失败'));
+      }
+    });
+  },
+
+  /** 老板：标记未到店。定金不退，这是不可逆的，文案要说明白 */
+  onNoShow(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({
+      title: '未到店',
+      content: '标记顾客未到店？定金不退还，之后仍可手动退。',
+      confirmText: '确认',
+      confirmColor: '#A2664A',
+      success: (res) => {
+        if (!res.confirm) return;
+        app.markNoShow(id)
+          .then(() => { util.showToast('已标记未到店', 'success'); this.loadBookings(); })
+          .catch((err) => util.showToast(err.message || '操作失败'));
       }
     });
   },

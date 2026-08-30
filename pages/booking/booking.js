@@ -71,6 +71,7 @@ Page({
     autoAssigned: false,     // 本次化妆师是否由「任意化妆师」自动分配
     // 步骤4：备注
     remark: '',
+    customerName: '',        // 顾客称呼，老板订单页靠它认人
     // 定金制
     // 预收金额随所选项目重算（低价项目全额预收，见 util.calcDeposit）；
     // 未选项目时先摆定金上限，选完立刻被 buildSelection 覆盖
@@ -87,6 +88,8 @@ Page({
     const first = dates[0] || {};
     const initial = {
       dates: dates,
+      // 带出上次填的称呼，回头客不用每次重填
+      customerName: wx.getStorageSync('customerName') || '',
       selectedDateIdx: 0,
       // 默认选中第一天（今天）时必须同步 selectedDateLabel，
       // 否则用户不点日期就下一步，确认页只显示时间、没有日期。
@@ -408,6 +411,14 @@ Page({
   // ===== 步骤4：备注 =====
   onRemarkInput(e) { this.setData({ remark: e.detail.value }); },
 
+  /**
+   * 顾客称呼。
+   * 🔴 用微信昵称输入框（type="nickname"）而不是 wx.getUserProfile ——
+   * 后者 2022 年已被回收，现在只返「微信用户」+ 灰头像，存进订单等于没存。
+   * 昵称输入框让顾客一键带出自己的昵称，也能自己改（2026-08-30 用户口径：先做昵称，别搞复杂）。
+   */
+  onCustomerNameInput(e) { this.setData({ customerName: e.detail.value }); },
+
   // ===== 步骤控制（三步）=====
   goStep(n) {
     this.setData({ step: n });
@@ -435,7 +446,10 @@ Page({
   submitOrder() {
     // 授权请求必须贴着点击手势（见 askSubscribe 注释），放在本函数最前面
     this.askSubscribe();
-    const { selectedServices, selectedArtistId, selectedTime, endTime, remark } = this.data;
+    const { selectedServices, selectedArtistId, selectedTime, endTime, remark, customerName } = this.data;
+    // 记住这次填的称呼，下次进来直接带出（回头客免填）
+    const cname = String(customerName || '').trim();
+    if (cname) wx.setStorageSync('customerName', cname);
     if (!selectedServices || selectedServices.length === 0) { util.showToast('预约信息不完整，请返回重选'); return; }
     const artist = mock.getArtists().find(a => a.id === selectedArtistId);
     if (!artist) { util.showToast('请选择化妆师'); return; }
@@ -457,7 +471,8 @@ Page({
       dateLabel: date.month + '月' + date.day + '日 ' + date.weekDay,
       startTime: selectedTime,
       endTime: endTime,
-      remark: remark.trim()
+      remark: remark.trim(),
+      customerName: String(customerName || '').trim()
     };
 
     util.showLoading('正在锁定档期...');

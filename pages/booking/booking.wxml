@@ -113,6 +113,15 @@
   </view>
 
   <view class="step-content anim-in" wx:if="{{step === 3}}">
+    <view class="section-tip">怎么称呼您</view>
+    <view class="remark-card">
+      <!-- type="nickname"：微信昵称输入框，点一下能一键带出自己的昵称，也能改。
+           不用 wx.getUserProfile —— 那个接口 2022 年已被回收，只返「微信用户」 -->
+      <input class="customer-input" type="nickname" value="{{customerName}}"
+             bindinput="onCustomerNameInput" maxlength="20"
+             placeholder="填个称呼，方便店里认出您" />
+    </view>
+
     <view class="section-tip">备注（选填，如妆面风格、特殊需求）</view>
     <view class="remark-card">
       <textarea class="remark-input" placeholder="例如：烟熏妆 / 领证妆 / 到店 / 上门 / 自带睫毛（注明款式）..." value="{{remark}}" bindinput="onRemarkInput" maxlength="200" />

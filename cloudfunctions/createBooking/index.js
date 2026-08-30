@@ -3,7 +3,7 @@
 //   1. 订单号服务端生成，客户端不可指定
 //   2. 金额/时长/占格按服务端价目表（services-data.js）计算，不信任端上传参
 // 调用：wx.cloud.callFunction({ name: 'createBooking', data: {
-//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark } })
+//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } })
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
 const SERVICES = require('./services-data.js')
@@ -66,7 +66,7 @@ function validateServiceIds(ids) {
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
-  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark } = event || {}
+  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } = event || {}
 
   const idErr = validateServiceIds(serviceIds)
   if (idErr) return { code: -1, msg: idErr }
@@ -173,6 +173,10 @@ exports.main = async (event) => {
     startTime: minutesToSlot(startMin),
     endTime: minutesToSlot(endMin),
     remark: String(remark || '').slice(0, 200),
+    // 顾客怎么称呼。老板订单页要靠它认人——只存 _openid 的话，
+    // 一屏订单全是「化妆师：涵涵」，她根本不知道哪张是谁的（2026-08-30 用户报障）。
+    // 选填：不能因为没填称呼就把生意拦下来。
+    customerName: String(customerName || '').trim().slice(0, 20),
     deposit: calcDeposit(totalAmount),
     depositStatus: 'unpaid',
     amount: totalAmount,

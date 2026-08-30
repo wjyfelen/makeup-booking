@@ -1,6 +1,7 @@
-// pages/manage/manage.js - 管理（老板专属 tab）
+// pages/manage/manage.js - 门店管理（老板专属二级页，从「我的」进）
 //
 // 老板本身也是化妆师，顾客那套入口她一样在用；这一页只放**比顾客多出来**的经营功能。
+// 2026-08-30 用户拍板：不占底部 tab，收到「我的 → 门店管理」下面。
 // 「我的」页里那几个菜单项保留不删——从哪进都行，不强迫她改习惯。
 const app = getApp();
 const util = require('../../utils/util.js');
@@ -15,11 +16,6 @@ Page({
   onShow() {
     const isBoss = app.isBoss();
     this.setData({ isBoss: isBoss, entries: this.buildEntries() });
-    // tabBar 选中态按路径同步：「管理」在老板模式是第 4 个，写死下标会错位
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().refresh();
-      this.getTabBar().setActive('/pages/manage/manage');
-    }
   },
 
   buildEntries() {

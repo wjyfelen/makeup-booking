@@ -2,7 +2,8 @@
 // 调用：
 //   { action: 'list', includeDisabled }        list 公开——顾客端要靠它画项目列表；
 //                                              includeDisabled 仅对店长生效
-//   { action: 'save', service }                仅店长：带 serviceId 改，不带即新增
+//   { action: 'save', service }                仅店长：带 serviceId 改，不带即新增。
+//                                              改已有项目时，时长/分类不传就不动、传了才生效
 //   { action: 'setEnabled', serviceId, enabled } 仅店长：上下架（不物理删）
 //
 // 🔴 集合权限必须设「所有用户不可读写」：项目价格是钱的事，
@@ -74,8 +75,14 @@ function checkList(v, label) {
 }
 
 /**
- * 校验。`existing` 非空表示改已有项目——此时时长与分类不许变
- * （它们决定占格数与归类，改了要重算已排档期，本期范围外，见方案 §1）。
+ * 校验。
+ * 🔴 时长与分类**允许改**（2026-08-30 用户拍板放开）。
+ *    我最初以为改时长会重算已排的档期所以砍掉了，核实后发现判断有误：
+ *    cloudfunctions/createBooking/index.js 的撞单检测用的是订单里存的
+ *    `b.totalSlotCount` 快照，不是现查项目表 —— 改时长动不到已有订单，只影响新单。
+ *    唯一副作用：顾客正开着预约页时改，他那次下单可能被服务端拒（重进即可），
+ *    与「下架」本来就有的特性一致。
+ * `existing` 非空表示改已有项目：时长/分类**不传就不动**，传了才校验并生效。
  */
 function validate(s, existing) {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return '参数非法'
@@ -102,29 +109,23 @@ function validate(s, existing) {
   const duration = Number(s.duration)
   const categoryId = Number(s.categoryId)
 
-  if (existing) {
-    // 🔴 传了且与原值不同才算「改」；传原值不算，前端回填整个表单是常态。
-    //    null 要和 undefined 同等对待——JSON 序列化会把 undefined 变成 null 或丢掉键，
-    //    只判 undefined 的话，传 null 的调用方会被误判成「要改时长」（2026-08-30 真机实测踩到）
-    const sentDuration = s.duration !== undefined && s.duration !== null;
-    const sentCategory = s.categoryId !== undefined && s.categoryId !== null;
-    if (sentDuration && duration !== Number(existing.duration)) {
-      return '不支持修改已有项目的时长（它决定占几格档期）。要改请停用这个项目、另外新增一个'
-    }
-    if (sentCategory && categoryId !== Number(existing.categoryId)) {
-      return '不支持修改已有项目的分类。要改请停用这个项目、另外新增一个'
-    }
-    return null
-  }
+  // null 与 undefined 同等对待——JSON 序列化会把 undefined 变成 null 或丢掉键，
+  // 只判 undefined 的话传 null 的调用方会被误判（2026-08-30 真机实测踩到）
+  const sentDuration = s.duration !== undefined && s.duration !== null
+  const sentCategory = s.categoryId !== undefined && s.categoryId !== null
 
-  // 新增：时长与分类必填且要合法。新项目没有历史订单与档期，填时长是零风险的
-  if (!Number.isInteger(duration) || duration <= 0 || duration > LIMITS.durationMax) {
-    return '时长需为 1~' + LIMITS.durationMax + ' 的整数（分钟）'
+  // 改已有项目时不传 = 不动它们（端上只改个名字是常态）；新增时必填
+  if (sentDuration || !existing) {
+    if (!Number.isInteger(duration) || duration <= 0 || duration > LIMITS.durationMax) {
+      return '时长需为 1~' + LIMITS.durationMax + ' 的整数（分钟）'
+    }
+    if (duration % SLOT_MINUTES !== 0) {
+      return '时长必须是 ' + SLOT_MINUTES + ' 分钟的整数倍（它决定占几格档期）'
+    }
   }
-  if (duration % SLOT_MINUTES !== 0) {
-    return '时长必须是 ' + SLOT_MINUTES + ' 分钟的整数倍（它决定占几格档期）'
+  if (sentCategory || !existing) {
+    if (VALID_CATEGORY_IDS.indexOf(categoryId) < 0) return '分类不存在'
   }
-  if (VALID_CATEGORY_IDS.indexOf(categoryId) < 0) return '分类不存在'
   return null
 }
 
@@ -181,6 +182,14 @@ exports.main = async (event) => {
     data.updatedBy = OPENID
 
     if (existing) {
+      // 传了才动：时长变了 slotCount 要跟着重算（它决定占几格档期，不接受端上传参）
+      if (input.duration !== undefined && input.duration !== null) {
+        data.duration = Number(input.duration)
+        data.slotCount = Math.max(1, Math.ceil(data.duration / SLOT_MINUTES))
+      }
+      if (input.categoryId !== undefined && input.categoryId !== null) {
+        data.categoryId = Number(input.categoryId)
+      }
       // 🔴 先写改价流水再改价：反过来的话写流水失败就丢了记录，
       //    而价格是钱的事，出纠纷要查得到谁什么时候改的（2026-08-30 用户拍板）
       if (data.price !== Number(existing.price)) {

@@ -3983,6 +3983,44 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试59: 云数据回来后要重渲染（价格尤其不能停在种子值）=====
+  // 🔴 2026-08-30 性能自检时发现：首页 onShow 只等 loadArtists 不等 loadServices，
+  // 冷启动那 2~3.5s 里页面用的是代码里的种子价格，云端回来也不重渲染 ——
+  // 老板改过价的话，顾客会一直看到旧价直到下次进页面。价格不一致是最不该出的问题。
+  console.log('\n测试59: 云数据回来后重渲染');
+  {
+    const fs59 = require('fs');
+    const rd59 = (f) => fs59.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    const idx59 = rd59('pages/index/index.js');
+    const iShow = idx59.indexOf('onShow() {');
+    const idxShow = idx59.slice(iShow, iShow + 700);
+    assertTrue('首页 onShow 等项目表回来后重渲染',
+      /loadServices\(\)/.test(idxShow) && /loadData\(\)/.test(idxShow),
+      '项目表（含价格）回来后不重渲染，顾客会看到种子价');
+    assertTrue('首页 onShow 也等化妆师', /loadArtists\(\)/.test(idxShow), '化妆师回来后不重渲染');
+    assertTrue('首页 onShow 先用缓存渲染（不干等云函数）',
+      idxShow.indexOf('this.loadData();') < idxShow.indexOf('loadServices()'),
+      '渲染在 then 里 = 冷启动白屏');
+
+    const svc59 = rd59('pages/services/services.js');
+    const sShow = svc59.slice(svc59.indexOf('onShow() {'), svc59.indexOf('onShow() {') + 600);
+    assertTrue('服务页 onShow 等项目表回来后重渲染',
+      /loadServices\(\)/.test(sShow) && /reloadServices\(\)/.test(sShow),
+      '同上：这页也会停在种子价');
+    assertTrue('服务页有 reloadServices', /^  reloadServices\(\) \{/m.test(svc59), '缺方法');
+
+    // 排序逻辑只能有一份
+    assertTrue('排序抽成了共用函数（onSortChange 与 reloadServices 不各写一份）',
+      /^  applySort\(list, sortBy\) \{/m.test(svc59), '排序口径会走散');
+
+    // 用非强制版：别每次进页面都打云函数
+    assertTrue('首页用非强制 loadServices（强制版=每次进页面打一次云函数）',
+      !/loadServices\(true\)/.test(idxShow), '用了强制版');
+    assertTrue('服务页用非强制 loadServices', !/loadServices\(true\)/.test(sShow), '用了强制版');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

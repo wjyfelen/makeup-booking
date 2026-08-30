@@ -4489,9 +4489,17 @@ async function main() {
     const fs67 = require('fs');
     const oj = fs67.readFileSync(__dirname + '/../pages/orders/orders.js', 'utf8');
     const ow = fs67.readFileSync(__dirname + '/../pages/orders/orders.wxml', 'utf8');
-    assertTrue('订单页有化妆师筛选', /artistFilter/.test(oj) && /artistFilter/.test(ow), '缺筛选');
+    assertTrue('订单页有化妆师筛选', /artistFilter/.test(oj) && /artistIndex/.test(ow), '缺筛选');
     assertTrue('化妆师筛选只对老板显示',
-      /wx:if="\{\{isBoss[^}]*\}\}"[\s\S]{0,300}artistFilter/.test(ow), '顾客也看到了这行筛选');
+      /<picker class="filter-bar" wx:if="\{\{isBoss/.test(ow), '顾客也看到了这行筛选');
+    // 🔴 用下拉，不要第二排横滑胶囊——两行同样的标签视觉重量一样，
+    //    第二行成了噪音，化妆师多了还会更糟（2026-08-30 用户看到真机截图后打回）
+    assertTrue('化妆师筛选是下拉框，不是平铺的第二排胶囊',
+      // 注意别用 [^>]*：wx:if 里的「> 2」会把它截断
+      /<picker[\s\S]{0,200}?range="\{\{artistOptions\}\}"/.test(ow) && !/artist-bar/.test(ow),
+      '又退回横滑胶囊了');
+    assertTrue('picker 只给下标，转 id 后走同一套筛选逻辑（事件适配与业务逻辑分开）',
+      /onArtistPickerChange/.test(oj) && /onArtistFilterChange\(\{ currentTarget/.test(oj), '逻辑写重了');
 
     const prev67 = config.dataMode;
     config.dataMode = 'local';

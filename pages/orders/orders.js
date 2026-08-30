@@ -23,7 +23,8 @@ Page({
     // 按化妆师筛（仅老板）。0 = 全部。涵涵要回答「今天我自己做哪几单」，
     // 原来只能在全店订单里一条条翻（2026-08-30 用户提出）
     artistFilter: 0,
-    artistOptions: []
+    artistOptions: [],
+    artistIndex: 0
   },
 
   // 角色与订单列表合并为一次 setData
@@ -122,16 +123,26 @@ Page({
       seen.push({ id: id, name: b.artistName || ('化妆师 ' + id), count: 1 });
     });
     seen.sort((a, b) => b.count - a.count);
-    return [{ id: 0, name: '全部', count: (all || []).length }].concat(seen);
+    // pickerLabel 给下拉里显示（picker 的 range-key 只认一个字段，拼好带上单数）
+    return [{ id: 0, name: '全部化妆师', count: (all || []).length }].concat(seen)
+      .map(o => Object.assign({}, o, { pickerLabel: o.name + '（' + o.count + ' 单）' }));
+  },
+
+  /** picker 只给出下标，转成 id 后交给同一套筛选逻辑——事件适配与业务逻辑分开 */
+  onArtistPickerChange(e) {
+    const i = Number(e.detail.value) || 0;
+    const opt = (this.data.artistOptions || [])[i];
+    if (!opt) return;
+    this.onArtistFilterChange({ currentTarget: { dataset: { id: opt.id } } });
   },
 
   /** 切换化妆师筛选。状态筛选保持不动（两个维度独立） */
   onArtistFilterChange(e) {
     const id = Number(e.currentTarget.dataset.id) || 0;
-    this.setData(Object.assign({ artistFilter: id }, (() => {
-      this.data.artistFilter = id;   // buildBookingList 读的是 this.data，先就位
-      return this.buildBookingList(this.data.activeTab);
-    })()));
+    this.data.artistFilter = id;   // buildBookingList 读的是 this.data，先就位
+    const patch = this.buildBookingList(this.data.activeTab);
+    const idx = Math.max(0, (patch.artistOptions || []).findIndex(o => Number(o.id) === id));
+    this.setData(Object.assign({ artistFilter: id, artistIndex: idx }, patch));
   },
 
   // 顾客：支付定金（待支付 → 已支付待确认，PRD 3.6）

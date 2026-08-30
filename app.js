@@ -547,6 +547,47 @@ App({
   },
 
   // 老板取消订单（PRD 5.5：老板亦有取消权限，按规则退定金）
+  /**
+   * 拒单：老板不接这一单。定金**全额退**，不走 2 小时规则——
+   * 那条规则约束的是顾客临期反悔，拒单是店家的原因（2026-08-30 用户拍板）。
+   */
+  rejectOrder(id, reason) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'reject', reason: reason })
+        .then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (item.status !== 'pending') return Promise.reject(new Error('仅待确认订单可拒单'));
+    item.status = 'cancelled';
+    item.cancelBy = 'boss';
+    item.cancelReason = reason || '店家无法接单';
+    if (item.depositStatus === 'paid') {
+      item.depositStatus = 'refunded';
+      item.refundRecord = { amount: item.deposit, time: new Date().toISOString(), by: 'boss', mock: true };
+    }
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /**
+   * 标记未到店：顾客没来。定金**不退归店里**（定金存在的意义），
+   * 但老板可以事后走 refundDeposit 手动退（用户拍板 D：留这个口子）。
+   */
+  markNoShow(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'noShow' })
+        .then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (item.status !== 'confirmed') return Promise.reject(new Error('仅已确认订单可标记未到店'));
+    item.status = 'no_show';
+    item.noShowAt = new Date().toISOString();
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
   bossCancelOrder(id, reason) {
     const item = this.globalData.bookings.find(b => b.id === id);
     if (!item) return Promise.reject(new Error('订单不存在'));

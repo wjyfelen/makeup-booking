@@ -59,6 +59,9 @@
 
         <!-- 老板：待确认 → 接单（PRD 4.4） -->
         <view wx:if="{{item.status === 'pending' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn accept" data-id="{{item.id}}" bindtap="onAcceptOrder">接单</view>
+        <!-- 老板：拒单（定金全额退）与标记未到店（定金不退） -->
+        <view wx:if="{{item.status === 'pending' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn reject" data-id="{{item.id}}" bindtap="onRejectOrder">拒单</view>
+        <view wx:if="{{item.status === 'confirmed' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn noshow" data-id="{{item.id}}" bindtap="onNoShow">未到店</view>
 
         <!-- 顾客：已确认 → 确认完成（PRD 4.1） -->
         <view wx:if="{{item.status === 'confirmed' && !isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn complete" data-id="{{item.id}}" bindtap="onCompleteBooking">完成</view>
@@ -68,6 +71,8 @@
 
         <!-- 老板：已取消且定金未退 → 退定金（金，PRD 5.4） -->
         <view wx:if="{{item.status === 'cancelled' && item.depositStatus === 'unrefunded' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退定金</view>
+        <!-- 未到店的单定金默认归店里，但老板可以自己判断退还（熟客、天气这些） -->
+        <view wx:if="{{item.status === 'no_show' && item.depositStatus === 'paid' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn boss-refund" data-id="{{item.id}}" bindtap="onRefundDeposit">退定金</view>
       </view>
     </view>
 

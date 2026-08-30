@@ -62,6 +62,8 @@
         <!-- 老板：拒单（定金全额退）与标记未到店（定金不退） -->
         <view wx:if="{{item.status === 'pending' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn reject" data-id="{{item.id}}" bindtap="onRejectOrder">拒单</view>
         <view wx:if="{{item.status === 'confirmed' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn noshow" data-id="{{item.id}}" bindtap="onNoShow">未到店</view>
+        <!-- 老板：改派（只换人不动时间）。待确认与已确认都能改 -->
+        <view wx:if="{{(item.status === 'pending' || item.status === 'confirmed') && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn reassign" data-id="{{item.id}}" bindtap="onReassign">改派</view>
 
         <!-- 顾客：已确认 → 确认完成（PRD 4.1） -->
         <view wx:if="{{item.status === 'confirmed' && !isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn complete" data-id="{{item.id}}" bindtap="onCompleteBooking">完成</view>

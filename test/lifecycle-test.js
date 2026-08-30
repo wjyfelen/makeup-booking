@@ -4296,6 +4296,191 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试63: 改派（换化妆师）=====
+  // 老板把某单换给别的化妆师。两道校验都要过：新化妆师**该时段空闲** + **在她排班内**。
+  // 老板自己改的不用重新接单（口径 B：她改就等于她确认了）。
+  console.log('\n测试63: 改派');
+  {
+    const M63 = require('module');
+    const o63 = M63._resolveFilename;
+    M63._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o63.call(this, request, ...rest);
+    };
+    const sdk63 = require('./wx-server-sdk-stub.js');
+    delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+    const ub63 = require('../cloudfunctions/updateBooking/index.js');
+    M63._resolveFilename = o63;
+
+    const st63 = sdk63.__state;
+    sdk63.__createCollection('bookings');
+    sdk63.__createCollection('schedules');
+    st63.collections.bookings.length = 0;
+    st63.collections.schedules.length = 0;
+    st63.collections.users = [{ _id: 'ua63', openid: 'o-boss', role: 'boss' }];
+    st63.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
+
+    let n63 = 0;
+    const mk = (over) => {
+      const o = Object.assign({
+        _id: 'doc63-' + (++n63), id: 'BK-A' + n63, _openid: 'o-cust63', status: 'confirmed',
+        services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+        totalAmount: 88, totalDuration: 60, totalSlotCount: 2,
+        artistId: 1, artistName: '涵涵', artistTitle: '店长',
+        date: '2099-12-30', dateLabel: '12月30日', startTime: '10:00', endTime: '11:00',
+        deposit: 50, depositStatus: 'paid', payMode: 'simulate',
+        refundRecord: null, createdAt: new Date().toISOString()
+      }, over);
+      st63.collections.bookings.push(o);
+      return o;
+    };
+    const find = (id) => st63.collections.bookings.find(b => b.id === id);
+
+    // --- 权限 ---
+    st63.openid = 'o-cust63';
+    let o = mk({});
+    assertTrue('顾客不能改派',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 2 })).code === -1, '未拦');
+
+    // --- 正常改派 ---
+    st63.openid = 'o-boss';
+    let r = await ub63.main({ id: o.id, action: 'reassign', artistId: 2, artistName: '小敏', artistTitle: '高级化妆师' });
+    assertTrue('老板改派成功', r.code === 0, JSON.stringify(r));
+    assertTrue('化妆师换了', find(o.id).artistId === 2, 'got ' + find(o.id).artistId);
+    assertTrue('🔴 名字快照也跟着换（订单卡片显示的是快照）',
+      find(o.id).artistName === '小敏', find(o.id).artistName);
+    assertTrue('头衔快照也换', find(o.id).artistTitle === '高级化妆师', find(o.id).artistTitle);
+    assertTrue('🔴 状态不变（老板改的等于她确认了，不用重新接单）',
+      find(o.id).status === 'confirmed', find(o.id).status);
+    assertTrue('时间不变（改派只换人，不动时间）',
+      find(o.id).startTime === '10:00' && find(o.id).date === '2099-12-30', find(o.id).startTime);
+    assertTrue('留了改派记录（事后要能查是谁改的）',
+      find(o.id).reassignedBy === 'o-boss' && !!find(o.id).reassignedAt, JSON.stringify(find(o.id).reassignedBy));
+    assertTrue('记了原来是谁', find(o.id).reassignedFrom === 1, 'got ' + find(o.id).reassignedFrom);
+
+    // --- 🔴 新化妆师该时段已被占 → 拒 ---
+    const busy = mk({ artistId: 3, artistName: '小伟', startTime: '14:00', endTime: '15:00', status: 'confirmed' });
+    o = mk({ startTime: '14:00', endTime: '15:00' });
+    r = await ub63.main({ id: o.id, action: 'reassign', artistId: 3, artistName: '小伟' });
+    assertTrue('新化妆师该时段已被占时拒绝改派', r.code === -1 && /占|约/.test(r.msg || ''), JSON.stringify(r));
+    assertTrue('拒绝后订单没被改', find(o.id).artistId === 1, 'got ' + find(o.id).artistId);
+
+    // 部分重叠也算冲突
+    const busy2 = mk({ artistId: 4, artistName: '小A', startTime: '16:00', endTime: '17:00', status: 'confirmed' });
+    o = mk({ startTime: '16:30', endTime: '17:30' });
+    assertTrue('时段部分重叠也算冲突',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 4, artistName: '小A' })).code === -1, '未拦');
+
+    // 已取消的单不占档期，可以改派到那个人
+    const cancelled = mk({ artistId: 5, artistName: '小云', startTime: '18:00', endTime: '19:00', status: 'cancelled' });
+    o = mk({ startTime: '18:00', endTime: '19:00' });
+    assertTrue('已取消的单不占档期，能改派过去',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 5, artistName: '小云' })).code === 0, '被误拦');
+
+    // --- 🔴 新化妆师那天没排班 → 拒 ---
+    st63.collections.schedules.push({ _id: 's63', artistId: 6, week: { '0': [], '1': [], '2': [], '3': ['10:00'], '4': [], '5': [], '6': [] } });
+    o = mk({ startTime: '10:00', endTime: '11:00' });   // 2099-12-30 是周三(3)，排班只有 10:00 一格，占 2 格排不下
+    r = await ub63.main({ id: o.id, action: 'reassign', artistId: 6, artistName: '小六' });
+    assertTrue('新化妆师排班放不下时拒绝改派', r.code === -1 && /排班/.test(r.msg || ''), JSON.stringify(r));
+
+    // 排班够就放行
+    st63.collections.schedules[0].week['3'] = ['10:00', '10:30'];
+    o = mk({ startTime: '10:00', endTime: '11:00', artistId: 1 });
+    assertTrue('排班够时改派放行',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 6, artistName: '小六' })).code === 0, '被误拦');
+
+    // --- 状态限制 ---
+    o = mk({ status: 'completed' });
+    assertTrue('已完成的单不能改派',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 2 })).code === -1, '未拦');
+    o = mk({ status: 'cancelled' });
+    assertTrue('已取消的单不能改派',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 2 })).code === -1, '未拦');
+    o = mk({ status: 'no_show' });
+    assertTrue('未到店的单不能改派',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 2 })).code === -1, '未拦');
+
+    // --- 参数 ---
+    o = mk({});
+    assertTrue('改派给同一个人被拒（无意义操作）',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 1 })).code === -1, '未拦');
+    assertTrue('非法 artistId 被拒',
+      (await ub63.main({ id: o.id, action: 'reassign', artistId: 'x' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试64: 改派的口径守护 + 页面接线 =====
+  console.log('\n测试64: 改派守护与页面接线');
+  {
+    const fs64 = require('fs');
+    const rd64 = (f) => fs64.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    // 🔴 三处云函数各存一份档期口径（独立打包没法共享模块），必须逐字一致
+    const pick = (rel) => {
+      const m = rd64('cloudfunctions/' + rel).match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+      return m ? m[1].replace(/[\s'"]/g, '') : null;
+    };
+    const a = pick('createBooking/index.js'), b = pick('updateBooking/index.js'), c = pick('artists/index.js');
+    assertTrue('三处 ACTIVE_STATUSES 逐字一致（改一处要同步另外两处）',
+      a && a === b && b === c, `createBooking=[${a}] updateBooking=[${b}] artists=[${c}]`);
+
+    const ub64 = rd64('cloudfunctions/updateBooking/index.js');
+    const cb64 = rd64('cloudfunctions/createBooking/index.js');
+    const grabNum = (src, name) => {
+      const m = src.match(new RegExp(name + '\\s*=\\s*(\\d+)'));
+      return m ? m[1] : null;
+    };
+    ['SLOT_MINUTES', 'UNPAID_EXPIRE_MINUTES'].forEach((k) => {
+      assertTrue(k + ' 两处一致', grabNum(ub64, k) === grabNum(cb64, k),
+        `updateBooking=${grabNum(ub64, k)} createBooking=${grabNum(cb64, k)}`);
+    });
+
+    // --- 页面接线 ---
+    const oj = rd64('pages/orders/orders.js');
+    const ow = rd64('pages/orders/orders.wxml');
+    assertTrue('订单页有改派入口', /onReassign/.test(oj) && /onReassign/.test(ow), '缺改派入口');
+    assertTrue('改派按钮只对老板显示',
+      /isBoss\}\}"[\s\S]{0,200}onReassign/.test(ow), '顾客也能看到改派按钮');
+    assertTrue('改派要选人（不能点一下就随便换）',
+      /showActionSheet/.test(oj), '缺选人交互');
+    assertTrue('不用 redirectTo/navigateTo 进 tab 页',
+      !/(redirectTo|navigateTo)[^\n]*pages\/(index|services|orders|profile)\//.test(oj), '会静默失败');
+
+    // --- 页面逻辑 ---
+    const prev64 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+    mock.resetArtistCache();
+    app.globalData.bookings = [{
+      id: 'RA1', status: 'confirmed', services: [{ id: 9, name: '日常淡妆', price: 88 }],
+      serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, deposit: 50, balanceDue: 38,
+      artistId: 1, artistName: '涵涵', date: '2099-12-30', dateLabel: '12月30日',
+      startTime: '10:00', endTime: '11:00', depositStatus: 'paid', customerName: '小王', _openid: 'o-a'
+    }];
+    const pageR = requirePage('../pages/orders/orders.js');
+    pageR.onShow();
+
+    const origSheet64 = wx.showActionSheet;
+    const origReassign = app.reassignOrder;
+    let itemList = null, sent = null;
+    wx.showActionSheet = (o) => { itemList = o.itemList; o.success({ tapIndex: 0 }); };
+    app.reassignOrder = (id, a) => { sent = { id, a }; return Promise.resolve({}); };
+    try {
+      await pageR.onReassign({ currentTarget: { dataset: { id: 'RA1' } } });
+      assertTrue('候选人里排除了当前这位（改派给自己没意义）',
+        itemList && itemList.every(t => t.indexOf('涵涵') < 0), JSON.stringify(itemList));
+      assertTrue('候选人来自在职化妆师', itemList && itemList.length === mock.getArtists().length - 1,
+        '候选 ' + (itemList || []).length + ' 位，在职 ' + mock.getArtists().length + ' 位');
+      assertTrue('选中后带上了新化妆师的 id 与名字',
+        sent && sent.a && sent.a.artistId > 0 && !!sent.a.artistName, JSON.stringify(sent));
+      assertTrue('不会改派给原来那位', sent && sent.a.artistId !== 1, JSON.stringify(sent && sent.a.artistId));
+    } finally {
+      wx.showActionSheet = origSheet64; app.reassignOrder = origReassign;
+      app.globalData.bookings = []; config.dataMode = prev64; mock.resetArtistCache();
+    }
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

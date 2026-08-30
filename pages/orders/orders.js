@@ -4,6 +4,7 @@
 const app = getApp();
 const util = require('../../utils/util.js');
 const mock = require('../../data/mock.js');   // 改派要列在职化妆师
+const config = require('../../config.js');   // 改约要读可约天数
 const refund = require('../../utils/refund.js');
 
 Page({
@@ -153,6 +154,85 @@ Page({
           .catch((err) => util.showToast(err.message || '接单失败'));
       }
     });
+  },
+
+  /**
+   * 改约：只改时间不换人（换人走改派）。两步——先选日期、再选时段。
+   *
+   * 🔴 可用时段必须走服务端 occupancy：顾客只看得到自己的单，
+   *    本地算的话别人占的格子看不见，会让她选到已经被约走的时间
+   *    （提交时服务端会拒，但让用户白选一次很差）。
+   * 顾客和老板都能发起（用户拍板 A）；距开始不足 2 小时时服务端只放行老板（拍板 C），
+   * 顾客点了会收到「请联系店家」的提示。
+   */
+  onReschedule(e) {
+    const id = e.currentTarget.dataset.id;
+    const order = (app.getOrdersByRole() || []).find(b => b.id === id);
+    if (!order) return Promise.resolve();
+
+    // getFutureDates 返回 { date, month, day, weekDay, isToday, isTomorrow }，没有 label，自己拼
+    const label = (d) => d.isToday ? ('今天 ' + d.month + '月' + d.day + '日')
+      : d.isTomorrow ? ('明天 ' + d.month + '月' + d.day + '日')
+      : (d.month + '月' + d.day + '日 ' + d.weekDay);
+    const dates = util.getFutureDates(config.booking.futureDays).map(d => Object.assign({}, d, { label: label(d) }));
+    return new Promise((resolve) => {
+      wx.showActionSheet({
+        itemList: dates.slice(0, 10).map(d => d.label),
+        success: (res) => resolve(dates[res.tapIndex]),
+        fail: () => resolve(null)
+      });
+    }).then((day) => {
+      if (!day) return null;
+      // 拉那天该化妆师的占用，算出还能排下这单的起始格
+      return this.loadFreeSlots(order, day).then((slots) => ({ day, slots }));
+    }).then((picked) => {
+      if (!picked) return;
+      const { day, slots } = picked;
+      if (!slots.length) { util.showToast('这天没有能排下的时段了'); return; }
+      return new Promise((resolve) => {
+        wx.showActionSheet({
+          itemList: slots.map(s => s + ' ~ ' + mock.calcEndTime(s, order.totalSlotCount || 1)),
+          success: (res) => resolve(slots[res.tapIndex]),
+          fail: () => resolve(null)
+        });
+      }).then((startTime) => {
+        if (!startTime) return;
+        return app.rescheduleOrder(id, { date: day.date, startTime: startTime, dateLabel: day.label })
+          .then(() => { util.showToast('已改约', 'success'); this.loadBookings(); })
+          // 服务端拒绝的原因（临期 / 没排班 / 被约走）原样透出来
+          .catch((err) => util.showToast((err && err.message) || '改约失败'));
+      });
+    });
+  },
+
+  /**
+   * 算某天该化妆师还能排下这一单的起始格。
+   * 云模式走服务端 occupancy（脱敏占用，任何人可查）；本地模式用本机订单。
+   * @returns {Promise<string[]>} 可选的起始时段
+   */
+  loadFreeSlots(order, day) {
+    const artistId = Number(order.artistId);
+    const need = Number(order.totalSlotCount) || 1;
+    const schedule = mock.getArtistSchedule(artistId);
+    const weekday = new Date(day.date + 'T00:00:00+08:00').getDay();
+    const daySlots = (schedule || {})[String(weekday)] || [];
+
+    // getBookedSlots(bookings, artistId, date)——先把自己这一单排除掉，
+    // 否则改约时会把自己现在占的格子当成「被占」，改不到附近的时段
+    const toBooked = (list) => mock.getBookedSlots(
+      (list || []).filter(b => b.id !== order.id).map(b => Object.assign({}, b, { artistId: Number(b.artistId) })),
+      artistId, day.date);
+
+    if (!app.isCloudData()) {
+      return Promise.resolve(mock.getAvailableSlots(daySlots, toBooked(app.globalData.bookings || []), need));
+    }
+    return app.callData('listBookings', { scope: 'occupancy', date: day.date })
+      .then((r) => (r.occupancy || []).map(o => ({
+        id: o.id, artistId: o.artistId, date: day.date,
+        startTime: o.startTime, totalSlotCount: o.totalSlotCount, status: o.status
+      })))
+      .then((list) => mock.getAvailableSlots(daySlots, toBooked(list), need))
+      .catch(() => mock.getAvailableSlots(daySlots, [], need));
   },
 
   /**

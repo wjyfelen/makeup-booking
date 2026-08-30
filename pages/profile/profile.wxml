@@ -12,8 +12,8 @@
         <text class="user-tip">{{isBoss ? '老板模式 · 经营门店' : '顾客模式 · 预约美妆'}}</text>
       </view>
     </view>
-    <!-- 双角色切换胶囊 -->
-    <view class="role-pill" bindtap="onRoleSwitch">
+    <!-- 双角色切换胶囊：只有服务端确认过的老板才看得到（顾客根本没有这个入口） -->
+    <view class="role-pill" wx:if="{{canSwitchRole}}" bindtap="onRoleSwitch">
       <text class="role-pill-text">{{isBoss ? '老板模式（涵涵）' : '顾客模式'}}</text>
       <text class="role-pill-arrow">切换 ›</text>
     </view>

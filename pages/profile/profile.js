@@ -11,6 +11,8 @@ Page({
   data: {
     userInfo: null,
     isBoss: false,
+    // 能不能看到「切换视图」胶囊——只有服务端确认过的老板才有
+    canSwitchRole: false,
     bookingCount: 0,
     pendingCount: 0,
     unpaidCount: 0,
@@ -19,6 +21,14 @@ Page({
 
   onShow() {
     const isBoss = app.isBoss();
+    // 身份没核实完就先按顾客渲染（云调用要 0.5~3s），核实回来再刷一次
+    this.setData({ canSwitchRole: app.isVerifiedBoss() });
+    if (!app.globalData.roleVerified) {
+      app.verifyRole()
+        .then(() => this.setData({ canSwitchRole: app.isVerifiedBoss(), isBoss: app.isBoss() }))
+        .then(() => this.renderCounts(app.isBoss()))
+        .catch(() => {});
+    }
     // 先用缓存渲染（菜单与计数立刻可见），云数据回来再刷一次
     this.renderCounts(isBoss);
     app.loadBookings()
@@ -31,11 +41,14 @@ Page({
     const pendingCount = bookings.filter(b => b.status === 'pending').length;
     const unpaidCount = bookings.filter(b => b.status === 'unpaid').length;
 
-    // 菜单：排班管理仅老板可见（PRD 3.7 / 3.8）
+    // 菜单：门店管理仅**服务端确认过的**老板可见（PRD 3.7 / 3.8）。
+    // 🔴 不能只看 isBoss()——那是本机开关，冷启动那几秒还没问到服务端，
+    //    顾客残留的「老板模式」会把入口露出来（2026-08-30 测试抓到）
+    const showBossMenu = app.isVerifiedBoss() && isBoss;
     const menuList = [
       { text: '我的订单', page: '/pages/orders/orders', isTab: true }
     ];
-    if (isBoss) {
+    if (showBossMenu) {
       // 老板功能统一收进「门店管理」一个入口，明细在里面（2026-08-30 用户拍板：
       // 不占底部 tab、也不在「我的」里平铺一堆）。
       menuList.push({ text: '门店管理', page: '/pages/manage/manage', isTab: false });
@@ -46,11 +59,17 @@ Page({
     menuList.push({ text: '门店地址', page: 'shop', isTab: false });
     menuList.push({ text: '设置', page: '', isTab: false });
 
-    this.setData({ isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList });
+    this.setData({
+      isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList,
+      canSwitchRole: app.isVerifiedBoss()
+    });
   },
 
   // 双角色切换（PRD 3.7 身份切换）
   onRoleSwitch() {
+    // 🔴 只有服务端确认过的老板能切。顾客硬调（比如改了 wxml）也切不动，
+    //    真正的把关仍在云函数——这里只是不给入口，免得顾客困惑
+    if (!app.isVerifiedBoss()) return;
     const current = this.data.isBoss ? 'boss' : 'customer';
     const itemList = current === 'boss'
       ? ['顾客模式', '老板模式（涵涵）']
@@ -60,8 +79,8 @@ Page({
       itemList,
       success: (res) => {
         const role = roles[res.tapIndex];
-        app.setRole(role);
-        this.setData({ isBoss: role === 'boss' });
+        const applied = app.setRole(role);
+        this.setData({ isBoss: applied === 'boss' });
         util.showToast(role === 'boss' ? '已切换为老板模式（涵涵）' : '已切换为顾客模式');
       }
     });

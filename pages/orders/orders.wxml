@@ -6,6 +6,11 @@
     <view class="tab-item {{activeTab == item.key ? 'active' : ''}}" wx:for="{{tabs}}" wx:key="key" data-tab="{{item.key}}" bindtap="switchTab">{{item.label}}</view>
   </scroll-view>
 
+  <!-- 化妆师筛选：只给老板。顾客的单本来就少，多一行是干扰 -->
+  <scroll-view class="tab-bar artist-bar" scroll-x="true" wx:if="{{isBoss && artistOptions.length > 2}}">
+    <view class="tab-item {{artistFilter === item.id ? 'active' : ''}}" wx:for="{{artistOptions}}" wx:key="id" data-id="{{item.id}}" bindtap="onArtistFilterChange">{{item.name}}<text class="tab-count">{{item.count}}</text></view>
+  </scroll-view>
+
   <!-- 订单列表 -->
   <view class="order-list">
     <view class="order-card" wx:for="{{bookings}}" wx:key="id">

@@ -4481,6 +4481,71 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试67: 订单按化妆师筛选（老板专用）=====
+  // 涵涵要回答「今天我自己要做哪几单」，原来只能在全店订单里一条条翻。
+  // 只对老板显示：顾客的单本来就少，多一行筛选是干扰。
+  console.log('\n测试67: 订单按化妆师筛选');
+  {
+    const fs67 = require('fs');
+    const oj = fs67.readFileSync(__dirname + '/../pages/orders/orders.js', 'utf8');
+    const ow = fs67.readFileSync(__dirname + '/../pages/orders/orders.wxml', 'utf8');
+    assertTrue('订单页有化妆师筛选', /artistFilter/.test(oj) && /artistFilter/.test(ow), '缺筛选');
+    assertTrue('化妆师筛选只对老板显示',
+      /wx:if="\{\{isBoss[^}]*\}\}"[\s\S]{0,300}artistFilter/.test(ow), '顾客也看到了这行筛选');
+
+    const prev67 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+    const mkO = (id, aid, an, st) => ({
+      id: id, status: st, artistId: aid, artistName: an,
+      services: [{ id: 9, name: '日常淡妆', price: 88 }], serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }],
+      totalAmount: 88, deposit: 50, balanceDue: 38, date: '2099-12-30', dateLabel: '12月30日',
+      startTime: '10:00', endTime: '11:00', depositStatus: 'paid', customerName: '客', _openid: 'o-x'
+    });
+    app.globalData.bookings = [
+      mkO('F1', 1, '涵涵', 'confirmed'),
+      mkO('F2', 2, '小敏', 'confirmed'),
+      mkO('F3', 1, '涵涵', 'pending'),
+      mkO('F4', 3, '小伟', 'completed')
+    ];
+    const pageF = requirePage('../pages/orders/orders.js');
+    pageF.onShow();
+
+    assertTrue('默认不筛（全部化妆师）', pageF.data.artistFilter === 0, 'got ' + pageF.data.artistFilter);
+    assertTrue('默认显示全部 4 单', (pageF.data.bookings || []).length === 4, 'got ' + (pageF.data.bookings || []).length);
+
+    // 候选人只列**订单里出现过的**（没单的人列出来是干扰，已停用但有历史单的要保留）
+    const opts = pageF.data.artistOptions || [];
+    assertTrue('候选含「全部」', opts.length > 0 && Number(opts[0].id) === 0, JSON.stringify(opts[0]));
+    assertTrue('候选只列订单里出现过的化妆师（3 位 + 全部）',
+      opts.length === 4, JSON.stringify(opts.map(o => o.name)));
+    assertTrue('候选带上各自的单数（老板一眼看出谁忙）',
+      opts.some(o => Number(o.id) === 1 && o.count === 2), JSON.stringify(opts));
+
+    // 筛涵涵
+    pageF.onArtistFilterChange({ currentTarget: { dataset: { id: 1 } } });
+    assertTrue('筛涵涵后只剩她的 2 单', (pageF.data.bookings || []).length === 2,
+      'got ' + (pageF.data.bookings || []).length);
+    assertTrue('筛出来的确实都是她的',
+      (pageF.data.bookings || []).every(b => Number(b.artistId) === 1), '混进了别人的单');
+
+    // 🔴 与状态筛选是「与」关系
+    pageF.switchTab({ currentTarget: { dataset: { tab: 'confirmed' } } });
+    assertTrue('化妆师 + 状态 两个筛选同时生效',
+      (pageF.data.bookings || []).length === 1 && pageF.data.bookings[0].id === 'F1',
+      JSON.stringify((pageF.data.bookings || []).map(b => b.id)));
+    assertTrue('切状态后化妆师筛选还保着', pageF.data.artistFilter === 1, 'got ' + pageF.data.artistFilter);
+
+    // 切回全部
+    pageF.onArtistFilterChange({ currentTarget: { dataset: { id: 0 } } });
+    assertTrue('切回全部化妆师后，状态筛选仍在（已确认 2 单）',
+      (pageF.data.bookings || []).length === 2, 'got ' + (pageF.data.bookings || []).length);
+
+    app.globalData.bookings = [];
+    config.dataMode = prev67;
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

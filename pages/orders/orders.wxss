@@ -80,3 +80,8 @@
 /* 多项目订单的明细行 */
 .order-items { padding: 4rpx 0 8rpx 52rpx; }
 .order-item-line { display: block; font-size: 22rpx; color: #A89C8D; line-height: 1.7; }
+
+/* 化妆师筛选行：视觉上比状态筛选轻一级，避免两行同重量互相打架 */
+.artist-bar { margin-top: -8rpx; }
+.artist-bar .tab-item { font-size: 26rpx; }
+.tab-count { font-size: 22rpx; opacity: .6; margin-left: 6rpx; }

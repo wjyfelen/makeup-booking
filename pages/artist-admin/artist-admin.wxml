@@ -85,8 +85,22 @@
         </view>
         <view class="tag-add">
           <input class="input input-tag" value="{{newTag}}" bindinput="onTagInput"
-                 maxlength="{{limits.specialtyLenMax}}" placeholder="输入后点添加" />
+                 maxlength="{{limits.specialtyLenMax}}" placeholder="库里没有？直接输入新标签" />
           <view class="tag-btn" bindtap="onTagAdd">添加</view>
+        </view>
+
+        <!-- 标签库候选池：点一下选中/取消。库在「管理 → 标签管理」里维护 -->
+        <view class="pool" wx:if="{{tagPool.length}}">
+          <view class="pool-title">从标签库里选</view>
+          <view class="pool-tags">
+            <view
+              class="pool-tag {{form.specialties.indexOf(item.name) >= 0 ? 'pool-on' : ''}}"
+              wx:for="{{tagPool}}"
+              wx:key="tagId"
+              data-name="{{item.name}}"
+              bindtap="onPoolTap"
+            >{{item.name}}</view>
+          </view>
         </view>
       </view>
 

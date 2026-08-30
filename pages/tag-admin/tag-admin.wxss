@@ -1,0 +1,46 @@
+/* pages/tag-admin/tag-admin.wxss - 标签管理（沿用日光原木配色） */
+.page-tag { padding: 24rpx; }
+
+.tip { border-radius: 16rpx; padding: 20rpx 24rpx; margin-bottom: 24rpx; font-size: 26rpx; line-height: 1.6; }
+.tip-warn { background: #F1EADF; color: #A2664A; }
+.tip-seed {
+  background: #fff; color: #2B2724;
+  display: flex; align-items: center; justify-content: space-between;
+  box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04);
+}
+.tip-btn {
+  background: #A2664A; color: #fff; font-size: 26rpx;
+  padding: 12rpx 28rpx; border-radius: 24rpx; margin-left: 20rpx; flex-shrink: 0;
+}
+
+.add-row { display: flex; align-items: center; }
+/* 🔴 input 必须给显式 height，padding 只走左右：
+   box-sizing:border-box 加上下 padding 会把微信 input 的默认高度挤没，文字裁一半 */
+.add-input {
+  flex: 1; background: #fff; border-radius: 14rpx;
+  height: 80rpx; line-height: 80rpx; padding: 0 20rpx;
+  font-size: 28rpx; color: #2B2724; box-sizing: border-box;
+}
+.add-btn {
+  background: #A2664A; color: #fff; font-size: 28rpx; font-weight: 600;
+  height: 80rpx; line-height: 80rpx; padding: 0 32rpx;
+  border-radius: 14rpx; margin-left: 16rpx; flex-shrink: 0;
+}
+.count { font-size: 24rpx; color: #A89C8D; text-align: right; margin: 12rpx 4rpx 20rpx; }
+
+.list { background: #fff; border-radius: 20rpx; box-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.04); overflow: hidden; }
+.row { display: flex; align-items: center; padding: 24rpx 28rpx; border-bottom: 1rpx solid #F1EADF; }
+.row:last-child { border-bottom: none; }
+.row-name { flex: 1; font-size: 30rpx; color: #2B2724; }
+.edit-input {
+  flex: 1; background: #F7F2EB; border-radius: 12rpx;
+  height: 70rpx; line-height: 70rpx; padding: 0 16rpx;
+  font-size: 28rpx; color: #2B2724; box-sizing: border-box;
+}
+.op-btn {
+  font-size: 24rpx; color: #2B2724; background: #F1EADF;
+  padding: 12rpx 22rpx; border-radius: 20rpx; margin-left: 12rpx; flex-shrink: 0;
+}
+.op-danger { color: #A2664A; }
+
+.empty { text-align: center; color: #A89C8D; font-size: 26rpx; padding: 60rpx 0; }

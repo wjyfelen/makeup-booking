@@ -9,7 +9,8 @@
     "pages/profile/profile",
     "pages/schedule/schedule",
     "pages/artist-admin/artist-admin",
-    "pages/manage/manage"
+    "pages/manage/manage",
+    "pages/tag-admin/tag-admin"
   ],
   "window": {
     "backgroundTextStyle": "light",

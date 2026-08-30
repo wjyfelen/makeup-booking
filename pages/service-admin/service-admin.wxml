@@ -1,0 +1,124 @@
+<!--pages/service-admin/service-admin.wxml - 服务管理（列表 ⇄ 编辑合一页）-->
+<view class="page-svc">
+
+  <view class="tip tip-warn" wx:if="{{!editable}}">演示模式：数据只存在这台手机上，改动不会同步。</view>
+
+  <view class="tip tip-seed" wx:if="{{needSeed}}">
+    <text>云端还没有项目数据，先把现有的导进去。</text>
+    <view class="tip-btn" bindtap="onSeedTap">一键导入</view>
+  </view>
+
+  <!-- ===== 列表态 ===== -->
+  <block wx:if="{{mode === 'list'}}">
+    <view class="list">
+      <view class="row {{item.enabled === false ? 'row-off' : ''}}" wx:for="{{list}}" wx:key="serviceId">
+        <image class="row-photo" src="{{item.photo}}" mode="aspectFill"></image>
+        <view class="row-main">
+          <view class="row-name">
+            {{item.name}}
+            <text class="row-badge" wx:if="{{item.enabled === false}}">已下架</text>
+          </view>
+          <view class="row-meta">¥{{item.price}} · {{item.duration}} 分钟</view>
+          <view class="row-desc">{{item.desc}}</view>
+        </view>
+        <view class="row-ops">
+          <view class="op-btn" data-id="{{item.serviceId}}" bindtap="onEditTap">编辑</view>
+          <view class="op-btn op-danger" data-id="{{item.serviceId}}" bindtap="onToggleEnabled">
+            {{item.enabled === false ? '上架' : '下架'}}
+          </view>
+        </view>
+      </view>
+    </view>
+    <view class="add-btn" bindtap="onAddTap">+ 新增项目</view>
+  </block>
+
+  <!-- ===== 编辑态 ===== -->
+  <block wx:else>
+    <view class="section">
+      <view class="photo-row" bindtap="onPhotoTap">
+        <image class="photo-big" wx:if="{{photoPreview}}" src="{{photoPreview}}" mode="aspectFill"></image>
+        <view class="photo-empty" wx:else>+</view>
+        <view class="photo-hint">点击更换项目照片</view>
+      </view>
+
+      <view class="field">
+        <view class="label">项目名<text class="count">{{form.name.length}}/{{limits.nameMax}}</text></view>
+        <input class="input" value="{{form.name}}" data-key="name" bindinput="onFieldInput"
+               maxlength="{{limits.nameMax}}" placeholder="如：日常淡妆" />
+      </view>
+
+      <view class="field field-inline">
+        <view class="label">售价（元）</view>
+        <input class="input input-num" type="number" value="{{form.price}}" data-key="price" bindinput="onNumberInput" />
+      </view>
+      <view class="field field-inline">
+        <view class="label">划线原价</view>
+        <input class="input input-num" type="number" value="{{form.originalPrice}}" data-key="originalPrice" bindinput="onNumberInput" />
+      </view>
+
+      <!-- 🔴 时长与分类：新增时可选，改已有项目时只读 -->
+      <block wx:if="{{durationEditable}}">
+        <view class="field field-inline">
+          <view class="label">时长</view>
+          <picker range="{{durations}}" value="{{durationIndex}}" bindchange="onDurationChange">
+            <view class="picker">{{durations[durationIndex]}} 分钟</view>
+          </picker>
+        </view>
+        <view class="field field-inline">
+          <view class="label">分类</view>
+          <picker range="{{categories}}" range-key="name" value="{{categoryIndex}}" bindchange="onCategoryChange">
+            <view class="picker">{{categories[categoryIndex].name}}</view>
+          </picker>
+        </view>
+      </block>
+      <block wx:else>
+        <view class="field field-inline">
+          <view class="label">时长</view>
+          <view class="readonly">{{form.duration}} 分钟</view>
+        </view>
+        <view class="field field-inline">
+          <view class="label">分类</view>
+          <view class="readonly">{{categories[categoryIndex].name}}</view>
+        </view>
+        <view class="readonly-note">时长和分类不支持修改——它们决定这个项目占几格档期。要改请把这个项目下架，另外新增一个。</view>
+      </block>
+
+      <view class="field">
+        <view class="label">简介<text class="count">{{form.desc.length}}/{{limits.descMax}}</text></view>
+        <textarea class="textarea" value="{{form.desc}}" data-key="desc" bindinput="onFieldInput"
+                  maxlength="{{limits.descMax}}" placeholder="一句话说清这个项目"></textarea>
+      </view>
+
+      <view class="field">
+        <view class="label">服务内容<text class="count">{{form.content.length}}/{{limits.listMax}}</text></view>
+        <view class="lines">
+          <view class="line" wx:for="{{form.content}}" wx:key="*this"
+                data-field="content" data-index="{{index}}" bindtap="onListRemove">· {{item}}<text class="line-x">×</text></view>
+        </view>
+        <view class="line-add">
+          <input class="input input-line" value="{{newContent}}" data-key="newContent" bindinput="onListInput"
+                 maxlength="{{limits.listItemMax}}" placeholder="输入后点添加" />
+          <view class="line-btn" data-field="content" bindtap="onListAdd">添加</view>
+        </view>
+      </view>
+
+      <view class="field">
+        <view class="label">温馨提示<text class="count">{{form.notice.length}}/{{limits.listMax}}</text></view>
+        <view class="lines">
+          <view class="line" wx:for="{{form.notice}}" wx:key="*this"
+                data-field="notice" data-index="{{index}}" bindtap="onListRemove">· {{item}}<text class="line-x">×</text></view>
+        </view>
+        <view class="line-add">
+          <input class="input input-line" value="{{newNotice}}" data-key="newNotice" bindinput="onListInput"
+                 maxlength="{{limits.listItemMax}}" placeholder="输入后点添加" />
+          <view class="line-btn" data-field="notice" bindtap="onListAdd">添加</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="edit-ops">
+      <view class="btn btn-ghost" bindtap="onBackToList">返回</view>
+      <view class="btn btn-primary {{saving ? 'btn-disabled' : ''}}" bindtap="onSave">{{saving ? '保存中…' : '保存'}}</view>
+    </view>
+  </block>
+</view>

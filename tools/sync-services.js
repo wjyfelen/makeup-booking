@@ -16,7 +16,7 @@ const OUT = path.join(__dirname, '..', 'cloudfunctions', 'createBooking', 'servi
 
 // 服务端只需要计价字段 + 上架标记；enabled=false 的项目保留在表里，
 // 这样历史订单仍能按 id 查到当时的名称与价格，只是不允许新下单。
-const table = mock.services.map((s) => ({
+const table = mock.DEFAULT_SERVICES.map((s) => ({
   id: s.id,
   name: s.name,
   price: s.price,

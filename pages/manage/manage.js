@@ -22,6 +22,7 @@ Page({
     return [
       { text: '排班管理', desc: '设置每位化妆师每周可约的时段', page: '/pages/schedule/schedule' },
       { text: '化妆师管理', desc: '改资料、换头像、加人、停用', page: '/pages/artist-admin/artist-admin' },
+      { text: '服务管理', desc: '改价、上下架、换照片、新增项目', page: '/pages/service-admin/service-admin' },
       { text: '标签管理', desc: '维护店里统一的「擅长项目」标签', page: '/pages/tag-admin/tag-admin' },
       { text: '开启接单提醒', desc: '来新订单时收到微信通知', page: 'subscribe' }
     ];

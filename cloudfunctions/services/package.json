@@ -1,0 +1,9 @@
+{
+  "name": "services",
+  "version": "1.0.0",
+  "description": "服务项目管理（列表公开 / 写入仅店长）",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

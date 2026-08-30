@@ -26,8 +26,8 @@ Page({
     // 全量 mock.services 只留给历史订单查名字，浏览面不能用它，否则会露出已下架项目。
     const banners = mock.banners;
     const artists = mock.getArtists();
-    const categories = mock.activeCategories;
-    const services = mock.activeServices;
+    const categories = mock.getActiveCategories();
+    const services = mock.getServices();
     // 热门服务：hot=true 的优先，不足 4 个补满
     const hot = services.filter(s => s.hot);
     let list = hot.slice(0, 4);

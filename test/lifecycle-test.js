@@ -153,18 +153,18 @@ async function main() {
   assertTrue('下午组 12 格（12:00~17:30）', mock.SLOT_PM.length === 12 && mock.SLOT_PM[11] === '17:30', `got ${JSON.stringify(mock.SLOT_PM)}`);
   assertTrue('晚间组 12 格（18:00~23:30）', mock.SLOT_EVE.length === 12 && mock.SLOT_EVE[11] === '23:30', `got ${JSON.stringify(mock.SLOT_EVE)}`);
   assertTrue('四段相加 = 48 格', mock.SLOT_DAWN.length + mock.SLOT_AM.length + mock.SLOT_PM.length + mock.SLOT_EVE.length === 48, 'group sum != 48');
-  assertTrue('slotCount 一律由 duration 推导', mock.services.every(x => x.slotCount === Math.ceil(x.duration / 30)), '存在与 duration 不符的 slotCount');
-  assertTrue('60 分钟项目占 2 格', (mock.services.find(x => x.duration === 60) || {}).slotCount === 2, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 60) || {}).slotCount));
-  assertTrue('120 分钟项目占 4 格', (mock.services.find(x => x.duration === 120) || {}).slotCount === 4, 'got ' + JSON.stringify((mock.services.find(x => x.duration === 120) || {}).slotCount));
+  assertTrue('slotCount 一律由 duration 推导', mock.getServices(true).every(x => x.slotCount === Math.ceil(x.duration / 30)), '存在与 duration 不符的 slotCount');
+  assertTrue('60 分钟项目占 2 格', (mock.getServices(true).find(x => x.duration === 60) || {}).slotCount === 2, 'got ' + JSON.stringify((mock.getServices(true).find(x => x.duration === 60) || {}).slotCount));
+  assertTrue('120 分钟项目占 4 格', (mock.getServices(true).find(x => x.duration === 120) || {}).slotCount === 4, 'got ' + JSON.stringify((mock.getServices(true).find(x => x.duration === 120) || {}).slotCount));
   assertTrue('分类 7 类（全部/化妆/套餐/发型/睫毛/修眉/教学，PRD 3.1）', mock.categories.length === 7 && mock.categories.map(c => c.name).join('/') === '全部/化妆/套餐/发型/睫毛/修眉/教学', `got ${mock.categories.map(c => c.name).join('/')}`);
-  assertTrue('项目库 18 项（严格按门店价目表，PRD 3.2.1）', mock.services.length === 18, `got ${mock.services.length}`);
-  assertTrue('不含价目表以外的编造项目', !mock.services.some(x => x.name.indexOf('影视') >= 0), '存在价目表以外的项目');
-    assertTrue('套餐类 6 项（价目表里的组合项）', mock.services.filter(x => x.categoryId === 2).length === 6, `got ${mock.services.filter(x => x.categoryId === 2).length}`);
-  assertTrue('化妆类 5 项', mock.services.filter(x => x.categoryId === 1).length === 5, `got ${mock.services.filter(x => x.categoryId === 1).length}`);
-  assertTrue('发型类 4 项', mock.services.filter(x => x.categoryId === 3).length === 4, `got ${mock.services.filter(x => x.categoryId === 3).length}`);
-  assertTrue('每个分类都有项目（无空目录）', [1, 2, 3, 4, 5, 6].every(cid => mock.services.some(x => x.categoryId === cid)), '存在空分类');
-  assertTrue('热门服务恰好 4 个（PRD 3.1）', mock.services.filter(s => s.hot).length === 4, `got ${mock.services.filter(s => s.hot).length}`);
-  const svc17 = mock.services.find(s => s.id === 17);
+  assertTrue('项目库 18 项（严格按门店价目表，PRD 3.2.1）', mock.getServices(true).length === 18, `got ${mock.getServices(true).length}`);
+  assertTrue('不含价目表以外的编造项目', !mock.getServices(true).some(x => x.name.indexOf('影视') >= 0), '存在价目表以外的项目');
+    assertTrue('套餐类 6 项（价目表里的组合项）', mock.getServices(true).filter(x => x.categoryId === 2).length === 6, `got ${mock.getServices(true).filter(x => x.categoryId === 2).length}`);
+  assertTrue('化妆类 5 项', mock.getServices(true).filter(x => x.categoryId === 1).length === 5, `got ${mock.getServices(true).filter(x => x.categoryId === 1).length}`);
+  assertTrue('发型类 4 项', mock.getServices(true).filter(x => x.categoryId === 3).length === 4, `got ${mock.getServices(true).filter(x => x.categoryId === 3).length}`);
+  assertTrue('每个分类都有项目（无空目录）', [1, 2, 3, 4, 5, 6].every(cid => mock.getServices(true).some(x => x.categoryId === cid)), '存在空分类');
+  assertTrue('热门服务恰好 4 个（PRD 3.1）', mock.getServices(true).filter(s => s.hot).length === 4, `got ${mock.getServices(true).filter(s => s.hot).length}`);
+  const svc17 = mock.getServices(true).find(s => s.id === 17);
   assertTrue('私人定制妆有划线原价', svc17.originalPrice === 288 && svc17.price === 188, `got ${svc17.originalPrice}`);
   assertTrue('私人定制妆有评分/销量', svc17.rating === 5.0 && svc17.sales === 120, `got ${svc17.rating}/${svc17.sales}`);
   assertTrue('私人定制妆有服务内容明细', Array.isArray(svc17.content) && svc17.content.length >= 4, 'missing content');
@@ -810,7 +810,7 @@ async function main() {
     const d = mk({ serviceId: 1 });   // 30 分钟 = 1 格
     d.goStep(2);
     const okCount1 = d.data.slotSections.reduce((n, g) => n + g.okCount, 0);
-    const long = mock.services.find(x => x.slotCount >= 4);
+    const long = mock.getServices(true).find(x => x.slotCount >= 4);
     d.toggleService({ currentTarget: { dataset: { id: String(long.id) } } });
     const okCount4 = d.data.slotSections.reduce((n, g) => n + g.okCount, 0);
     assertTrue('换成长项目后可约位次减少（档期已重算）', okCount4 < okCount1, `1格=${okCount1} / ${long.slotCount}格=${okCount4}`);
@@ -839,9 +839,9 @@ async function main() {
     const tap = (id) => ctx.toggleService({ currentTarget: { dataset: { id: String(id) } } });
     // 🔴 别写死项目名：上下架配置（data/service-catalog.js）一变，写死的项目会被过滤掉，
     //    整组断言假失败（2026-08-28 圈定红框项目时实际踩到）。一律从当前上架表取前三项。
-    const [dan, jie, mei] = mock.activeServices.slice(0, 3);
+    const [dan, jie, mei] = mock.getServices().slice(0, 3);
     assertTrue('上架项目够 3 个（多选用例前提）', !!(dan && jie && mei),
-      `当前只上架 ${mock.activeServices.length} 项，多选用例需要至少 3 项`);
+      `当前只上架 ${mock.getServices().length} 项，多选用例需要至少 3 项`);
 
     assertTrue('初始未选任何项目', ctx.data.selectedServiceIds.length === 0, 'not empty');
     tap(dan.id);
@@ -1049,7 +1049,7 @@ async function main() {
 
     // --- 一致性：服务端价目表/常量必须与端上同口径 ---
     const serverTable = require('../cloudfunctions/createBooking/services-data.js');
-    const clientTable = mock.services.map(x => ({
+    const clientTable = mock.getServices(true).map(x => ({
       id: x.id, name: x.name, price: x.price, duration: x.duration, slotCount: x.slotCount,
       enabled: mock.isServiceEnabled(x.id)
     }));
@@ -1197,7 +1197,7 @@ async function main() {
         artistId: 2, artistName: '小敏', artistTitle: '高级化妆师',
         date: TMR33, dateLabel: '明天', startTime: '14:00', remark: '测试'
       });
-      const svc2 = mock.services.find(x => x.id === onRow.id);
+      const svc2 = mock.getServices(true).find(x => x.id === onRow.id);
       assertTrue('云模式下单成功且缓存已更新', app.globalData.bookings[0].id === saved.id, '缓存未更新');
       assertTrue('端上传的价格被服务端忽略', saved.totalAmount === svc2.price, `got ${saved.totalAmount}`);
 
@@ -2180,26 +2180,26 @@ async function main() {
     assertTrue('上架清单无重复',
       new Set(catalog.ENABLED_IDS).size === catalog.ENABLED_IDS.length,
       `ENABLED_IDS 有重复: ${catalog.ENABLED_IDS.join(',')}`);
-    const unknown = catalog.ENABLED_IDS.filter((id) => !mock.services.some((s) => s.id === id));
+    const unknown = catalog.ENABLED_IDS.filter((id) => !mock.getServices(true).some((s) => s.id === id));
     assertTrue('上架清单里没有不存在的 id', unknown.length === 0,
       `这些 id 在 data/mock.js 里查不到: ${unknown.join(',')}`);
 
     // --- 派生表 ---
-    assertTrue('上架表 = 配置数量', mock.activeServices.length === catalog.ENABLED_IDS.length,
-      `activeServices ${mock.activeServices.length} ≠ 配置 ${catalog.ENABLED_IDS.length}`);
+    assertTrue('上架表 = 配置数量', mock.getServices().length === catalog.ENABLED_IDS.length,
+      `activeServices ${mock.getServices().length} ≠ 配置 ${catalog.ENABLED_IDS.length}`);
     assertTrue('上架表不含下架项',
-      mock.activeServices.every((s) => catalog.isEnabled(s.id)), '上架表里混进了下架项目');
-    assertTrue('全量表仍是全量', mock.services.length >= mock.activeServices.length,
+      mock.getServices().every((s) => catalog.isEnabled(s.id)), '上架表里混进了下架项目');
+    assertTrue('全量表仍是全量', mock.getServices(true).length >= mock.getServices().length,
       '全量表被裁了 —— 历史订单会查不到当时的项目名与价格');
     // 分类栏里不该出现点进去是空列表的分类
-    mock.activeCategories.forEach((c) => {
+    mock.getActiveCategories().forEach((c) => {
       if (c.id === 0) return;
       assertTrue(`分类「${c.name}」有上架项目`,
-        mock.activeServices.some((s) => s.categoryId === c.id), '空分类不该出现在筛选栏');
+        mock.getServices().some((s) => s.categoryId === c.id), '空分类不该出现在筛选栏');
     });
     const leaked = mock.categories.filter((c) => c.id !== 0
-      && !mock.activeCategories.some((a) => a.id === c.id)
-      && mock.activeServices.some((s) => s.categoryId === c.id));
+      && !mock.getActiveCategories().some((a) => a.id === c.id)
+      && mock.getServices().some((s) => s.categoryId === c.id));
     assertTrue('没有被误藏的分类', leaked.length === 0,
       `这些分类有上架项目却没露出: ${leaked.map((c) => c.name).join('、')}`);
 
@@ -2209,32 +2209,32 @@ async function main() {
     assertTrue('云端价目表已由脚本同步', syncCheck.status === 0,
       `跑 node tools/sync-services.js 重新生成：${(syncCheck.stderr || syncCheck.stdout || '').trim()}`);
     const srvTable = require('../cloudfunctions/createBooking/services-data.js');
-    assertTrue('云端 enabled 与端上一致',
+    assertTrue('静态兜底表的 enabled 与默认配置一致',
       srvTable.every((r) => r.enabled === mock.isServiceEnabled(r.id)),
-      '云端 enabled 标记与 data/service-catalog.js 不一致，服务端会放过已下架项目');
+      '兜底表 enabled 与 data/service-catalog.js 不一致；注意上云后权威是云集合，这张表只是安全网');
 
     // --- 浏览面不许用全量表（这是最容易回归的一处）---
     const rd = (f) => fs.readFileSync(__dirname + '/../' + f, 'utf8');
     [['pages/index/index.js', '首页'], ['pages/services/services.js', '服务列表页'],
      ['pages/booking/booking.js', '预约页']].forEach(([f, label]) => {
       const src = rd(f);
-      assertTrue(`${label}用上架表`, src.indexOf('activeServices') >= 0, `${f} 没用 mock.activeServices`);
-      // 允许注释里提到 mock.services，只拦真实取数
-      const realUse = src.split('\n').filter((l) => /(^|[^/*])\bmock\.services\b/.test(l)
+      assertTrue(`${label}用上架表`, /mock\.getServices\(\)/.test(src), `${f} 没用 mock.getServices()`);
+      // 允许注释里提到全量表，只拦真实取数
+      const realUse = src.split('\n').filter((l) => /(^|[^/*])mock\.getServices\(true\)/.test(l)
         && l.trim().indexOf('//') !== 0);
       assertTrue(`${label}不直接取全量表`, realUse.length === 0,
-        `${f} 仍在用 mock.services 取数，会露出已下架项目：\n      ${realUse.map((l) => l.trim()).join('\n      ')}`);
+        `${f} 仍在用 getServices(true) 取数，会露出已下架项目：\n      ${realUse.map((l) => l.trim()).join('\n      ')}`);
     });
     assertTrue('分类栏用上架分类',
-      rd('pages/index/index.js').indexOf('activeCategories') >= 0
-      && rd('pages/services/services.js').indexOf('activeCategories') >= 0
-      && rd('pages/booking/booking.js').indexOf('activeCategories') >= 0,
+      rd('pages/index/index.js').indexOf('getActiveCategories()') >= 0
+      && rd('pages/services/services.js').indexOf('getActiveCategories()') >= 0
+      && rd('pages/booking/booking.js').indexOf('getActiveCategories()') >= 0,
       '有页面仍在渲染全量分类');
 
     // --- 详情页：老分享卡片点进来能看，但不给约 ---
     const dj = rd('pages/detail/detail.js');
-    assertTrue('详情页判下架', dj.indexOf('isServiceEnabled') >= 0, 'detail.js 没判上下架');
-    assertTrue('详情页仍能看下架项', dj.indexOf('mock.services.find') >= 0,
+    assertTrue('详情页判下架', /service\.enabled === false/.test(dj), 'detail.js 没判上下架'); 
+    assertTrue('详情页仍能看下架项', dj.indexOf('mock.getServices(true).find') >= 0,
       '详情页应按全量表查（老分享卡片会点进来），只是不给预约入口');
     assertTrue('详情页预约入口双保险', (dj.match(/this\.data\.offline/g) || []).length >= 2,
       'goBooking / goBookingWithArtist 都要挡（wxml 条件会被页面栈绕过）');
@@ -2242,7 +2242,7 @@ async function main() {
       rd('pages/detail/detail.wxml').indexOf('offline') >= 0, 'detail.wxml 没按 offline 切换按钮');
     // 预约页深链只认上架项（老分享卡片带 serviceId 进来）
     assertTrue('预约页深链只认上架项',
-      /activeServices\.find\(x => x\.id === parseInt\(opts\.serviceId\)\)/.test(rd('pages/booking/booking.js')),
+      /mock\.getServices\(\)\.find\(x => x\.id === parseInt\(opts\.serviceId\)\)/.test(rd('pages/booking/booking.js')),
       'booking.js 深链仍按全量表取，等于绕过上下架配置');
 
     // --- 服务端拒绝（测试32 已用真云函数验过 code/msg，这里守住标记存在）---
@@ -2290,7 +2290,7 @@ async function main() {
     // （云函数对「未配置排班」是跳过校验的降级分支）
     if (st.collections && st.collections.schedules) st.collections.schedules.length = 0;
     // 用真实的项目组合凑出不同金额（含「单项低于上限」和「多项高于上限」两侧）
-    const sorted = mock.activeServices.slice().sort((a, b) => a.price - b.price);
+    const sorted = mock.getServices().slice().sort((a, b) => a.price - b.price);
     const combos = [[sorted[0]], [sorted[sorted.length - 1]], [sorted[0], sorted[1]]];
     const TMR44 = new Date(Date.now() + 2 * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
     st.openid = 'o-customer-dep';
@@ -2372,7 +2372,7 @@ async function main() {
       `got ${c1.data.selectedArtist && c1.data.selectedArtist.name}`);
 
     // 选项目 → 进第 2 步：这一段是最容易把 pickerId 冲掉的地方
-    const svc44 = mock.activeServices[0];
+    const svc44 = mock.getServices()[0];
     c1.toggleService({ currentTarget: { dataset: { id: String(svc44.id) } } });
     assertTrue('选完项目 pickerId 仍是 TA', c1.data.pickerId === target.id, `got ${c1.data.pickerId}`);
     assertTrue('选完项目 selectedArtist 仍是 TA',
@@ -3255,8 +3255,11 @@ async function main() {
     app.setRole('boss');
     await pageM.onShow();
     assertTrue('门店管理页老板可见', pageM.data.isBoss === true, 'isBoss=' + pageM.data.isBoss);
-    assertTrue('四个入口都在', pageM.data.entries.length === 4,
-      pageM.data.entries.map(e => e.text).join(','));
+    // 入口数量会随功能增加，别写死；只断言该有的都在
+    ['排班管理', '化妆师管理', '服务管理', '标签管理', '开启接单提醒'].forEach(t => {
+      assertTrue('门店管理里有「' + t + '」', pageM.data.entries.some(e => e.text === t),
+        pageM.data.entries.map(e => e.text).join(','));
+    });
     app.setRole('customer');
     await pageM.onShow();
     assertTrue('顾客进来只看到提示', pageM.data.isBoss === false, 'isBoss=' + pageM.data.isBoss);
@@ -3562,6 +3565,355 @@ async function main() {
 
     app.globalData.bookings = [];
     config.dataMode = prevMode53;
+  }
+  console.log('');
+
+  // ===== 测试54: 云函数 services（老板自助编辑项目）=====
+  console.log('\n测试54: 云函数 services');
+  {
+    const M54 = require('module');
+    const o54 = M54._resolveFilename;
+    M54._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o54.call(this, request, ...rest);
+    };
+    const sdk54 = require('./wx-server-sdk-stub.js');
+    const fn54 = require('../cloudfunctions/services/index.js');
+    M54._resolveFilename = o54;
+
+    const st54 = sdk54.__state;
+    const as54 = (o) => { st54.openid = o; };
+    st54.collections.users = [{ _id: 'us1', openid: 'o-boss', role: 'boss' }];
+    delete st54.collections.services;
+    delete st54.collections.service_price_logs;
+
+    const good54 = {
+      name: '日常淡妆', price: 88, originalPrice: 128, duration: 60, categoryId: 1,
+      desc: '清透自然的日常妆容。', content: ['底妆', '眼妆'], notice: ['请提前 10 分钟到店'],
+      photoFileId: ''
+    };
+
+    // --- 权限 ---
+    as54('o-customer-1');
+    assertTrue('顾客不能改项目', (await fn54.main({ action: 'save', service: good54 })).code === -1, '放行了');
+    assertTrue('顾客不能上下架', (await fn54.main({ action: 'setEnabled', serviceId: 1, enabled: false })).code === -1, '放行了');
+    let r54 = await fn54.main({ action: 'list' });
+    assertTrue('list 公开可读（顾客端要画项目列表）', r54.code === 0, JSON.stringify(r54));
+    assertTrue('集合没建时返空表而非报错', r54.services.length === 0, JSON.stringify(r54));
+
+    // --- 新增：集合自己建，id 取 max+1 ---
+    as54('o-boss');
+    r54 = await fn54.main({ action: 'save', service: good54 });
+    assertTrue('集合没建时新增能成（云函数自己建集合）', r54.code === 0 && r54.created === true, JSON.stringify(r54));
+    assertTrue('首个 serviceId = 1', r54.serviceId === 1, 'got ' + r54.serviceId);
+    assertTrue('新增默认上架', st54.collections.services[0].enabled === true, '新项目默认下架了');
+    assertTrue('slotCount 由 duration 推导（60 分钟 = 2 格）',
+      st54.collections.services[0].slotCount === 2, 'got ' + st54.collections.services[0].slotCount);
+
+    // --- 🔴 改已有项目的时长/分类要拒（范围外，会重算档期）---
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 90 }) });
+    assertTrue('改已有项目的时长被拒', r54.code === -1 && /时长/.test(r54.msg || ''), JSON.stringify(r54));
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, categoryId: 2 }) });
+    assertTrue('改已有项目的分类被拒', r54.code === -1 && /分类/.test(r54.msg || ''), JSON.stringify(r54));
+    // 🔴 传 null 也不算「要改」——JSON 序列化会把 undefined 变成 null，
+    //    只判 undefined 的话传 null 的调用方会被误判（2026-08-30 真机实测踩到）
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: null, categoryId: null }) });
+    assertTrue('时长分类传 null 不算改，放行', r54.code === 0, JSON.stringify(r54));
+
+    // 传的和原值一样不算改，要放行
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 60, categoryId: 1, name: '日常淡妆改' }) });
+    assertTrue('时长分类传原值不算改，放行', r54.code === 0, JSON.stringify(r54));
+
+    // --- 改价要留痕，且先写日志再改价 ---
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, price: 108, originalPrice: 128 }) });
+    assertTrue('改价成功', r54.code === 0, JSON.stringify(r54));
+    const logs = st54.collections.service_price_logs || [];
+    assertTrue('改价写了一条 price log', logs.length === 1, 'got ' + logs.length);
+    assertTrue('log 字段齐全（谁、什么时候、从多少改到多少）',
+      logs[0].serviceId === 1 && logs[0].oldPrice === 88 && logs[0].newPrice === 108 &&
+      logs[0].operator === 'o-boss' && !!logs[0].at && !!logs[0].name, JSON.stringify(logs[0]));
+    // 价格没变不该记流水
+    await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, price: 108, originalPrice: 128, desc: '换个描述' }) });
+    assertTrue('价格没变不记流水', (st54.collections.service_price_logs || []).length === 1,
+      'got ' + (st54.collections.service_price_logs || []).length);
+
+    // --- 校验 ---
+    const bad54 = async (over, why) => {
+      const x = await fn54.main({ action: 'save', service: Object.assign({}, good54, over) });
+      assertTrue(why, x.code === -1, '未拦：' + JSON.stringify(x));
+    };
+    await bad54({ name: '' }, '空名字被拒');
+    await bad54({ name: '一'.repeat(21) }, '名字超 20 字被拒');
+    await bad54({ price: -1 }, '负价被拒');
+    await bad54({ price: 100000 }, '价格超上限被拒');
+    await bad54({ price: 88.5 }, '非整数价格被拒');
+    await bad54({ price: 100, originalPrice: 88 }, '划线价低于售价被拒');
+    await bad54({ duration: 45 }, '时长不是 30 的整数倍被拒（它决定占格数）');
+    await bad54({ duration: 0 }, '时长为 0 被拒');
+    await bad54({ categoryId: 99 }, '不存在的分类被拒');
+    await bad54({ desc: '一'.repeat(101) }, '简介超 100 字被拒');
+    await bad54({ content: new Array(11).fill(0).map((_, i) => '项' + i) }, '服务内容超 10 条被拒');
+    await bad54({ notice: ['一'.repeat(31)] }, '单条提示超 30 字被拒');
+    await bad54({ photoFileId: 'https://evil/x.jpg' }, '非 cloud:// 照片被拒');
+    await bad54({ serviceId: 999 }, '改不存在的项目被拒');
+
+    // --- 上下架 ---
+    r54 = await fn54.main({ action: 'setEnabled', serviceId: 1, enabled: false });
+    assertTrue('下架成功', r54.code === 0, JSON.stringify(r54));
+    assertTrue('下架是改 enabled 不是删记录',
+      st54.collections.services.length === 1 && st54.collections.services[0].enabled === false, '记录被删了');
+    r54 = await fn54.main({ action: 'list' });
+    assertTrue('下架后顾客端看不到', r54.services.length === 0, JSON.stringify(r54.services));
+    r54 = await fn54.main({ action: 'list', includeDisabled: true });
+    assertTrue('店长传 includeDisabled 看得到', r54.services.length === 1, JSON.stringify(r54.services));
+    as54('o-customer-1');
+    r54 = await fn54.main({ action: 'list', includeDisabled: true });
+    assertTrue('顾客传 includeDisabled 无效', r54.services.length === 0, '顾客看到了下架项目');
+    as54('o-boss');
+    r54 = await fn54.main({ action: 'setEnabled', serviceId: 1, enabled: true });
+    assertTrue('可以重新上架', r54.code === 0, JSON.stringify(r54));
+    assertTrue('上下架不存在的项目被拒',
+      (await fn54.main({ action: 'setEnabled', serviceId: 999, enabled: false })).code === -1, '未拦');
+
+    // --- 新增第二项：id 取 max+1 ---
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { name: '精致妆', price: 108, duration: 90 }) });
+    assertTrue('第二项 serviceId = 2', r54.serviceId === 2, 'got ' + r54.serviceId);
+    assertTrue('90 分钟 = 3 格',
+      st54.collections.services.find(s => s.serviceId === 2).slotCount === 3,
+      'got ' + st54.collections.services.find(s => s.serviceId === 2).slotCount);
+
+    assertTrue('未知 action 被拒', (await fn54.main({ action: 'drop' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试55: createBooking 按云端价目表计价（云集合权威 + 静态表兜底）=====
+  console.log('\n测试55: 下单计价的数据源');
+  {
+    const M55 = require('module');
+    const o55 = M55._resolveFilename;
+    M55._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o55.call(this, request, ...rest);
+    };
+    const sdk55 = require('./wx-server-sdk-stub.js');
+    delete require.cache[require.resolve('../cloudfunctions/createBooking/index.js')];
+    const cb55 = require('../cloudfunctions/createBooking/index.js');
+    M55._resolveFilename = o55;
+
+    const st55 = sdk55.__state;
+    sdk55.__createCollection('bookings');
+    st55.collections.bookings.length = 0;
+    st55.openid = 'o-cust-p';
+    const TMR55 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const mk55 = (over) => Object.assign({
+      serviceIds: [onRow.id], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR55, dateLabel: '明天', startTime: '08:00', remark: '', customerName: '甲'
+    }, over);
+
+    // --- 集合不存在时回退静态表，下单不能中断 ---
+    delete st55.collections.services;
+    let r55 = await cb55.main(mk55({}));
+    assertTrue('services 集合不存在时仍能下单（回退静态兜底表）', r55.code === 0, JSON.stringify(r55));
+    assertTrue('回退时按静态表价格计价', r55.order.totalAmount === onRow.price,
+      '期望 ' + onRow.price + '，got ' + r55.order.totalAmount);
+
+    // --- 云集合存在时以它为准 ---
+    sdk55.__createCollection('services');
+    st55.collections.services.length = 0;
+    st55.collections.services.push({
+      _id: 'sv1', serviceId: onRow.id, name: onRow.name, price: 999,
+      duration: onRow.duration, slotCount: onRow.slotCount, categoryId: 1, enabled: true, sort: 1
+    });
+    r55 = await cb55.main(mk55({ startTime: '10:00' }));
+    assertTrue('云集合有数据时以它为准（价格 999）', r55.code === 0 && r55.order.totalAmount === 999,
+      JSON.stringify(r55.order && r55.order.totalAmount));
+
+    // --- 🔴 改价不影响已下单的：老单快照纹丝不动 ---
+    const first = st55.collections.bookings[0];
+    assertTrue('老订单的项目快照没被改价影响',
+      first.services[0].price === onRow.price, 'got ' + first.services[0].price);
+    assertTrue('老订单的总额没被改价影响', first.totalAmount === onRow.price, 'got ' + first.totalAmount);
+
+    // --- 云端下架的项目，服务端要拒 ---
+    st55.collections.services[0].enabled = false;
+    r55 = await cb55.main(mk55({ startTime: '12:00' }));
+    assertTrue('云端已下架的项目被服务端拒', r55.code === -1 && /下架/.test(r55.msg || ''), JSON.stringify(r55));
+    st55.collections.services[0].enabled = true;
+
+    // --- 云端新增的项目（静态表里没有），也能约 ---
+    st55.collections.services.push({
+      _id: 'sv2', serviceId: 9001, name: '云端新项目', price: 168,
+      duration: 60, slotCount: 2, categoryId: 1, enabled: true, sort: 99
+    });
+    r55 = await cb55.main(mk55({ serviceIds: [9001], startTime: '14:00' }));
+    assertTrue('云端新增的项目能下单（静态表里没有它）', r55.code === 0 && r55.order.totalAmount === 168,
+      JSON.stringify(r55));
+    assertTrue('新项目的时长口径也走云端', r55.order.totalSlotCount === 2, 'got ' + r55.order.totalSlotCount);
+
+    // --- 两边都没有的 id 仍然拒 ---
+    r55 = await cb55.main(mk55({ serviceIds: [123456], startTime: '16:00' }));
+    assertTrue('两边都不存在的项目被拒', r55.code === -1, JSON.stringify(r55));
+
+    st55.collections.bookings.length = 0;
+    delete st55.collections.services;
+  }
+  console.log('');
+
+  // ===== 测试56: 端上服务数据层（DEFAULT_SERVICES / setServiceCache / getServices）=====
+  console.log('\n测试56: 端上服务数据层');
+  {
+    mock.resetServiceCache();
+    assertTrue('未注入云数据时用默认 18 项', mock.getServices(true).length === 18, 'got ' + mock.getServices(true).length);
+    assertTrue('默认只返上架的（当前 13 项）', mock.getServices().length === 13, 'got ' + mock.getServices().length);
+    assertTrue('DEFAULT_SERVICES 保留 18 项作种子', mock.DEFAULT_SERVICES.length === 18, 'got ' + mock.DEFAULT_SERVICES.length);
+
+    // --- 注入云端数据后以它为准 ---
+    mock.setServiceCache([
+      { serviceId: 1, name: '云端项目A', price: 88, originalPrice: 128, duration: 60, slotCount: 2,
+        categoryId: 1, enabled: true, sort: 1, photoFileId: '' },
+      { serviceId: 2, name: '云端项目B', price: 108, originalPrice: 108, duration: 90, slotCount: 3,
+        categoryId: 2, enabled: false, sort: 2, photoFileId: 'cloud://x/b.jpg' }
+    ]);
+    assertTrue('注入后默认只返上架', mock.getServices().length === 1, 'got ' + mock.getServices().length);
+    assertTrue('includeDisabled 返全部', mock.getServices(true).length === 2, 'got ' + mock.getServices(true).length);
+    assertTrue('结果带 id 别名（页面一律按 item.id 渲染）',
+      mock.getServices()[0].id === 1 && mock.getServices()[0].serviceId === 1, JSON.stringify(mock.getServices()[0]));
+    assertTrue('slotCount 仍由 duration 兜底推导',
+      mock.getServices(true)[1].slotCount === 3, 'got ' + mock.getServices(true)[1].slotCount);
+
+    // --- 照片：有云图用云图，没有回退分类占位图 ---
+    assertTrue('没传照片时回退分类占位图',
+      mock.getServices()[0].photo === '/images/svc-1.jpg', mock.getServices()[0].photo);
+    assertTrue('传了照片时用云存储地址',
+      mock.getServices(true)[1].photo === 'cloud://x/b.jpg', mock.getServices(true)[1].photo);
+
+    // --- 兜底：空表/脏数据不能让顾客端空白 ---
+    mock.setServiceCache([]);
+    assertTrue('云端返空表时回退默认项目', mock.getServices(true).length === 18, 'got ' + mock.getServices(true).length);
+    mock.setServiceCache(null);
+    assertTrue('云端返 null 时回退默认项目', mock.getServices(true).length === 18, 'got ' + mock.getServices(true).length);
+
+    // --- 页面不许再直读静态表 ---
+    {
+      const fs56 = require('fs');
+      const stale56 = ['pages/index/index.js', 'pages/services/services.js', 'pages/detail/detail.js', 'pages/booking/booking.js']
+        .filter(f => /mock\.(activeServices|activeCategories)\b/.test(fs56.readFileSync(__dirname + '/../' + f, 'utf8')));
+      assertTrue('页面不再直读已删除的 mock.activeServices / activeCategories（静态表看不到店长的改动）',
+        stale56.length === 0, '仍在直读：' + stale56.join(', '));
+    }
+
+    // --- 静态兜底表要与种子一致（防兜底数据腐烂）---
+    {
+      const serverTable56 = require('../cloudfunctions/createBooking/services-data.js');
+      const seed56 = mock.DEFAULT_SERVICES.map(x => ({
+        id: x.id, name: x.name, price: x.price, duration: x.duration, slotCount: x.slotCount,
+        enabled: mock.isServiceEnabled(x.id)
+      }));
+      assertTrue('静态兜底表 === DEFAULT_SERVICES 种子',
+        JSON.stringify(serverTable56) === JSON.stringify(seed56),
+        '两张表不同 —— 跑 node tools/sync-services.js 重新生成');
+    }
+
+    mock.resetServiceCache();
+  }
+  console.log('');
+
+  // ===== 测试57: 服务管理页（pages/service-admin）=====
+  console.log('\n测试57: 服务管理页');
+  {
+    const fs57 = require('fs');
+    const rd57 = (f) => fs57.readFileSync(__dirname + '/../' + f, 'utf8');
+    const aj57 = JSON.parse(rd57('app.json'));
+
+    assertTrue('服务管理页已注册', aj57.pages.indexOf('pages/service-admin/service-admin') >= 0, aj57.pages.join(','));
+    assertTrue('服务管理不是 tab 页',
+      !aj57.tabBar.list.some(t => t.pagePath === 'pages/service-admin/service-admin'), '被误加进 tabBar');
+    const mg57 = rd57('pages/manage/manage.js');
+    assertTrue('门店管理里有「服务管理」入口',
+      mg57.indexOf('/pages/service-admin/service-admin') >= 0 && mg57.indexOf('服务管理') >= 0, '缺入口');
+
+    const sa57 = rd57('pages/service-admin/service-admin.js');
+    const tabs57 = ['pages/index/index', 'pages/services/services', 'pages/orders/orders', 'pages/profile/profile'];
+    assertTrue('不用 redirectTo/navigateTo 指向 tab 页',
+      tabs57.every(t => !new RegExp('(redirectTo|navigateTo)[^\\n]*' + t).test(sa57)), '会静默失败');
+
+    // 🔴 测试31 §4.7：先渲染缓存再拉云数据
+    const i57 = sa57.indexOf('  refreshList() {');
+    assertTrue('有 refreshList', i57 >= 0, '找不到');
+    const body57 = sa57.slice(i57, i57 + 900);
+    assertTrue('先渲染缓存再拉云数据',
+      body57.indexOf('this.setData(') >= 0 && body57.indexOf('this.setData(') < body57.indexOf('app.loadServicesForBoss('),
+      '渲染仍在 then 里：点进来要干等云函数');
+
+    // input 必须给显式 height（真机会裁字）
+    const wxss57 = rd57('pages/service-admin/service-admin.wxss');
+    const rule57 = wxss57.match(/\n\.input \{([\s\S]*?)\}/);
+    assertTrue('.input 给了显式 height', !!rule57 && /height:\s*\d/.test(rule57[1]),
+      rule57 ? rule57[1] : '找不到 .input 规则');
+
+    // --- 页面逻辑 ---
+    const prev57 = config.dataMode;
+    config.dataMode = 'local';
+    mock.resetServiceCache();
+    const page57 = requirePage('../pages/service-admin/service-admin.js');
+    const origLoad57 = app.loadServicesForBoss;
+    app.loadServicesForBoss = () => Promise.resolve(mock.getServices(true));
+    try {
+      await page57.onShow();
+      assertTrue('列表态默认展示', page57.data.mode === 'list', page57.data.mode);
+      assertTrue('列表含全部项目（店长视角看得到下架的）', page57.data.list.length === 18, 'got ' + page57.data.list.length);
+      assertTrue('下架的置灰排末尾', page57.data.list[page57.data.list.length - 1].enabled === false, '排序不对');
+
+      // 编辑已有项目：时长/分类只读
+      page57.onEditTap({ currentTarget: { dataset: { id: 9 } } });
+      assertTrue('点编辑进编辑态', page57.data.mode === 'edit', page57.data.mode);
+      assertTrue('带出原值', page57.data.form.name === '日常淡妆', page57.data.form.name);
+      assertTrue('🔴 改已有项目时时长只读', page57.data.durationEditable === false,
+        'durationEditable=' + page57.data.durationEditable);
+
+      // 新增：时长/分类可填
+      page57.onAddTap();
+      assertTrue('新增进编辑态且无 serviceId', page57.data.mode === 'edit' && !page57.data.form.serviceId,
+        JSON.stringify(page57.data.form));
+      assertTrue('新增时时长可填', page57.data.durationEditable === true, 'durationEditable=' + page57.data.durationEditable);
+
+      // 端上先拦
+      page57.setData({ 'form.name': '' });
+      assertTrue('空名字端上就被拦', (await page57.onSave()) === false, '放过去了');
+      page57.setData({ 'form.name': '测试项目', 'form.price': -1 });
+      assertTrue('负价端上就被拦', (await page57.onSave()) === false, '放过去了');
+      page57.setData({ 'form.price': 100, 'form.originalPrice': 88 });
+      assertTrue('划线价低于售价端上就被拦', (await page57.onSave()) === false, '放过去了');
+
+      // 保存
+      page57.setData({ 'form.originalPrice': 128 });
+      const origSave57 = app.saveService;
+      let sent57 = null;
+      app.saveService = (x) => { sent57 = x; return Promise.resolve({ code: 0, serviceId: 19, created: true }); };
+      try {
+        assertTrue('保存成功', (await page57.onSave()) === true, '保存失败');
+        assertTrue('新增不带 serviceId（服务端分配）', sent57.serviceId === undefined, JSON.stringify(sent57.serviceId));
+        assertTrue('新增带上时长与分类', typeof sent57.duration === 'number' && typeof sent57.categoryId === 'number',
+          JSON.stringify(sent57));
+        assertTrue('保存后回列表', page57.data.mode === 'list', page57.data.mode);
+      } finally { app.saveService = origSave57; }
+
+      // 上下架
+      const origSet57 = app.setServiceEnabled;
+      const origModal57 = wx.showModal;
+      let sentEnabled = null;
+      wx.showModal = (o) => o.success({ confirm: true });
+      app.setServiceEnabled = (id, en) => { sentEnabled = { id, en }; return Promise.resolve({ code: 0 }); };
+      try {
+        await page57.onToggleEnabled({ currentTarget: { dataset: { id: 9 } } });
+        assertTrue('下架传对了参数', sentEnabled && sentEnabled.id === 9 && sentEnabled.en === false,
+          JSON.stringify(sentEnabled));
+      } finally { app.setServiceEnabled = origSet57; wx.showModal = origModal57; }
+    } finally {
+      app.loadServicesForBoss = origLoad57;
+      config.dataMode = prev57;
+      mock.resetServiceCache();
+    }
   }
   console.log('');
 

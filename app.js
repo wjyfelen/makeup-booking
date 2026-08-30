@@ -30,6 +30,7 @@ App({
     this.loadBookings().catch((err) => console.warn('启动预取订单失败（页面 onShow 会重拉）', err));
     this.loadSchedules().catch(() => {});   // 预热 schedules，进预约页时已是热的
     this.loadArtists().catch(() => {});     // 预热化妆师，首页与预约页立刻有人可选
+    this.loadServices().catch(() => {});    // 预热项目表，首页与服务页立刻有东西可看
     this.watchMemory();
   },
 
@@ -42,6 +43,7 @@ App({
     wx.onMemoryWarning(() => {
       mock.resetScheduleCache();   // 下次访问会从 storage 重新载入
       mock.resetArtistCache();     // 同上：下次访问回退默认名单，云数据再拉
+      mock.resetServiceCache();    // 同上
     });
   },
 
@@ -198,6 +200,47 @@ App({
   reorderArtists(order) {
     return this.callData('artists', { action: 'reorder', order: order })
       .then((r) => this.loadArtists(true).then(() => r));
+  },
+
+  // ===== 服务项目（doc/服务管理方案.md）=====
+  /**
+   * 载入项目列表。与化妆师同理：变动很少，一次会话内缓存复用。
+   * 🔴 失败时退回 DEFAULT_SERVICES 再把错误抛出去——顾客端拿到空项目表就没东西可约了。
+   */
+  loadServices(force) {
+    if (!this.isCloudData()) { mock.setServiceCache(null); return Promise.resolve(null); }
+    if (!force && this._servicesLoaded) return Promise.resolve(null);
+    if (!force && this._servicesPending) return this._servicesPending;
+    const p = this.callData('services', { action: 'list' })
+      .then((r) => {
+        mock.setServiceCache((r && r.services) || null);
+        this._servicesLoaded = true;
+        this._servicesPending = null;
+      })
+      .catch((e) => {
+        mock.setServiceCache(null);
+        this._servicesPending = null;
+        throw e;
+      });
+    this._servicesPending = p;
+    return p;
+  },
+
+  /** 店长视角：含已下架。不进 mock 缓存，免得顾客端看到下架项目 */
+  loadServicesForBoss() {
+    if (!this.isCloudData()) return Promise.resolve(mock.getServices(true));
+    return this.callData('services', { action: 'list', includeDisabled: true })
+      .then((r) => (r && r.services) || []);
+  },
+
+  saveService(service) {
+    return this.callData('services', { action: 'save', service: service })
+      .then((r) => this.loadServices(true).then(() => r));
+  },
+
+  setServiceEnabled(serviceId, enabled) {
+    return this.callData('services', { action: 'setEnabled', serviceId: serviceId, enabled: enabled })
+      .then((r) => this.loadServices(true).then(() => r));
   },
 
   // ===== 标签库（老板维护的「擅长项目」候选池）=====

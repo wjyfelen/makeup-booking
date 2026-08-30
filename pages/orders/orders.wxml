@@ -6,6 +6,19 @@
     <view class="tab-item {{activeTab == item.key ? 'active' : ''}}" wx:for="{{tabs}}" wx:key="key" data-tab="{{item.key}}" bindtap="switchTab">{{item.label}}</view>
   </scroll-view>
 
+  <!-- 化妆师筛选：只给老板。用下拉而不是第二排胶囊——
+       两行同样的横滑标签视觉重量一样，第二行成了噪音，人多了还会更糟 -->
+  <picker class="filter-bar" wx:if="{{isBoss && artistOptions.length > 2}}"
+          range="{{artistOptions}}" range-key="pickerLabel"
+          value="{{artistIndex}}" bindchange="onArtistPickerChange">
+    <view class="filter-inner">
+      <text class="filter-label">化妆师</text>
+      <text class="filter-value">{{artistOptions[artistIndex].name}}</text>
+      <text class="filter-count">{{artistOptions[artistIndex].count}} 单</text>
+      <text class="filter-caret">▾</text>
+    </view>
+  </picker>
+
   <!-- 订单列表 -->
   <view class="order-list">
     <view class="order-card" wx:for="{{bookings}}" wx:key="id">

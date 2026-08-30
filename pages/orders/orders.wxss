@@ -82,3 +82,16 @@
 /* 多项目订单的明细行 */
 .order-items { padding: 4rpx 0 8rpx 52rpx; }
 .order-item-line { display: block; font-size: 22rpx; color: #A89C8D; line-height: 1.7; }
+
+/* 化妆师筛选：一行下拉，比状态标签轻一级，不跟它抢注意力 */
+.filter-bar { display: block; padding: 0 20rpx 12rpx; }
+.filter-inner {
+  display: flex; align-items: center; gap: 12rpx;
+  background: #fff; border-radius: 14rpx;
+  padding: 18rpx 22rpx;
+  font-size: 26rpx; color: #2B2724;
+}
+.filter-label { color: #A89C8D; }
+.filter-value { font-weight: 600; }
+.filter-count { color: #A2664A; font-variant-numeric: tabular-nums; }
+.filter-caret { margin-left: auto; color: #A89C8D; font-size: 22rpx; }

@@ -20,7 +20,12 @@ Page({
       { key: 'completed', label: '已完成' },
       { key: 'cancelled', label: '已取消' },
       { key: 'no_show', label: '未到店' }
-    ]
+    ],
+    // 按化妆师筛（仅老板）。0 = 全部。涵涵要回答「今天我自己做哪几单」，
+    // 原来只能在全店订单里一条条翻（2026-08-30 用户提出）
+    artistFilter: 0,
+    artistOptions: [],
+    artistIndex: 0
   },
 
   // 角色与订单列表合并为一次 setData
@@ -76,7 +81,11 @@ Page({
    */
   buildBookingList(activeTab) {
     const all = app.getOrdersByRole();
-    const filtered = activeTab === 'all' ? all : all.filter(b => b.status === activeTab);
+    // 两个筛选是「与」关系：状态 × 化妆师
+    const aid = Number(this.data.artistFilter) || 0;
+    const filtered = all
+      .filter(b => activeTab === 'all' || b.status === activeTab)
+      .filter(b => aid === 0 || Number(b.artistId) === aid);
     // 只有老板需要看「这单是谁的」；顾客看自己的单，这一行没意义
     const isBoss = app.isBoss();
 
@@ -96,7 +105,45 @@ Page({
       balanceDue: util.orderBalanceDue(b)
     }));
 
-    return { bookings: list };
+    return { bookings: list, artistOptions: this.buildArtistOptions(all) };
+  },
+
+  /**
+   * 化妆师筛选的候选。
+   * 🔴 只列**订单里真出现过的**人：没单的人列出来是干扰；
+   *    已停用但有历史单的要保留（否则那些单筛不出来）。
+   * 带上各自单数，老板一眼看出谁忙。
+   */
+  buildArtistOptions(all) {
+    const seen = [];
+    (all || []).forEach((b) => {
+      const id = Number(b.artistId);
+      if (!id) return;
+      const hit = seen.find(x => x.id === id);
+      if (hit) { hit.count += 1; return; }
+      seen.push({ id: id, name: b.artistName || ('化妆师 ' + id), count: 1 });
+    });
+    seen.sort((a, b) => b.count - a.count);
+    // pickerLabel 给下拉里显示（picker 的 range-key 只认一个字段，拼好带上单数）
+    return [{ id: 0, name: '全部化妆师', count: (all || []).length }].concat(seen)
+      .map(o => Object.assign({}, o, { pickerLabel: o.name + '（' + o.count + ' 单）' }));
+  },
+
+  /** picker 只给出下标，转成 id 后交给同一套筛选逻辑——事件适配与业务逻辑分开 */
+  onArtistPickerChange(e) {
+    const i = Number(e.detail.value) || 0;
+    const opt = (this.data.artistOptions || [])[i];
+    if (!opt) return;
+    this.onArtistFilterChange({ currentTarget: { dataset: { id: opt.id } } });
+  },
+
+  /** 切换化妆师筛选。状态筛选保持不动（两个维度独立） */
+  onArtistFilterChange(e) {
+    const id = Number(e.currentTarget.dataset.id) || 0;
+    this.data.artistFilter = id;   // buildBookingList 读的是 this.data，先就位
+    const patch = this.buildBookingList(this.data.activeTab);
+    const idx = Math.max(0, (patch.artistOptions || []).findIndex(o => Number(o.id) === id));
+    this.setData(Object.assign({ artistFilter: id, artistIndex: idx }, patch));
   },
 
   // 顾客：支付定金（待支付 → 已支付待确认，PRD 3.6）

@@ -66,7 +66,8 @@ const TITLES = ['店长', '高级化妆师']
 const LIMITS = {
   nameMax: 20, introMax: 40, descMax: 256,
   specialtyMax: 10, specialtyLenMax: 8,
-  ratingMax: 5, experienceMax: 50, orderCountMax: 999999
+  ratingMax: 5, experienceMax: 50, orderCountMax: 999999,
+  tagMax: 100          // 标签库上限（2026-08-30 用户拍板）
 }
 
 /** 字段校验。通过返回 null，否则返回给店长看的错误文案 */
@@ -140,9 +141,9 @@ function normalize(a) {
  *    云数据库不会自动建集合，但云函数可以自己建，就不用麻烦店长去控制台点。
  *    已存在时重复建会报错，忽略即可。
  */
-async function ensureCollection() {
+async function ensureCollection(name) {
   try {
-    await db.createCollection('artists')
+    await db.createCollection(name || 'artists')
   } catch (e) {
     const msg = String(e && (e.errMsg || e.message) || '')
     // 已存在（-501001 / already exist）是正常情况，其它错误才往上抛
@@ -164,6 +165,46 @@ async function fetchAll() {
     if (isCollectionMissing(e)) return []
     throw e
   }
+}
+
+/** 取标签库；集合不存在时返回空数组 */
+async function fetchTags() {
+  try {
+    const res = await db.collection('tags').limit(LIMITS.tagMax).get()
+    return res.data.sort((a, b) => (a.tagId || 0) - (b.tagId || 0))
+  } catch (e) {
+    if (isCollectionMissing(e)) return []
+    throw e
+  }
+}
+
+function toPublicTag(d) {
+  return { tagId: d.tagId, name: d.name || '' }
+}
+
+/**
+ * 标签改名后，把引用旧名字的化妆师一并刷掉。
+ * 不刷的话她们身上留着旧名字，跟标签库对不上，顾客端推荐匹配也会错。
+ * @returns {number} 刷了几位
+ */
+async function renameOnArtists(oldName, newName) {
+  const rows = await fetchAll()
+  let n = 0
+  for (const a of rows) {
+    const list = a.specialties || []
+    if (list.indexOf(oldName) < 0) continue
+    // 万一新名字已经在她身上了，去重
+    const next = []
+    list.forEach(function (s) {
+      const v = (s === oldName) ? newName : s
+      if (next.indexOf(v) < 0) next.push(v)
+    })
+    await db.collection('artists').doc(a._id).update({ data: {
+      specialties: next, updatedAt: new Date().toISOString()
+    } })
+    n++
+  }
+  return n
 }
 
 exports.main = async (event) => {
@@ -287,6 +328,86 @@ exports.main = async (event) => {
       } })
     }
     return { code: 0, updated: ids.length }
+  }
+
+  // ===== 标签库（老板维护的候选池，化妆师的「擅长项目」从这里勾选）=====
+  //
+  // 🔴 化妆师身上存的是**标签名**不是 tagId：顾客端 components/artist-card 和
+  //    pages/detail/detail.js 的推荐匹配都吃标签名，存 id 就得连它们一起改，
+  //    改动面无谓地放大。代价是改标签名要批量刷引用它的化妆师——店里就几个人，
+  //    一次循环的事（2026-08-30 用户拍板）。
+
+  if (action === 'listTags') {
+    return { code: 0, tags: (await fetchTags()).map(toPublicTag) }
+  }
+
+  if (action === 'saveTag') {
+    const name = String((event.name === undefined || event.name === null) ? '' : event.name).trim()
+    if (!name) return { code: -1, msg: '标签名不能为空' }
+    if (name.length > LIMITS.specialtyLenMax) {
+      return { code: -1, msg: '标签名不能超过 ' + LIMITS.specialtyLenMax + ' 字' }
+    }
+
+    const tags = await fetchTags()
+    const rawTagId = event.tagId
+    const tagId = (rawTagId === undefined || rawTagId === null || rawTagId === '') ? null : Number(rawTagId)
+
+    // 同名去重（去空白后比）。改名时不跟自己比
+    const clash = tags.find(t => String(t.name).trim() === name && t.tagId !== tagId)
+    if (clash) return { code: -1, msg: '已经有「' + name + '」这个标签了' }
+
+    if (tagId !== null) {
+      if (!Number.isInteger(tagId) || tagId <= 0) return { code: -1, msg: '标签参数非法' }
+      const doc = tags.find(t => t.tagId === tagId)
+      if (!doc) return { code: -1, msg: '标签不存在' }
+      const oldName = String(doc.name || '').trim()
+      await db.collection('tags').doc(doc._id).update({ data: {
+        name: name, updatedAt: new Date().toISOString(), updatedBy: OPENID
+      } })
+      // 改名要同步刷已引用它的化妆师，否则她们身上留着旧名字，标签库对不上
+      const renamedOn = (oldName && oldName !== name) ? await renameOnArtists(oldName, name) : 0
+      return { code: 0, tagId: tagId, created: false, renamedOn: renamedOn }
+    }
+
+    if (tags.length >= LIMITS.tagMax) {
+      return { code: -1, msg: '标签最多 ' + LIMITS.tagMax + ' 个，先删掉不用的' }
+    }
+    await ensureCollection('tags')
+    const maxTagId = tags.reduce((m, t) => Math.max(m, Number(t.tagId) || 0), 0)
+    await db.collection('tags').add({ data: {
+      tagId: maxTagId + 1, name: name,
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), updatedBy: OPENID
+    } })
+    return { code: 0, tagId: maxTagId + 1, created: true }
+  }
+
+  if (action === 'deleteTag') {
+    const tagId = Number(event.tagId)
+    if (!Number.isInteger(tagId) || tagId <= 0) return { code: -1, msg: '标签参数非法' }
+    const tags = await fetchTags()
+    const doc = tags.find(t => t.tagId === tagId)
+    if (!doc) return { code: -1, msg: '标签不存在' }
+
+    const name = String(doc.name || '').trim()
+    const users = (await fetchAll()).filter(a => (a.specialties || []).indexOf(name) >= 0)
+
+    // 有人在用就先问一声，别闷声把标签从她们身上摘掉
+    if (users.length > 0 && event.force !== true) {
+      return {
+        code: -1,
+        msg: name + ' 还有 ' + users.length + ' 位化妆师在用',
+        usedBy: users.length
+      }
+    }
+
+    for (const a of users) {
+      await db.collection('artists').doc(a._id).update({ data: {
+        specialties: (a.specialties || []).filter(s => s !== name),
+        updatedAt: new Date().toISOString(), updatedBy: OPENID
+      } })
+    }
+    await db.collection('tags').doc(doc._id).remove()
+    return { code: 0, removedFrom: users.length }
   }
 
   return { code: -1, msg: '未知操作：' + action }

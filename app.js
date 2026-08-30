@@ -200,6 +200,41 @@ App({
       .then((r) => this.loadArtists(true).then(() => r));
   },
 
+  // ===== 标签库（老板维护的「擅长项目」候选池）=====
+  /** @returns {Promise<Array>} [{tagId, name}] */
+  listTags() {
+    if (!this.isCloudData()) return Promise.resolve([]);
+    return this.callData('artists', { action: 'listTags' }).then((r) => (r && r.tags) || []);
+  },
+
+  /** 新增或改名。tagId 为空即新增 */
+  saveTag(tagId, name) {
+    const payload = { action: 'saveTag', name: name };
+    if (tagId) payload.tagId = tagId;
+    return this.callData('artists', payload);
+  },
+
+  /**
+   * 删标签。force=false 时若有化妆师在用，服务端会拒绝并带回 usedBy，
+   * 🔴 这个数字要透到页面上去问老板，所以不能只把 msg 抛出去。
+   */
+  deleteTag(tagId, force) {
+    return new Promise((resolve, reject) => {
+      wx.cloud.callFunction({
+        name: 'artists',
+        data: { action: 'deleteTag', tagId: tagId, force: force === true },
+        success: (res) => {
+          const r = res.result || {};
+          if (r.code === 0) { resolve(r); return; }
+          const err = new Error(r.msg || '删除失败');
+          err.usedBy = r.usedBy;      // 有几位化妆师在用，页面据此弹二次确认
+          reject(err);
+        },
+        fail: () => reject(new Error('网络异常，请稍后重试'))
+      });
+    });
+  },
+
   // ===== 订单管理（PRD 3.6 / 4.4）=====
   /**
    * 载入订单。storage 只在首次读一次，之后直接用 globalData——

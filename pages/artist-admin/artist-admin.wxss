@@ -103,6 +103,16 @@
 .tag-x { margin-left: 10rpx; color: #A89C8D; }
 .tag-add { display: flex; align-items: center; }
 .input-tag { flex: 1; }
+.pool { margin-top: 20rpx; }
+.pool-title { font-size: 24rpx; color: #A89C8D; margin-bottom: 12rpx; }
+.pool-tags { display: flex; flex-wrap: wrap; }
+.pool-tag {
+  background: #F7F2EB; color: #A89C8D; font-size: 24rpx;
+  padding: 10rpx 20rpx; border-radius: 20rpx; margin: 0 12rpx 12rpx 0;
+  border: 1rpx solid transparent;
+}
+.pool-on { background: #F1EADF; color: #A2664A; border-color: #A2664A; }
+
 .tag-btn {
   background: #F1EADF; color: #A2664A; font-size: 26rpx;
   padding: 20rpx 28rpx; border-radius: 14rpx; margin-left: 16rpx; flex-shrink: 0;

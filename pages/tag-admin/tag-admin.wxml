@@ -1,0 +1,37 @@
+<!--pages/tag-admin/tag-admin.wxml - 标签管理（老板增删店里统一的擅长项目标签）-->
+<view class="page-tag">
+
+  <view class="tip tip-warn" wx:if="{{!editable}}">演示模式：数据只存在这台手机上，改动不会同步。</view>
+
+  <view class="tip tip-seed" wx:if="{{needSeed}}">
+    <text>还没有标签。先加两个示例，之后自己增删。</text>
+    <view class="tip-btn" bindtap="onSeedTap">加示例</view>
+  </view>
+
+  <!-- 新增 -->
+  <view class="add-row">
+    <input class="add-input" value="{{newName}}" bindinput="onNewInput"
+           maxlength="{{limits.nameMax}}" placeholder="输入标签名，如「新娘妆」" />
+    <view class="add-btn" bindtap="onAddTap">添加</view>
+  </view>
+  <view class="count">{{tags.length}}/{{limits.tagMax}}</view>
+
+  <!-- 列表 -->
+  <view class="list" wx:if="{{tags.length}}">
+    <view class="row" wx:for="{{tags}}" wx:key="tagId">
+      <block wx:if="{{editingId === item.tagId}}">
+        <input class="edit-input" value="{{editingName}}" bindinput="onEditingInput"
+               maxlength="{{limits.nameMax}}" focus="true" />
+        <view class="op-btn" bindtap="onRenameSave">保存</view>
+        <view class="op-btn" bindtap="onRenameCancel">取消</view>
+      </block>
+      <block wx:else>
+        <view class="row-name">{{item.name}}</view>
+        <view class="op-btn" data-id="{{item.tagId}}" bindtap="onRenameTap">改名</view>
+        <view class="op-btn op-danger" data-id="{{item.tagId}}" bindtap="onDeleteTap">删除</view>
+      </block>
+    </view>
+  </view>
+
+  <view class="empty" wx:else>还没有标签，在上面加一个。</view>
+</view>

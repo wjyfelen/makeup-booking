@@ -3281,6 +3281,215 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试51: 标签库（老板增删，化妆师从库里勾选）=====
+  console.log('\n测试51: 标签库');
+  {
+    const Module51 = require('module');
+    const origResolve51 = Module51._resolveFilename;
+    Module51._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return origResolve51.call(this, request, ...rest);
+    };
+    const sdk51 = require('./wx-server-sdk-stub.js');
+    const fn51 = require('../cloudfunctions/artists/index.js');
+    Module51._resolveFilename = origResolve51;
+
+    const st51 = sdk51.__state;
+    const as51 = (o) => { st51.openid = o; };
+    st51.collections.users = [{ _id: 'ut1', openid: 'o-boss', role: 'boss' }];
+    delete st51.collections.tags;
+    delete st51.collections.artists;
+
+    // --- 权限：只有店长能碰标签库 ---
+    as51('o-customer-1');
+    assertTrue('顾客不能读标签库', (await fn51.main({ action: 'listTags' })).code === -1, '放行了');
+    assertTrue('顾客不能加标签', (await fn51.main({ action: 'saveTag', name: '偷加的' })).code === -1, '放行了');
+
+    // --- 集合没建时不能崩（化妆师那次踩过）---
+    as51('o-boss');
+    let r51 = await fn51.main({ action: 'listTags' });
+    assertTrue('标签集合没建时返回空表而非报错', r51.code === 0 && r51.tags.length === 0, JSON.stringify(r51));
+
+    // --- 新增 ---
+    r51 = await fn51.main({ action: 'saveTag', name: '新娘妆' });
+    assertTrue('新增标签成功', r51.code === 0 && r51.created === true, JSON.stringify(r51));
+    assertTrue('首个 tagId = 1', r51.tagId === 1, 'got ' + r51.tagId);
+    await fn51.main({ action: 'saveTag', name: '日常妆' });
+    r51 = await fn51.main({ action: 'listTags' });
+    assertTrue('标签库有 2 个', r51.tags.length === 2, JSON.stringify(r51.tags));
+    assertTrue('按 tagId 升序（先加的在前）',
+      r51.tags.map(t => t.name).join(',') === '新娘妆,日常妆', r51.tags.map(t => t.name).join(','));
+
+    // --- 校验 ---
+    assertTrue('空名字被拒', (await fn51.main({ action: 'saveTag', name: '  ' })).code === -1, '未拦');
+    assertTrue('超 8 字被拒', (await fn51.main({ action: 'saveTag', name: '一'.repeat(9) })).code === -1, '未拦');
+    const dup = await fn51.main({ action: 'saveTag', name: '新娘妆' });
+    assertTrue('同名重复被拒', dup.code === -1, JSON.stringify(dup));
+    const dupTrim = await fn51.main({ action: 'saveTag', name: '  新娘妆  ' });
+    assertTrue('去空白后同名也算重复', dupTrim.code === -1, JSON.stringify(dupTrim));
+
+    // --- 上限 100（用户拍板）---
+    for (let i = 3; i <= 100; i++) await fn51.main({ action: 'saveTag', name: 'T' + i });
+    r51 = await fn51.main({ action: 'listTags' });
+    assertTrue('刚好 100 个', r51.tags.length === 100, 'got ' + r51.tags.length);
+    const over = await fn51.main({ action: 'saveTag', name: '第101个' });
+    assertTrue('超过 100 个被拒', over.code === -1 && /100/.test(over.msg || ''), JSON.stringify(over));
+
+    // --- 改名 ---
+    r51 = await fn51.main({ action: 'saveTag', tagId: 2, name: '日常淡妆' });
+    assertTrue('改名成功且不新增', r51.code === 0 && r51.created === false, JSON.stringify(r51));
+    r51 = await fn51.main({ action: 'listTags' });
+    assertTrue('改名生效', r51.tags.some(t => t.tagId === 2 && t.name === '日常淡妆'),
+      JSON.stringify(r51.tags.filter(t => t.tagId === 2)));
+    assertTrue('改成已存在的名字被拒',
+      (await fn51.main({ action: 'saveTag', tagId: 2, name: '新娘妆' })).code === -1, '未拦');
+    assertTrue('改不存在的标签被拒',
+      (await fn51.main({ action: 'saveTag', tagId: 9999, name: 'X' })).code === -1, '未拦');
+
+    // --- 🔴 改名要同步已引用它的化妆师（化妆师存的是标签名，不是 id）---
+    sdk51.__createCollection('artists');
+    st51.collections.artists.length = 0;
+    st51.collections.artists.push(
+      { _id: 'ta1', artistId: 1, name: '涵涵', title: '店长', sort: 1, active: true, specialties: ['新娘妆', '日常淡妆'] },
+      { _id: 'ta2', artistId: 2, name: '小敏', title: '高级化妆师', sort: 2, active: true, specialties: ['日常淡妆'] },
+      { _id: 'ta3', artistId: 3, name: '小伟', title: '高级化妆师', sort: 3, active: true, specialties: [] }
+    );
+    r51 = await fn51.main({ action: 'saveTag', tagId: 2, name: '通勤妆' });
+    assertTrue('改名后同步刷了引用它的化妆师', r51.code === 0 && r51.renamedOn === 2,
+      '应刷 2 位，got ' + r51.renamedOn);
+    assertTrue('涵涵身上的标签跟着改了',
+      st51.collections.artists[0].specialties.join(',') === '新娘妆,通勤妆',
+      st51.collections.artists[0].specialties.join(','));
+    assertTrue('没引用的化妆师不受影响',
+      st51.collections.artists[2].specialties.length === 0, '被误改');
+
+    // --- 删除：有人在用时要先告知 ---
+    const del = await fn51.main({ action: 'deleteTag', tagId: 1 });
+    assertTrue('有化妆师在用时不闷声删', del.code === -1, JSON.stringify(del));
+    assertTrue('告知有几位在用', del.usedBy === 1, 'got ' + del.usedBy);
+    assertTrue('拒绝时标签还在',
+      (await fn51.main({ action: 'listTags' })).tags.some(t => t.tagId === 1), '被删了');
+
+    // --- 确认后强删：一并从化妆师身上摘掉 ---
+    const del2 = await fn51.main({ action: 'deleteTag', tagId: 1, force: true });
+    assertTrue('确认后可以删', del2.code === 0, JSON.stringify(del2));
+    assertTrue('告知从几位身上摘掉了', del2.removedFrom === 1, 'got ' + del2.removedFrom);
+    assertTrue('涵涵身上的这个标签被摘掉',
+      st51.collections.artists[0].specialties.join(',') === '通勤妆',
+      st51.collections.artists[0].specialties.join(','));
+    assertTrue('标签库里也没了',
+      !(await fn51.main({ action: 'listTags' })).tags.some(t => t.tagId === 1), '还在');
+
+    // --- 没人用的标签直接删 ---
+    const free = await fn51.main({ action: 'saveTag', name: '没人用' });
+    const del3 = await fn51.main({ action: 'deleteTag', tagId: free.tagId });
+    assertTrue('没人用的标签不用 force 就能删', del3.code === 0 && del3.removedFrom === 0, JSON.stringify(del3));
+
+    assertTrue('顾客不能删标签',
+      (as51('o-customer-1'), (await fn51.main({ action: 'deleteTag', tagId: 2, force: true })).code === -1), '放行了');
+    as51('o-boss');
+  }
+  console.log('');
+
+  // ===== 测试52: 标签管理页 + 化妆师编辑页从库里勾选 =====
+  console.log('\n测试52: 标签管理页');
+  {
+    const fs52 = require('fs');
+    const read52 = (f) => fs52.readFileSync(__dirname + '/../' + f, 'utf8');
+    const appJson52 = JSON.parse(read52('app.json'));
+
+    assertTrue('标签管理页已注册', appJson52.pages.indexOf('pages/tag-admin/tag-admin') >= 0, appJson52.pages.join(','));
+    assertTrue('标签管理不是 tab 页', !appJson52.tabBar.list.some(t => t.pagePath === 'pages/tag-admin/tag-admin'), '被误加进 tabBar');
+    const manageSrc52 = read52('pages/manage/manage.js');
+    assertTrue('管理 tab 里有「标签管理」入口',
+      manageSrc52.indexOf('/pages/tag-admin/tag-admin') >= 0 && manageSrc52.indexOf('标签管理') >= 0, '缺入口');
+
+    const prevMode52 = config.dataMode;
+    config.dataMode = 'local';
+    const page52 = requirePage('../pages/tag-admin/tag-admin.js');
+
+    const origList = app.listTags, origSave = app.saveTag, origDel = app.deleteTag;
+    let store52 = [];
+    app.listTags = () => Promise.resolve(store52.slice());
+    app.saveTag = (tagId, name) => {
+      if (tagId) { const t = store52.find(x => x.tagId === tagId); t.name = name; return Promise.resolve({ created: false }); }
+      store52.push({ tagId: store52.length + 1, name: name }); return Promise.resolve({ created: true });
+    };
+    app.deleteTag = () => Promise.resolve({ removedFrom: 0 });
+
+    try {
+      // --- 空库时引导导入 2 个示例（用户拍板：只留两个示例，老板自己增删）---
+      await page52.onShow();
+      assertTrue('库为空时提示导入示例', page52.data.needSeed === true, 'needSeed=' + page52.data.needSeed);
+      const n52 = await page52.onSeedTap();
+      assertTrue('只导入 2 个示例，不是把现有标签全灌进来', n52 === 2, 'got ' + n52);
+      assertTrue('示例落库了', store52.length === 2, JSON.stringify(store52));
+      await page52.onShow();
+      assertTrue('有标签后不再提示导入', page52.data.needSeed === false, 'needSeed=' + page52.data.needSeed);
+
+      // --- 新增 ---
+      page52.setData({ newName: '' });
+      assertTrue('空名字端上就被拦', (await page52.onAddTap()) === false, '空名字放过去了');
+      page52.setData({ newName: '一'.repeat(9) });
+      assertTrue('超 8 字端上就被拦', (await page52.onAddTap()) === false, '超长放过去了');
+      page52.setData({ newName: '  古风妆  ' });
+      assertTrue('新增成功', (await page52.onAddTap()) === true, '加不进去');
+      assertTrue('新增时 trim', store52[2].name === '古风妆', store52[2].name);
+      assertTrue('新增后输入框清空', page52.data.newName === '', 'newName=' + page52.data.newName);
+
+      // --- 上限 100（端上先拦一道）---
+      store52 = Array.from({ length: 100 }, (_, i) => ({ tagId: i + 1, name: 'T' + i }));
+      await page52.onShow();
+      page52.setData({ newName: '第101个' });
+      assertTrue('满 100 个时端上就拦住', (await page52.onAddTap()) === false, '放过去了');
+    } finally {
+      app.listTags = origList; app.saveTag = origSave; app.deleteTag = origDel;
+      config.dataMode = prevMode52;
+    }
+
+    // --- 化妆师编辑页：擅长项目从库里勾选 ---
+    {
+      config.dataMode = 'local';
+      mock.resetArtistCache();
+      const pageA52 = requirePage('../pages/artist-admin/artist-admin.js');
+      const origListTags = app.listTags;
+      app.listTags = () => Promise.resolve([{ tagId: 1, name: '新娘妆' }, { tagId: 2, name: '日常妆' }]);
+      try {
+        await pageA52.onShow();
+        pageA52.setData({ list: [{ artistId: 1, id: 1, name: '涵涵', title: '店长', specialties: ['古风妆'] }] });
+        pageA52.onEditTap({ currentTarget: { dataset: { id: 1 } } });
+        await pageA52.loadTags();
+        assertTrue('候选池来自标签库', pageA52.data.tagPool.map(t => t.name).join(',') === '新娘妆,日常妆',
+          JSON.stringify(pageA52.data.tagPool));
+        assertTrue('🔴 她身上不在库里的标签仍然保留（不被洗掉）',
+          pageA52.data.form.specialties.join(',') === '古风妆', pageA52.data.form.specialties.join(','));
+
+        // 点候选池里的标签 = 选中
+        pageA52.onPoolTap({ currentTarget: { dataset: { name: '新娘妆' } } });
+        assertTrue('点候选池加进已选', pageA52.data.form.specialties.join(',') === '古风妆,新娘妆',
+          pageA52.data.form.specialties.join(','));
+        pageA52.onPoolTap({ currentTarget: { dataset: { name: '新娘妆' } } });
+        assertTrue('再点一次取消选中', pageA52.data.form.specialties.join(',') === '古风妆',
+          pageA52.data.form.specialties.join(','));
+
+        // 自由输入的新标签要入库（用户拍板：能自由打，打完即入库）
+        const savedTags = [];
+        app.saveTag = (id, name) => { savedTags.push(name); return Promise.resolve({ created: true }); };
+        pageA52.setData({ newTag: '晚宴妆' });
+        await pageA52.onTagAdd();
+        assertTrue('自由输入的标签加到她身上',
+          pageA52.data.form.specialties.indexOf('晚宴妆') >= 0, pageA52.data.form.specialties.join(','));
+        assertTrue('自由输入的标签同时入库（下次别人也能选到）',
+          savedTags.indexOf('晚宴妆') >= 0, JSON.stringify(savedTags));
+      } finally {
+        app.listTags = origListTags;
+        config.dataMode = prevMode52;
+        mock.resetArtistCache();
+      }
+    }
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

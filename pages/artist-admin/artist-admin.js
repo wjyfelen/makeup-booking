@@ -50,12 +50,38 @@ Page({
     needSeed: false,     // 云集合为空，提示把现有化妆师导入云端
     cloudDown: false,    // 云端不可用（云函数没部署/连不上），此时改动存不进去
     cloudDownMsg: '',
-    newTag: ''           // 「擅长项目」输入框
+    newTag: '',          // 「擅长项目」输入框
+    tagPool: []          // 标签库候选池（老板在标签管理里维护）
   },
 
   onShow() {
     this.setData({ editable: config.dataMode === 'cloud' });
+    this.loadTags();
     return this.refreshList();
+  },
+
+  /** 拉标签库候选池。拉不到不影响编辑——老板还能自由打字 */
+  loadTags() {
+    return app.listTags()
+      .then((tags) => { this.setData({ tagPool: tags || [] }); })
+      .catch(() => { this.setData({ tagPool: [] }); });
+  },
+
+  /**
+   * 点候选池里的标签：没选就选上，选了就取消。
+   * 🔴 她身上原有、但不在库里的标签不受影响——不能因为库里没有就把人家的标签洗掉。
+   */
+  onPoolTap(e) {
+    const name = e.currentTarget.dataset.name;
+    if (!name) return;
+    const list = (this.data.form.specialties || []).slice();
+    const i = list.indexOf(name);
+    if (i >= 0) { list.splice(i, 1); }
+    else {
+      if (list.length >= LIMITS.specialtyMax) { util.showToast('最多 ' + LIMITS.specialtyMax + ' 个'); return; }
+      list.push(name);
+    }
+    this.setData({ 'form.specialties': list });
   },
 
   /**
@@ -274,6 +300,14 @@ Page({
     if (tag.length > LIMITS.specialtyLenMax) { util.showToast('单个不超过 ' + LIMITS.specialtyLenMax + ' 字'); return; }
     if (list.indexOf(tag) >= 0) { util.showToast('已经有这个了'); return; }
     this.setData({ 'form.specialties': list.concat([tag]), newTag: '' });
+    // 自由打的标签同时入库，下次别人也能选到（2026-08-30 用户拍板）。
+    // 入库失败不影响这次编辑——标签已经加到她身上了。
+    if (this.data.tagPool.every(t => t.name !== tag)) {
+      return app.saveTag(null, tag)
+        .then(() => this.loadTags())
+        .catch(() => {});
+    }
+    return Promise.resolve();
   },
 
   onTagRemove(e) {

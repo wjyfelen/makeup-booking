@@ -16,9 +16,16 @@ Page({
   // 原来 onLoad 与 onShow 各调一次 loadData，进首页时同一份 setData 白跑两遍
   // （官方《合理使用 setData》§2「避免不必要的数据更新调用」）。
   onShow() {
-    // 化妆师名单启动时预取；没取到（首启失败/还在路上）时补一次，回来再渲染
-    app.loadArtists().then(() => this.loadData()).catch(() => {});
+    // 先用缓存渲染（立刻可见）
     this.loadData();
+    // 🔴 云数据回来后必须重渲染一次，**项目表尤其不能漏**：
+    //    冷启动要 2~3.5s，这段时间首页用的是代码里的种子价格；
+    //    老板改过价的话，顾客会一直看到旧价直到下次进页面——价格不一致是最不该出的问题。
+    //    用非强制版：已经拉到过就直接返回，不会每次进页面都打云函数。
+    Promise.all([
+      app.loadArtists().catch(() => {}),
+      app.loadServices().catch(() => {})
+    ]).then(() => this.loadData());
   },
 
   loadData() {

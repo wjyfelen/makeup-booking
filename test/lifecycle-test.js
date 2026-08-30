@@ -3873,6 +3873,17 @@ async function main() {
       assertTrue('列表含全部项目（店长视角看得到下架的）', page57.data.list.length === 18, 'got ' + page57.data.list.length);
       assertTrue('下架的置灰排末尾', page57.data.list[page57.data.list.length - 1].enabled === false, '排序不对');
 
+      // 🔴 云函数只返 photoFileId 不返 photo，列表要自己补回退（化妆师那边踩过同样的坑）
+      {
+        const raw = [
+          { serviceId: 1, name: 'A', price: 1, duration: 30, categoryId: 1, enabled: true, sort: 1, photoFileId: '' },
+          { serviceId: 2, name: 'B', price: 1, duration: 30, categoryId: 2, enabled: true, sort: 2, photoFileId: 'cloud://x/p.jpg' }
+        ];
+        const got = page57.sortForBoss(raw);
+        assertTrue('没传照片的回退分类占位图', got[0].photo === '/images/svc-1.jpg', got[0].photo);
+        assertTrue('传了照片的用云存储地址', got[1].photo === 'cloud://x/p.jpg', got[1].photo);
+      }
+
       // 编辑已有项目：时长/分类只读
       page57.onEditTap({ currentTarget: { dataset: { id: 9 } } });
       assertTrue('点编辑进编辑态', page57.data.mode === 'edit', page57.data.mode);
@@ -3924,6 +3935,89 @@ async function main() {
       config.dataMode = prev57;
       mock.resetServiceCache();
     }
+  }
+  console.log('');
+
+  // ===== 测试58: UI 文案里不许有 Markdown 标记 =====
+  // 🔴 2026-08-30 真机截图抓到：编辑页提示语里的 `**新的**` 星号被原样渲染给老板看。
+  // WXML 和 showModal 都不解析 Markdown，写文档的习惯带进 UI 就会漏出去。
+  console.log('\n测试58: UI 文案无 Markdown 标记');
+  {
+    const fs58 = require('fs');
+    const path58 = require('path');
+    const root58 = __dirname + '/..';
+    const bad58 = [];
+
+    // WXML：模板里的可见文字
+    const pagesDir = path58.join(root58, 'pages');
+    const walk = (dir) => fs58.readdirSync(dir, { withFileTypes: true }).forEach((d) => {
+      const full = path58.join(dir, d.name);
+      if (d.isDirectory()) return walk(full);
+      if (!/\.wxml$/.test(d.name)) return;
+      fs58.readFileSync(full, 'utf8').split('\n').forEach((line, i) => {
+        if (line.indexOf('**') >= 0 && line.indexOf('<!--') < 0) {
+          bad58.push(path58.relative(root58, full) + ':' + (i + 1));
+        }
+      });
+    });
+    walk(pagesDir);
+    const compDir = path58.join(root58, 'components');
+    if (fs58.existsSync(compDir)) walk(compDir);
+
+    // JS：进 showModal / showToast 的文案
+    const jsFiles = require('child_process')
+      .execSync('git ls-files "pages/*.js"', { cwd: root58 }).toString().trim().split('\n')
+      .filter(f => f && fs58.existsSync(path58.join(root58, f)));
+    jsFiles.forEach((f) => {
+      fs58.readFileSync(path58.join(root58, f), 'utf8').split('\n').forEach((line, i) => {
+        const t = line.trim();
+        if (t.indexOf('//') === 0 || t.indexOf('*') === 0) return;   // 注释里随便写
+        if (/(content|title|text)\s*:\s*['"`][^'"`]*\*\*/.test(line) || /showToast\([^)]*\*\*/.test(line)) {
+          bad58.push(f + ':' + (i + 1));
+        }
+      });
+    });
+
+    assertTrue('UI 文案里没有 Markdown 星号（WXML/showModal 不解析，会原样显示）',
+      bad58.length === 0, '命中：' + bad58.join(', '));
+  }
+  console.log('');
+
+  // ===== 测试59: 云数据回来后要重渲染（价格尤其不能停在种子值）=====
+  // 🔴 2026-08-30 性能自检时发现：首页 onShow 只等 loadArtists 不等 loadServices，
+  // 冷启动那 2~3.5s 里页面用的是代码里的种子价格，云端回来也不重渲染 ——
+  // 老板改过价的话，顾客会一直看到旧价直到下次进页面。价格不一致是最不该出的问题。
+  console.log('\n测试59: 云数据回来后重渲染');
+  {
+    const fs59 = require('fs');
+    const rd59 = (f) => fs59.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    const idx59 = rd59('pages/index/index.js');
+    const iShow = idx59.indexOf('onShow() {');
+    const idxShow = idx59.slice(iShow, iShow + 700);
+    assertTrue('首页 onShow 等项目表回来后重渲染',
+      /loadServices\(\)/.test(idxShow) && /loadData\(\)/.test(idxShow),
+      '项目表（含价格）回来后不重渲染，顾客会看到种子价');
+    assertTrue('首页 onShow 也等化妆师', /loadArtists\(\)/.test(idxShow), '化妆师回来后不重渲染');
+    assertTrue('首页 onShow 先用缓存渲染（不干等云函数）',
+      idxShow.indexOf('this.loadData();') < idxShow.indexOf('loadServices()'),
+      '渲染在 then 里 = 冷启动白屏');
+
+    const svc59 = rd59('pages/services/services.js');
+    const sShow = svc59.slice(svc59.indexOf('onShow() {'), svc59.indexOf('onShow() {') + 600);
+    assertTrue('服务页 onShow 等项目表回来后重渲染',
+      /loadServices\(\)/.test(sShow) && /reloadServices\(\)/.test(sShow),
+      '同上：这页也会停在种子价');
+    assertTrue('服务页有 reloadServices', /^  reloadServices\(\) \{/m.test(svc59), '缺方法');
+
+    // 排序逻辑只能有一份
+    assertTrue('排序抽成了共用函数（onSortChange 与 reloadServices 不各写一份）',
+      /^  applySort\(list, sortBy\) \{/m.test(svc59), '排序口径会走散');
+
+    // 用非强制版：别每次进页面都打云函数
+    assertTrue('首页用非强制 loadServices（强制版=每次进页面打一次云函数）',
+      !/loadServices\(true\)/.test(idxShow), '用了强制版');
+    assertTrue('服务页用非强制 loadServices', !/loadServices\(true\)/.test(sShow), '用了强制版');
   }
   console.log('');
 

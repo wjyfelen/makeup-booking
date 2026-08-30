@@ -39,8 +39,25 @@ Page({
   },
 
   // 首页分类格跳转的参数经 globalData 中转（tab 页收不到 query），消费后即清
+  /**
+   * 云端项目表回来后重新取数并保持当前筛选/排序。
+   * 抽出来是因为 onLoad 与 onShow 都要用——onLoad 那次用缓存立刻渲染，
+   * onShow 这次等云数据回来纠正价格（老板可能刚改过）。
+   */
+  reloadServices() {
+    const services = mock.getServices();
+    this.allServices = services;
+    this.setData({
+      categories: mock.getActiveCategories(),
+      filteredServices: this.applySort(this.filterServices(services, this.data.activeCategory), this.data.sortBy)
+    });
+  },
+
   onShow() {
     const app = getApp();
+    // 🔴 项目表（含价格）云端回来后要重新取一次——冷启动那 2~3.5s 里
+    //    这页用的是代码里的种子价，老板改过价就会显示旧价（同首页）。
+    app.loadServices().then(() => this.reloadServices()).catch(() => {});
     const pending = app && app.globalData ? app.globalData.pendingCategoryId : null;
     if (pending === null || pending === undefined) return;
     app.globalData.pendingCategoryId = null;
@@ -67,28 +84,25 @@ Page({
     });
   },
 
+  /** 排序纯函数——onSortChange 与 reloadServices 共用，别各写一份（口径会走散） */
+  applySort(list, sortBy) {
+    const out = list.slice();
+    switch (sortBy) {
+      case 'price-asc': out.sort((a, b) => a.price - b.price); break;
+      case 'price-desc': out.sort((a, b) => b.price - a.price); break;
+      case 'rating': out.sort((a, b) => b.rating - a.rating); break;
+      default: break;   // default 用传进来的原顺序（调用方已按当前分类过滤好）
+    }
+    return out;
+  },
+
   // 排序
   onSortChange(e) {
     const sortBy = e.currentTarget.dataset.sort;
-    let list = [...this.data.filteredServices];
-
-    switch (sortBy) {
-      case 'price-asc':
-        list.sort((a, b) => a.price - b.price);
-        break;
-      case 'price-desc':
-        list.sort((a, b) => b.price - a.price);
-        break;
-      case 'rating':
-        list.sort((a, b) => b.rating - a.rating);
-        break;
-      default:
-        list = this.filterServices(this.allServices, this.data.activeCategory);
-    }
-
+    const base = this.filterServices(this.allServices, this.data.activeCategory);
     this.setData({
       sortBy,
-      filteredServices: list
+      filteredServices: this.applySort(base, sortBy)
     });
   }
 });

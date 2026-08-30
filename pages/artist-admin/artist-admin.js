@@ -18,6 +18,18 @@ const LIMITS = {
   specialtyMax: 10, specialtyLenMax: 8
 };
 
+/**
+ * 编辑页头像要显示什么。
+ * 🔴 新增化妆师时**没有**头像，不能回退到 /images/artist-1.jpg ——
+ *    那是涵涵的照片，新人一进来就顶着她的脸（2026-08-30 体验版实拍）。
+ *    返回空串让页面显示占位圆圈。
+ */
+function avatarPreviewOf(form) {
+  if (form && form.avatarFileId) return form.avatarFileId;
+  if (form && form.artistId) return '/images/artist-' + form.artistId + '.jpg';
+  return '';
+}
+
 const EMPTY_FORM = {
   artistId: null, name: '', title: '高级化妆师', intro: '', desc: '',
   specialties: [], rating: 5, experience: 1, orderCount: 0,
@@ -32,6 +44,7 @@ Page({
     titles: TITLES,
     titleIndex: 1,
     limits: LIMITS,
+    avatarPreview: '',
     saving: false,
     editable: true,      // 本地演示模式不可编辑（数据只在本机，改了别人也看不见）
     needSeed: false,     // 云集合为空，提示把现有化妆师导入云端
@@ -93,6 +106,7 @@ Page({
       mode: 'edit',
       form: Object.assign({}, EMPTY_FORM, { specialties: [] }),
       titleIndex: TITLES.indexOf(EMPTY_FORM.title),
+      avatarPreview: '',
       newTag: ''
     });
   },
@@ -109,6 +123,7 @@ Page({
       mode: 'edit',
       form: form,
       titleIndex: Math.max(0, TITLES.indexOf(form.title)),
+      avatarPreview: avatarPreviewOf(form),
       newTag: ''
     });
   },
@@ -215,7 +230,8 @@ Page({
       return wx.cloud.uploadFile({ cloudPath: cloudPath, filePath: file.tempFilePath })
         .then((r) => {
           const oldId = this.data.form.avatarFileId;
-          this.setData({ 'form.avatarFileId': r.fileID });   // 只动这一个字段
+          // 只动头像相关的两个字段，其它已填内容一律不碰
+          this.setData({ 'form.avatarFileId': r.fileID, avatarPreview: r.fileID });
           if (oldId && oldId.indexOf('cloud://') === 0 && oldId !== r.fileID) {
             const del = wx.cloud.deleteFile({ fileList: [oldId] });
             if (del && del.catch) del.catch(() => {});

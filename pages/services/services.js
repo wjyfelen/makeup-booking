@@ -40,6 +40,11 @@ Page({
 
   // 首页分类格跳转的参数经 globalData 中转（tab 页收不到 query），消费后即清
   onShow() {
+    // tabBar 选中态按路径同步（自定义 tabBar：老板 5 个、顾客 4 个，写死下标会错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/services/services');
+    }
     const app = getApp();
     const pending = app && app.globalData ? app.globalData.pendingCategoryId : null;
     if (pending === null || pending === undefined) return;

@@ -59,6 +59,12 @@
 
 .avatar-row { display: flex; flex-direction: column; align-items: center; margin-bottom: 32rpx; }
 .avatar-big { width: 160rpx; height: 160rpx; border-radius: 50%; background: #F1EADF; }
+/* 新增化妆师时还没有头像：给个空位，别顶着别人的脸 */
+.avatar-empty {
+  width: 160rpx; height: 160rpx; border-radius: 50%; background: #F1EADF;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 60rpx; color: #A89C8D;
+}
 .avatar-hint { font-size: 24rpx; color: #A2664A; margin-top: 14rpx; }
 
 .field { margin-bottom: 28rpx; }
@@ -70,13 +76,24 @@
 .field-inline .label { margin-bottom: 0; }
 .count { font-size: 22rpx; color: #A89C8D; font-weight: 400; }
 
+/* 🔴 <input> 必须给显式 height。微信的 input 有默认高度，
+   box-sizing: border-box 再加上下 padding 会把内容区挤没，真机上文字被裁掉一半
+   （2026-08-30 体验版实拍）。参照 pages/booking/booking.wxss 的 .remark-input：
+   给足高度、padding 只走左右。 */
 .input, .textarea {
-  background: #F7F2EB; border-radius: 14rpx; padding: 20rpx;
+  background: #F7F2EB; border-radius: 14rpx;
   font-size: 28rpx; color: #2B2724; width: 100%; box-sizing: border-box;
 }
-.textarea { height: 200rpx; }
+.input {
+  height: 80rpx; line-height: 80rpx; padding: 0 20rpx;
+}
+.textarea { height: 200rpx; padding: 20rpx; line-height: 1.6; }
 .input-num { width: 200rpx; text-align: right; }
-.picker { background: #F7F2EB; border-radius: 14rpx; padding: 20rpx; font-size: 28rpx; color: #2B2724; }
+.picker {
+  background: #F7F2EB; border-radius: 14rpx;
+  height: 80rpx; line-height: 80rpx; padding: 0 20rpx;
+  font-size: 28rpx; color: #2B2724;
+}
 
 .tags { display: flex; flex-wrap: wrap; margin-bottom: 12rpx; }
 .tag {

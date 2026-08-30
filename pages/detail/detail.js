@@ -16,7 +16,8 @@ Page({
 
   onLoad(options) {
     const id = Number(options.serviceId || options.id);
-    const service = mock.services.find(s => s.id === id);
+    // 用含下架的全量：详情页要能展示已下架项目（顾客从历史订单点进来），页面自己会标「已下架」
+    const service = mock.getServices(true).find(s => s.id === id);
     if (!service) {
       wx.showToast({ title: '服务不存在', icon: 'none' });
       setTimeout(() => wx.navigateBack(), 1500);
@@ -26,7 +27,7 @@ Page({
     const categoryName = cat ? cat.name : '';
     // 已下架项目仍允许看（老分享卡片会点进来），但不能再约——下架判断只有一处真源：
     // data/service-catalog.js。这里只读结果，不重复写规则。
-    const offline = !mock.isServiceEnabled(service.id);
+    const offline = service.enabled === false;
     this.setData({
       service,
       offline,

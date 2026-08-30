@@ -73,7 +73,7 @@ const categories = [
 
 // ===== 服务库（18 项，价格严格按门店价目表；字段：价格/划线原价/时长/评分/销量/标签/内容明细/温馨提示）=====
 // duration 单位分钟；slotCount 由 duration 自动推导（见文件末尾的归一化），每格 30 分钟
-const services = [
+const DEFAULT_SERVICES = [
   {
     id: 1, name: '吹干发', categoryId: 3, price: 10, originalPrice: 10, duration: 30, slotCount: 1,
     rating: 4.5, sales: 320, tags: [], hot: false, image: '💇',
@@ -294,7 +294,7 @@ const scheduleXiaoA = makeDefaultSchedule(ALL_OPEN);
 // slotCount 一律由 duration 推导，不采用各项目里手写的值。
 // 手写值在 1 小时制下本就对不上：90 分钟的项目写成 2 格（=2 小时）、30 分钟的写成 1 格（=1 小时）。
 // 30 分钟粒度下 slotCount = ceil(duration / 30)，与真实耗时严格对应。
-services.forEach(function (s) {
+DEFAULT_SERVICES.forEach(function (s) {
   s.slotCount = slotsFromDuration(s.duration);
 });
 
@@ -313,7 +313,7 @@ const banners = [
 // ===== 占位视觉（定制素材未到位前的统一口径） =====
 // 项目图 = 项目名首字、化妆师头像 = 名字末字（涵/敏/伟/A），配 avatarColor 暖色底。
 // 🔴 定制头像与项目图到位后：删掉下面两行，把 services[].image / DEFAULT_ARTISTS[].avatar 换成图片路径。
-services.forEach(s => { s.image = (s.name || '').trim().charAt(0); });
+DEFAULT_SERVICES.forEach(s => { s.image = (s.name || '').trim().charAt(0); });
 DEFAULT_ARTISTS.forEach(a => { const n = (a.name || '').trim(); a.avatar = n.charAt(n.length - 1); });
 // 头像网图占位（randomuser.me 免费素材 128px，images/artist-<id>.jpg）
 // 🔴 定制头像拍好后直接覆盖同名文件即可，代码不用动
@@ -322,9 +322,9 @@ DEFAULT_ARTISTS.forEach(a => { a.avatarImage = '/images/artist-' + a.id + '.jpg'
 // 🔴 定制素材到位后：覆盖 images/cat-<分类id>.png，或给 services[].imageIcon 换成实拍图路径
 categories.forEach(c => { c.iconImage = '/images/cat-' + c.id + '.png'; });
 categories.forEach(c => { c.photo = '/images/svc-' + c.id + '.jpg'; });   // 分类照片与该分类项目图同源
-services.forEach(s => { s.imageIcon = '/images/cat-' + s.categoryId + '.png'; });
+DEFAULT_SERVICES.forEach(s => { s.imageIcon = '/images/cat-' + s.categoryId + '.png'; });
 // 项目照片（loremflickr CC 素材，按分类配图）——🔴 涵涵的真实客片到位后按分类覆盖 images/svc-<分类id>.jpg
-services.forEach(s => { s.photo = '/images/svc-' + s.categoryId + '.jpg'; });
+DEFAULT_SERVICES.forEach(s => { s.photo = '/images/svc-' + s.categoryId + '.jpg'; });
 
 // ===== 门店信息 =====
 const shopInfo = {
@@ -334,6 +334,61 @@ const shopInfo = {
   hours: '07:00 ~ 24:00',   // 与时段模型一致（07:00 起可约早妆）
   wechatQr: '' // 老板微信二维码图片地址
 };
+
+// ===== 服务项目数据源 =====
+//
+// 云模式下权威数据在云集合 services（云函数 cloudfunctions/services，
+// 见 doc/服务管理方案.md）。DEFAULT_SERVICES 退居「首次种子 + 离线兜底」。
+// 🔴 模块不再导出 services / activeServices —— 一律走 getServices()，
+//    留静态出口出去，新代码抄过去就读不到店长的改动了（artists 那次的教训）。
+let serviceCache = null;
+
+/** 归一化一条项目记录：补齐页面要用、但云端不存的字段 */
+function normalizeService(x) {
+  const id = Number(x.serviceId !== undefined && x.serviceId !== null ? x.serviceId : x.id);
+  const name = String(x.name || '').trim();
+  const duration = Number(x.duration) || SLOT_MINUTES;
+  const categoryId = Number(x.categoryId) || 0;
+  return Object.assign({}, x, {
+    id: id,
+    serviceId: id,
+    name: name,
+    duration: duration,
+    // 占格数由时长兜底推导，云端没存也不会错
+    slotCount: Number(x.slotCount) || Math.max(1, Math.ceil(duration / SLOT_MINUTES)),
+    categoryId: categoryId,
+    content: x.content || [],
+    notice: x.notice || [],
+    tags: x.tags || [],
+    image: x.image || name.charAt(0),
+    imageIcon: x.imageIcon || ('/images/cat-' + categoryId + '.png'),
+    // 老板传过项目照片就用云存储地址，否则回退按分类共用的占位图
+    photo: x.photoFileId || x.photo || ('/images/svc-' + categoryId + '.jpg'),
+    enabled: x.enabled !== undefined ? (x.enabled !== false) : isServiceEnabled(id)
+  });
+}
+
+/**
+ * 注入云端项目列表。空表/非数组一律回退默认种子——
+ * 宁可显示默认项目，也不能让顾客端出现空白的服务列表。
+ */
+function setServiceCache(list) {
+  const src = (Array.isArray(list) && list.length) ? list : DEFAULT_SERVICES;
+  serviceCache = src.map(normalizeService).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+  return serviceCache;
+}
+
+/**
+ * 取项目列表。
+ * @param {boolean} [includeDisabled] 含已下架（只有店长视角要传；顾客端不要传）
+ */
+function getServices(includeDisabled) {
+  if (!serviceCache) setServiceCache(null);
+  return includeDisabled ? serviceCache : serviceCache.filter(function (s) { return s.enabled !== false; });
+}
+
+/** 仅供测试重置模块缓存——生产代码不要调用 */
+function resetServiceCache() { serviceCache = null; }
 
 // ===== 化妆师数据源 =====
 //
@@ -635,26 +690,32 @@ function calcEndTime(startTime, n) {
 }
 
 
-// ── 上下架派生表（配置在 data/service-catalog.js）────────────────────
-// services / categories 是全量表：历史订单要靠它查当时的项目名与价格，不能因为下架就查不到。
-// activeServices / activeCategories 是「顾客能看到、能约的」那一份，浏览面一律用这两个。
-const activeServices = services.filter(function (s) { return serviceCatalog.isEnabled(s.id); });
-
-// 分类里一个上架项目都没有的，别在筛选栏里露出来（点进去空列表是反人类的）
-const activeCategories = categories.filter(function (c) {
-  if (c.id === 0) return true;   // 「全部」常在
-  return activeServices.some(function (s) { return s.categoryId === c.id; });
-});
+// ── 上下架（默认配置在 data/service-catalog.js，上云后以云集合 services 的 enabled 为准）──
+// DEFAULT_SERVICES / categories 是全量表：历史订单要靠它查当时的项目名与价格，不能因为下架就查不到。
+// 「顾客能看到、能约的」那一份走 getServices()，浏览面一律用它。
+//
+// 🔴 分类筛选栏必须跟着**当前**项目算，不能再是启动时算死的常量：
+//    老板把某分类最后一个项目下架后，那个分类要立刻从筛选栏消失
+//    （点进去空列表是反人类的）。
+function getActiveCategories() {
+  const live = getServices();
+  return categories.filter(function (c) {
+    if (c.id === 0) return true;   // 「全部」常在
+    return live.some(function (s) { return s.categoryId === c.id; });
+  });
+}
 
 /** 该项目是否上架（可浏览、可新约）；历史订单展示不受此限 */
 function isServiceEnabled(id) { return serviceCatalog.isEnabled(id); }
 
 module.exports = {
   categories,
-  services,
-  activeCategories,
-  activeServices,
+  getActiveCategories,
   isServiceEnabled,
+  DEFAULT_SERVICES,
+  setServiceCache,
+  getServices,
+  resetServiceCache,
   SHOP_NOTES: serviceCatalog.SHOP_NOTES,
   DEFAULT_ARTISTS,
   setArtistCache,

@@ -10,7 +10,8 @@
     "pages/schedule/schedule",
     "pages/artist-admin/artist-admin",
     "pages/manage/manage",
-    "pages/tag-admin/tag-admin"
+    "pages/tag-admin/tag-admin",
+    "pages/service-admin/service-admin"
   ],
   "window": {
     "backgroundTextStyle": "light",

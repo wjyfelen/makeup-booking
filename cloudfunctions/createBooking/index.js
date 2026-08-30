@@ -1,7 +1,8 @@
 // 云函数：创建预约订单（上云方案 §云函数）
 // 四项安全整改中的两项在此落地：
 //   1. 订单号服务端生成，客户端不可指定
-//   2. 金额/时长/占格按服务端价目表（services-data.js）计算，不信任端上传参
+//   2. 金额/时长/占格按服务端价目表计算，不信任端上传参。
+//      价目表权威源是云集合 services（老板可改），services-data.js 是它读不到时的安全网
 // 调用：wx.cloud.callFunction({ name: 'createBooking', data: {
 //   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } })
 // 返回：{ code: 0, order } | { code: -1, msg }
@@ -64,6 +65,31 @@ function validateServiceIds(ids) {
   return null
 }
 
+/**
+ * 取权威价目表。
+ * 🔴 云集合 `services` 是权威（老板在小程序里改价/上下架就写这里），
+ *    静态 services-data.js 降级为**安全网**：集合不存在或读失败时兜住，
+ *    否则云库抖一下全店就下不了单（doc/服务管理方案.md §4）。
+ * 返回的条目统一成 { id, name, price, duration, slotCount, enabled }。
+ */
+async function loadPriceTable() {
+  try {
+    const res = await db.collection('services').limit(100).get()
+    if (res.data && res.data.length) {
+      return res.data.map(d => ({
+        id: Number(d.serviceId), name: d.name, price: Number(d.price),
+        duration: Number(d.duration), slotCount: Number(d.slotCount),
+        enabled: d.enabled !== false
+      }))
+    }
+  } catch (e) {
+    const code = String(e.errCode || e.code || '')
+    const missing = code.indexOf('502005') >= 0 || String(e.message || '').indexOf('not exist') >= 0
+    if (!missing) console.log('读 services 集合失败，回退静态表:', code || e.message)
+  }
+  return SERVICES
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
   const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } = event || {}
@@ -92,12 +118,12 @@ exports.main = async (event) => {
   }
 
   // 金额/时长/占格一律按服务端价目表计算
+  const priceTable = await loadPriceTable()
   const items = []
   for (const id of serviceIds) {
-    const svc = SERVICES.find(s => s.id === id)
+    const svc = priceTable.find(s => s.id === id)
     if (!svc) return { code: -1, msg: '项目不存在：' + id }
-    // 下架项目服务端也要拒——端上藏了入口不算数，直接调云函数能绕过（价目表按 enabled 标记，
-    // 由 tools/sync-services.js 从 data/service-catalog.js 生成）
+    // 下架项目服务端也要拒——端上藏了入口不算数，直接调云函数能绕过
     if (svc.enabled === false) return { code: -1, msg: '「' + svc.name + '」已下架，无法预约' }
     items.push({ id: svc.id, name: svc.name, price: svc.price, duration: svc.duration, slotCount: svc.slotCount })
   }

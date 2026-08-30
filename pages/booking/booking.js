@@ -35,7 +35,7 @@ Page({
     steps: STEPS,
     step: 1,
     // 步骤1：选服务（单选）
-    categories: mock.activeCategories,   // 只出有上架项目的分类（配置见 data/service-catalog.js）
+    categories: mock.getActiveCategories(),   // 只出有上架项目的分类（上架状态以云集合 services 为准）
     filteredServices: [],
     activeCat: 0,
     // 步骤1：选项目（可多选，PRD 3.6.1）
@@ -100,7 +100,7 @@ Page({
     // 从项目详情页带入首个项目（仍可继续加选其他项目）
     if (opts.serviceId) {
       // 深链可能指向已下架项目（老分享卡片），只认上架的，否则等于绕过上下架配置
-      const svc = mock.activeServices.find(x => x.id === parseInt(opts.serviceId));
+      const svc = mock.getServices().find(x => x.id === parseInt(opts.serviceId));
       if (svc) Object.assign(initial, this.buildSelection([svc.id]));
     }
     // 入口路径 B：从化妆师列表/详情「预约 TA」带 artistId 进来 → 选人行预选 TA（仍可随时切别人）
@@ -136,7 +136,8 @@ Page({
   // ===== 步骤1：选服务（可多选）=====
   /** 按分类筛选项目——纯计算，不碰 setData（规范 §2.1 逻辑下沉，可单测） */
   filterServices(cat) {
-    return cat === 0 ? mock.activeServices : mock.activeServices.filter(s => s.categoryId === cat);
+    const live = mock.getServices();
+    return cat === 0 ? live : live.filter(s => s.categoryId === cat);
   },
 
   buildServiceList() {
@@ -169,7 +170,7 @@ Page({
     const list = ids
       // 只按上架表取：选中来源（分类筛选/深链）都已过滤，这里再兜一层，
       // 万一有下架 id 混进来直接被 filter(Boolean) 丢掉，不会带进订单
-      .map(id => mock.activeServices.find(x => x.id === id))
+      .map(id => mock.getServices().find(x => x.id === id))
       .filter(Boolean)
       .map(svc => ({
         id: svc.id, name: svc.name, price: svc.price, originalPrice: svc.originalPrice,

@@ -988,6 +988,26 @@ async function main() {
       assertTrue('并发云调用合流', aj.indexOf('_bookingsPending') >= 0 && aj.indexOf('_schedulesPending') >= 0, '重复请求未合流');
       const sc = read('pages/schedule/schedule.js');
       assertTrue('排班页数据未就绪时禁止关时段（保护不静默失效）', sc.indexOf('this.dataReady') >= 0, '先渲染后刷新会让已约保护出现窗口期');
+
+      // 🔴 这条规矩原来只盯订单页，新加的老板页全漏了 ——
+      //    2026-08-30 用户报「点化妆师管理半天才弹出列表」，根因就是
+      //    refreshList 的 setData 全在 .then() 里，云函数返回前列表是空的。
+      [
+        ['pages/artist-admin/artist-admin.js', 'refreshList()', 'app.loadArtistsForBoss('],
+        ['pages/tag-admin/tag-admin.js', 'refresh()', 'app.listTags(']
+      ].forEach(([file, fnName, cloudCall]) => {
+        const src = read(file);
+        const i = src.indexOf('  ' + fnName + ' {');
+        assertTrue(file + ' 有 ' + fnName, i >= 0, '找不到函数');
+        const body = src.slice(i, i + 900);
+        const firstSet = body.indexOf('this.setData(');
+        const cloudAt = body.indexOf(cloudCall);
+        assertTrue(file + ' 先渲染缓存再拉云数据',
+          firstSet >= 0 && cloudAt >= 0 && firstSet < cloudAt,
+          '渲染仍在 then 里：点进来要干等云函数，列表半天不出来');
+      });
+      assertTrue('标签库一次会话内缓存复用（进一次编辑页打一次云函数太浪费）',
+        read('app.js').indexOf('_tagsCache') >= 0, '每次都重拉标签库');
     }
 
     // 5) 官方《内存优化》§5.1：booking 页延时跳转在 onUnload 里清理

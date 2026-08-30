@@ -201,17 +201,30 @@ App({
   },
 
   // ===== 标签库（老板维护的「擅长项目」候选池）=====
-  /** @returns {Promise<Array>} [{tagId, name}] */
-  listTags() {
-    if (!this.isCloudData()) return Promise.resolve([]);
-    return this.callData('artists', { action: 'listTags' }).then((r) => (r && r.tags) || []);
+  /**
+   * 取标签库。一次会话内缓存复用——标签变动很少（只有店长改），
+   * 每进一次编辑页就打一次云函数太浪费，冷启动那 0.5~1s 全砸在等待上。
+   * @param {boolean} [force] 店长改完标签后强制重拉
+   * @returns {Promise<Array>} [{tagId, name}]
+   */
+  listTags(force) {
+    if (!this.isCloudData()) return Promise.resolve(this._tagsCache || []);
+    if (!force && this._tagsCache) return Promise.resolve(this._tagsCache);
+    return this.callData('artists', { action: 'listTags' }).then((r) => {
+      this._tagsCache = (r && r.tags) || [];
+      return this._tagsCache;
+    });
   },
+
+  /** 同步拿缓存，拿不到返回空数组——页面用它先渲染，别干等云函数 */
+  cachedTags() { return this._tagsCache || []; },
 
   /** 新增或改名。tagId 为空即新增 */
   saveTag(tagId, name) {
     const payload = { action: 'saveTag', name: name };
     if (tagId) payload.tagId = tagId;
-    return this.callData('artists', payload);
+    // 写完让缓存失效，下次读拿到的是新的
+    return this.callData('artists', payload).then((r) => { this._tagsCache = null; return r; });
   },
 
   /**
@@ -225,7 +238,7 @@ App({
         data: { action: 'deleteTag', tagId: tagId, force: force === true },
         success: (res) => {
           const r = res.result || {};
-          if (r.code === 0) { resolve(r); return; }
+          if (r.code === 0) { this._tagsCache = null; resolve(r); return; }
           const err = new Error(r.msg || '删除失败');
           err.usedBy = r.usedBy;      // 有几位化妆师在用，页面据此弹二次确认
           reject(err);

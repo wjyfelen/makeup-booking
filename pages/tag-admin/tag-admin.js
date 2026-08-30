@@ -36,7 +36,10 @@ Page({
   },
 
   refresh() {
-    return app.listTags()
+    // 先铺缓存，云端回来再刷（同测试31 §4.7：setData 全在 then 里 = 干等云函数）
+    const cached = app.cachedTags();
+    if (cached.length && !this.data.tags.length) this.setData({ tags: cached, needSeed: false });
+    return app.listTags(true)
       .then((tags) => {
         const list = tags || [];
         this.setData({ tags: list, needSeed: list.length === 0 });

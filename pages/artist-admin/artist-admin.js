@@ -62,6 +62,9 @@ Page({
 
   /** 拉标签库候选池。拉不到不影响编辑——老板还能自由打字 */
   loadTags() {
+    // 同理：先铺缓存里的标签，云端回来再刷
+    const cachedTags = app.cachedTags();
+    if (cachedTags.length && !this.data.tagPool.length) this.setData({ tagPool: cachedTags });
     return app.listTags()
       .then((tags) => { this.setData({ tagPool: tags || [] }); })
       .catch(() => { this.setData({ tagPool: [] }); });
@@ -90,6 +93,11 @@ Page({
    *    不补一层回退的话，没传过头像的那几位在列表里 src 是空串（图裂）。
    */
   refreshList() {
+    // 🔴 先用启动时预取好的本地名单渲染，云端回来再覆盖。
+    //    把 setData 全放在 then 里 = 点进来干等云函数，列表半天不出来
+    //    （2026-08-30 用户报障；仓库 08-28 就定过这条规矩，见测试31 §4.7）
+    const cached = mock.getArtists(true);
+    if (cached.length && !this.data.list.length) this.setData({ list: cached });
     return app.loadArtistsForBoss()
       .then((list) => {
         const raw = (list && list.length) ? list : mock.getArtists(true);

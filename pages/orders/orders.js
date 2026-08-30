@@ -27,11 +27,6 @@ Page({
    * 原来把渲染放在 then 里 → 云函数冷启动那 0.5~1s 页面全白，切页面像卡住。
    */
   onShow() {
-    // tabBar 选中态按路径同步（自定义 tabBar：老板 5 个、顾客 4 个，写死下标会错位）
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().refresh();
-      this.getTabBar().setActive('/pages/orders/orders');
-    }
     this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
     app.loadBookings()
       .then(() => this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab))))
@@ -59,6 +54,19 @@ Page({
   },
 
   /**
+   * 这单该显示成哪个顾客。
+   * 🔴 没填称呼时必须兜一个能区分的标识，不能空着——老板一屏订单全是
+   * 「化妆师：涵涵」，认不出谁是谁就等于没这功能（2026-08-30 用户报障）。
+   * 历史订单没有 customerName 字段，全靠 openid 尾号兜底。
+   */
+  customerLabelOf(b) {
+    const name = String((b && b.customerName) || '').trim();
+    if (name) return name;
+    const oid = String((b && b._openid) || '');
+    return oid ? ('顾客 ' + oid.slice(-6)) : '未留称呼';
+  },
+
+  /**
    * 组装订单列表补丁 —— 纯计算，不碰 setData（规范 §2.1）
    * @param {string} activeTab 当前状态 Tab
    * @returns {Object} { bookings }
@@ -66,9 +74,13 @@ Page({
   buildBookingList(activeTab) {
     const all = app.getOrdersByRole();
     const filtered = activeTab === 'all' ? all : all.filter(b => b.status === activeTab);
+    // 只有老板需要看「这单是谁的」；顾客看自己的单，这一行没意义
+    const isBoss = app.isBoss();
 
     const list = filtered.map(b => ({
       ...b,
+      showCustomer: isBoss,
+      customerLabel: this.customerLabelOf(b),
       statusText: util.getStatusText(b.status),
       statusColor: util.getStatusColor(b.status),
       depositText: util.getDepositText(b.depositStatus, b.payMode),

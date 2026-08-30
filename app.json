@@ -20,7 +20,6 @@
     "backgroundColor": "#F7F2EB"
   },
   "tabBar": {
-    "custom": true,
     "color": "#A89C8D",
     "selectedColor": "#2B2724",
     "backgroundColor": "#F7F2EB",
@@ -37,10 +36,6 @@
       {
         "pagePath": "pages/orders/orders",
         "text": "订单"
-      },
-      {
-        "pagePath": "pages/manage/manage",
-        "text": "管理"
       },
       {
         "pagePath": "pages/profile/profile",

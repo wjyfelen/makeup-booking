@@ -940,8 +940,8 @@ async function main() {
 
     // 4.5) tabBar 页只能 switchTab 进：redirectTo/navigateTo 到订单页会静默失败
     //      （真机复现：支付完不跳转，2026-08-28）
-    const TABS = ['/pages/index/index', '/pages/services/services', '/pages/orders/orders', '/pages/manage/manage', '/pages/profile/profile'];
-    ['pages/booking/booking.js', 'pages/detail/detail.js', 'pages/index/index.js', 'pages/orders/orders.js', 'pages/profile/profile.js', 'pages/manage/manage.js', 'pages/artist-admin/artist-admin.js'].forEach(f => {
+    const TABS = ['/pages/index/index', '/pages/services/services', '/pages/orders/orders', '/pages/profile/profile'];
+    ['pages/booking/booking.js', 'pages/detail/detail.js', 'pages/index/index.js', 'pages/orders/orders.js', 'pages/profile/profile.js', 'pages/manage/manage.js', 'pages/artist-admin/artist-admin.js', 'pages/tag-admin/tag-admin.js'].forEach(f => {
       const src = read(f);
       TABS.forEach(t => {
         const bad = (src.indexOf("redirectTo({ url: '" + t) >= 0) || (src.indexOf("navigateTo({ url: '" + t) >= 0);
@@ -962,8 +962,10 @@ async function main() {
       const askIdx = bk.indexOf('this.askSubscribe()');
       assertTrue('booking 授权贴在 submitOrder（点击手势）开头', askIdx > idx && askIdx - idx < 200, `submitOrder@${idx} ask@${askIdx}`);
       assertTrue('booking 不再从支付流程里请求授权', bk.indexOf('askSubscribe(() =>') < 0, '仍在异步回调里请求');
-      const pf = read('pages/profile/profile.js');
-      assertTrue('店长有显式「开启接单提醒」入口', pf.indexOf("page: 'subscribe'") >= 0 && pf.indexOf('requestSubscribeMessage') >= 0, '缺少点击入口');
+      // 2026-08-30 起这个入口从「我的」搬进「门店管理」（老板功能统一收拢）
+      const mg = read('pages/manage/manage.js');
+      assertTrue('店长有显式「开启接单提醒」入口',
+        mg.indexOf("'subscribe'") >= 0 && mg.indexOf('requestSubscribeMessage') >= 0, '缺少点击入口');
     }
 
     // 4.7) 跳转性能：页面必须先用缓存渲染、云数据回来再刷，
@@ -1208,7 +1210,9 @@ async function main() {
   console.log('\n测试34: 全部 JS 语法检查');
   {
     const { execSync } = require('child_process');
-    const files = execSync('git ls-files "*.js"', { cwd: __dirname + '/..' }).toString().trim().split('\n');
+    // git ls-files 列的是已跟踪文件；删了还没 stage 的会在这里被当成语法错，先滤掉
+    const files = execSync('git ls-files "*.js"', { cwd: __dirname + '/..' }).toString().trim().split('\n')
+      .filter(f => require('fs').existsSync(__dirname + '/../' + f));
     let bad = [];
     files.forEach(f => {
       try { execSync(`node --check "${f}"`, { cwd: __dirname + '/..', stdio: 'pipe' }); }
@@ -2839,12 +2843,14 @@ async function main() {
     assertTrue('管理页不是 tabBar 页（要用 navigateTo 进）',
       !appJson.tabBar.list.some(t => t.pagePath === 'pages/artist-admin/artist-admin'), '被误加进 tabBar');
 
+    // 2026-08-30 起入口收进「门店管理」，「我的」里只留门店管理一项
     const profileSrc = fs48.readFileSync(__dirname + '/../pages/profile/profile.js', 'utf8');
-    assertTrue('老板菜单有「化妆师管理」入口', profileSrc.indexOf('化妆师管理') >= 0, '未加入口');
-    assertTrue('入口标了 isTab: false（标错会走 switchTab 静默失败）',
-      /化妆师管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
-    assertTrue('入口在 isBoss 分支里（顾客不该看到）',
-      profileSrc.indexOf('化妆师管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
+    const manageSrc48 = fs48.readFileSync(__dirname + '/../pages/manage/manage.js', 'utf8');
+    assertTrue('门店管理里有「化妆师管理」入口', manageSrc48.indexOf('化妆师管理') >= 0, '未加入口');
+    assertTrue('「我的」的门店管理入口标了 isTab: false',
+      /门店管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
+    assertTrue('门店管理入口在 isBoss 分支里（顾客不该看到）',
+      profileSrc.indexOf('门店管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
 
     // --- 防回退：2026-08-28 吃过两次 tab 跳转静默失败 ---
     const adminSrc = fs48.readFileSync(__dirname + '/../pages/artist-admin/artist-admin.js', 'utf8');
@@ -3174,110 +3180,68 @@ async function main() {
   }
   console.log('');
 
-  // ===== 测试50: 自定义 tabBar（老板 = 化妆师 + 多一个「管理」入口）=====
-  console.log('\n测试50: 自定义 tabBar');
+  // ===== 测试50: tabBar 与门店管理入口 =====
+  // 2026-08-30 用户拍板：底部不要「管理」tab，老板功能统一收到「我的 → 门店管理」。
+  // 自定义 tabBar 随之删除，退回微信原生（两种角色都是同样 4 个 tab，自己维护纯负担）。
+  console.log('\n测试50: tabBar 与门店管理入口');
   {
     const fs50 = require('fs');
     const read50 = (f) => fs50.readFileSync(__dirname + '/../' + f, 'utf8');
     const appJson50 = JSON.parse(read50('app.json'));
 
-    // --- 注册 ---
-    assertTrue('app.json 开了自定义 tabBar', appJson50.tabBar.custom === true, 'custom=' + appJson50.tabBar.custom);
+    // --- 退回原生 tabBar ---
+    assertTrue('tabBar 不再是自定义（原生更稳，少一堆自己写的坑）',
+      !appJson50.tabBar.custom, 'custom=' + appJson50.tabBar.custom);
+    assertTrue('自定义 tabBar 组件已删除',
+      !fs50.existsSync(__dirname + '/../custom-tab-bar'), 'custom-tab-bar 目录还在');
     const paths50 = appJson50.tabBar.list.map(t => t.pagePath);
-    assertTrue('tabBar 声明了全部 5 个页面（微信要求，含降级用）',
-      paths50.length === 5, paths50.join(','));
-    assertTrue('管理排第 4 位（我的永远最右）',
-      paths50[3] === 'pages/manage/manage' && paths50[4] === 'pages/profile/profile', paths50.join(','));
-    assertTrue('管理页在 pages 里注册', appJson50.pages.indexOf('pages/manage/manage') >= 0, appJson50.pages.join(','));
+    assertTrue('底部只有 4 个 tab：首页/服务/订单/我的',
+      paths50.join(',') === 'pages/index/index,pages/services/services,pages/orders/orders,pages/profile/profile',
+      paths50.join(','));
+    assertTrue('「管理」不再占底部 tab',
+      paths50.indexOf('pages/manage/manage') < 0, '管理还在 tabBar 里');
 
-    ['custom-tab-bar/index.js', 'custom-tab-bar/index.json', 'custom-tab-bar/index.wxml', 'custom-tab-bar/index.wxss']
-      .forEach(f => assertTrue('存在 ' + f, fs50.existsSync(__dirname + '/../' + f), '缺文件'));
+    // --- 门店管理页仍要注册，只是变成二级页 ---
+    assertTrue('门店管理页仍注册在 pages 里',
+      appJson50.pages.indexOf('pages/manage/manage') >= 0, appJson50.pages.join(','));
 
-    // --- 组件逻辑：按角色出 4 / 5 个 ---
-    const loadComp = () => {
-      const realComponent = global.Component;
-      let opts = null;
-      global.Component = (o) => { opts = o; };
-      delete require.cache[require.resolve('../custom-tab-bar/index.js')];
-      require('../custom-tab-bar/index.js');
-      global.Component = realComponent;
-      const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
-      Object.keys(opts.methods || {}).forEach(k => { ctx[k] = opts.methods[k].bind(ctx); });
-      if (opts.lifetimes && opts.lifetimes.attached) ctx.attached = opts.lifetimes.attached.bind(ctx);
-      return ctx;
-    };
-
-    const prevRole50 = app.globalData.role;
-
-    app.setRole('customer');
-    const barC = loadComp();
-    barC.refresh();
-    assertTrue('顾客看到 4 个 tab', barC.data.list.length === 4, 'got ' + barC.data.list.length);
-    assertTrue('顾客看不到「管理」',
-      !barC.data.list.some(t => t.text === '管理'), barC.data.list.map(t => t.text).join(','));
-    assertTrue('顾客 tab 顺序 = 首页/服务/订单/我的',
-      barC.data.list.map(t => t.text).join(',') === '首页,服务,订单,我的', barC.data.list.map(t => t.text).join(','));
-
-    app.setRole('boss');
-    const barB = loadComp();
-    barB.refresh();
-    assertTrue('老板看到 5 个 tab', barB.data.list.length === 5, 'got ' + barB.data.list.length);
-    assertTrue('老板 tab 顺序 = 首页/服务/订单/管理/我的',
-      barB.data.list.map(t => t.text).join(',') === '首页,服务,订单,管理,我的', barB.data.list.map(t => t.text).join(','));
-    assertTrue('老板保留全部顾客入口（老板本身也是化妆师，要能像顾客一样用）',
-      ['首页', '服务', '订单', '我的'].every(t => barB.data.list.some(x => x.text === t)),
-      barB.data.list.map(t => t.text).join(','));
-
-    // --- 🔴 选中态必须按路径算，不能按数字下标 ---
-    //     「我的」在顾客模式是第 4 个（idx 3）、老板模式是第 5 个（idx 4），
-    //     页面若传死下标，切完模式高亮就错位。
-    barB.setActive('/pages/profile/profile');
-    assertTrue('老板模式「我的」高亮在第 5 个', barB.data.selected === 4, 'got ' + barB.data.selected);
-    barC.setActive('/pages/profile/profile');
-    assertTrue('顾客模式「我的」高亮在第 4 个', barC.data.selected === 3, 'got ' + barC.data.selected);
-    barB.setActive('/pages/manage/manage');
-    assertTrue('管理页高亮在第 4 个', barB.data.selected === 3, 'got ' + barB.data.selected);
-
-    // 传了不存在的路径不能把高亮清成 -1 之外的怪值
-    barC.setActive('/pages/manage/manage');
-    assertTrue('顾客模式收到管理页路径时不高亮任何一个', barC.data.selected === -1, 'got ' + barC.data.selected);
-
-    // --- 5 个 tab 页都要同步选中态，漏一个那页 tab 就不高亮 ---
-    const tabFiles50 = {
-      'pages/index/index.js': '/pages/index/index',
-      'pages/services/services.js': '/pages/services/services',
-      'pages/orders/orders.js': '/pages/orders/orders',
-      'pages/manage/manage.js': '/pages/manage/manage',
-      'pages/profile/profile.js': '/pages/profile/profile'
-    };
-    Object.keys(tabFiles50).forEach(f => {
-      const src = read50(f);
-      assertTrue(f + ' 的 onShow 同步了 tabBar 选中态',
-        src.indexOf('getTabBar') >= 0 && src.indexOf(tabFiles50[f]) >= 0,
-        '缺 getTabBar().setActive(...)，这页的 tab 不会高亮');
-      assertTrue(f + ' 按路径而不是数字下标同步',
-        !/setData\(\s*\{\s*selected:\s*\d/.test(src),
-        '传死下标：切模式后「我的」高亮会错位');
+    // --- 页面不该再有 getTabBar 接线（自定义 tabBar 没了，调它会炸）---
+    ['pages/index/index.js', 'pages/services/services.js', 'pages/orders/orders.js',
+     'pages/profile/profile.js', 'pages/manage/manage.js'].forEach(f => {
+      assertTrue(f + ' 已拿掉 getTabBar 接线', read50(f).indexOf('getTabBar') < 0,
+        '自定义 tabBar 已删，还调 getTabBar 会拿到 undefined');
     });
 
-    // --- 切角色后 tabBar 要跟着变，不能等重启小程序 ---
+    // --- 「我的」里老板只有一个「门店管理」入口，不平铺一堆 ---
     const profSrc50 = read50('pages/profile/profile.js');
-    assertTrue('切角色后刷新 tabBar', /onRoleSwitch[\s\S]{0,900}getTabBar/.test(profSrc50),
-      '切完模式 tab 不变，得重启小程序才生效');
-
-    // --- 管理页把老板功能收进去 ---
-    const manageSrc50 = read50('pages/manage/manage.js');
-    ['/pages/schedule/schedule', '/pages/artist-admin/artist-admin'].forEach(p => {
-      assertTrue('管理页有入口 ' + p, manageSrc50.indexOf(p) >= 0, '缺入口');
+    assertTrue('老板菜单有「门店管理」', /门店管理/.test(profSrc50), '缺入口');
+    assertTrue('门店管理标了 isTab: false（标错会走 switchTab 静默失败）',
+      /门店管理[^}]*isTab:\s*false/.test(profSrc50), 'isTab 标错');
+    ['排班管理', '化妆师管理', '标签管理'].forEach(t => {
+      assertTrue('「我的」里不再平铺「' + t + '」（收进门店管理了）',
+        profSrc50.indexOf("text: '" + t + "'") < 0, t + ' 还平铺在「我的」里');
     });
-    assertTrue('管理页用 navigateTo 进二级页（它们不是 tab 页）',
-      manageSrc50.indexOf('navigateTo') >= 0, '缺 navigateTo');
-    assertTrue('管理页不用 navigateTo/redirectTo 指向 tab 页',
-      !/(navigateTo|redirectTo)[^\n]*pages\/(index|services|orders|profile|manage)\//.test(manageSrc50),
-      '会静默失败，须用 switchTab');
 
-    app.globalData.role = prevRole50;
-    app.setRole(prevRole50 || 'customer');
+    // --- 明细都在门店管理里 ---
+    const manageSrc50 = read50('pages/manage/manage.js');
+    ['/pages/schedule/schedule', '/pages/artist-admin/artist-admin', '/pages/tag-admin/tag-admin']
+      .forEach(pth => assertTrue('门店管理里有入口 ' + pth, manageSrc50.indexOf(pth) >= 0, '缺入口'));
+    assertTrue('接单提醒也收进门店管理', manageSrc50.indexOf('subscribe') >= 0, '缺接单提醒');
+
+    // --- 页面逻辑：进门店管理不该再依赖 tabBar ---
+    const prevMode50 = config.dataMode;
+    config.dataMode = 'local';
+    const pageM = requirePage('../pages/manage/manage.js');
+    app.setRole('boss');
+    await pageM.onShow();
+    assertTrue('门店管理页老板可见', pageM.data.isBoss === true, 'isBoss=' + pageM.data.isBoss);
+    assertTrue('四个入口都在', pageM.data.entries.length === 4,
+      pageM.data.entries.map(e => e.text).join(','));
+    app.setRole('customer');
+    await pageM.onShow();
+    assertTrue('顾客进来只看到提示', pageM.data.isBoss === false, 'isBoss=' + pageM.data.isBoss);
+    app.setRole('boss');
+    config.dataMode = prevMode50;
   }
   console.log('');
 
@@ -3487,6 +3451,97 @@ async function main() {
         mock.resetArtistCache();
       }
     }
+  }
+  console.log('');
+
+  // ===== 测试53: 老板订单看得出是谁下的（2026-08-30 用户报障）=====
+  console.log('\n测试53: 订单显示顾客称呼');
+  {
+    const Module53 = require('module');
+    const orig53 = Module53._resolveFilename;
+    Module53._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return orig53.call(this, request, ...rest);
+    };
+    const sdk53 = require('./wx-server-sdk-stub.js');
+    const createBooking53 = require('../cloudfunctions/createBooking/index.js');
+    Module53._resolveFilename = orig53;
+
+    const st53 = sdk53.__state;
+    sdk53.__createCollection('bookings');
+    st53.collections.bookings.length = 0;
+    st53.openid = 'o-cust-x';
+    const TMR53 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const mk53 = (over) => Object.assign({
+      serviceIds: [onRow.id], artistId: 1, artistName: '涵涵', artistTitle: '店长',
+      date: TMR53, dateLabel: '明天', startTime: '09:00', remark: ''
+    }, over);
+
+    // --- 服务端要落库顾客称呼 ---
+    let r53 = await createBooking53.main(mk53({ customerName: '  小王  ' }));
+    assertTrue('下单成功', r53.code === 0, JSON.stringify(r53));
+    assertTrue('顾客称呼落库并 trim', st53.collections.bookings[0].customerName === '小王',
+      JSON.stringify(st53.collections.bookings[0].customerName));
+    assertTrue('订单返回里带上称呼', r53.order.customerName === '小王', JSON.stringify(r53.order.customerName));
+
+    // 没填也要能下单（不能因为没填称呼就拦住生意）
+    r53 = await createBooking53.main(mk53({ startTime: '11:00' }));
+    assertTrue('不填称呼也能下单', r53.code === 0, JSON.stringify(r53));
+    assertTrue('没填时落空串而不是 undefined（真机拒绝写 undefined）',
+      st53.collections.bookings[1].customerName === '', JSON.stringify(st53.collections.bookings[1].customerName));
+
+    // 超长要截断，别让人塞一篇文章进来
+    r53 = await createBooking53.main(mk53({ startTime: '13:00', customerName: '一'.repeat(50) }));
+    assertTrue('称呼超长被截断', st53.collections.bookings[2].customerName.length <= 20,
+      'len=' + st53.collections.bookings[2].customerName.length);
+
+    // --- 订单页：老板看得见顾客，顾客自己看不见这一行 ---
+    const prevMode53 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.bookings = [
+      { id: 'B1', status: 'pending', services: [{ id: 9, name: '日常淡妆', price: 88 }],
+        serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, deposit: 50, balanceDue: 38,
+        artistName: '涵涵', date: '2099-12-30', dateLabel: '12月30日', startTime: '10:00', endTime: '11:00',
+        depositStatus: 'paid', customerName: '小王', _openid: 'o441c3UaMso0_z_0GWO1GJdIhmTk' },
+      { id: 'B2', status: 'pending', services: [{ id: 9, name: '日常淡妆', price: 88 }],
+        serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, deposit: 50, balanceDue: 38,
+        artistName: '小敏', date: '2099-12-30', dateLabel: '12月30日', startTime: '12:00', endTime: '13:00',
+        depositStatus: 'paid', customerName: '', _openid: 'o-someone-else-xyz' }
+    ];
+    const pageO = requirePage('../pages/orders/orders.js');
+    app.setRole('boss');
+    pageO.onShow();
+    const bs = pageO.data.bookings || [];
+    assertTrue('老板视角能看到全部订单', bs.length === 2, 'got ' + bs.length);
+    assertTrue('填了称呼的显示称呼', bs[0].customerLabel === '小王', bs[0].customerLabel);
+    assertTrue('🔴 没填称呼的兜个能认的标识，不能空着',
+      !!bs[1].customerLabel && bs[1].customerLabel.length > 0, 'customerLabel=' + bs[1].customerLabel);
+    assertTrue('没填时用 openid 尾号兜底（老板至少能区分是不同的人）',
+      bs[1].customerLabel.indexOf('xyz') >= 0, bs[1].customerLabel);
+
+    app.setRole('customer');
+    pageO.onShow();
+    assertTrue('顾客视角不显示顾客行（看自己的单没意义）',
+      (pageO.data.bookings || []).every(b => !b.showCustomer), '顾客也看到了这一行');
+    app.setRole('boss');
+    pageO.onShow();
+    assertTrue('老板视角才显示顾客行',
+      (pageO.data.bookings || []).every(b => b.showCustomer === true), '老板没看到这一行');
+
+    // WXML 得真的渲染这一行，否则数据算了也白算
+    const ordWxml = require('fs').readFileSync(__dirname + '/../pages/orders/orders.wxml', 'utf8');
+    assertTrue('订单卡片渲染了顾客行', ordWxml.indexOf('customerLabel') >= 0, 'WXML 没渲染');
+
+    // 预约页要有称呼输入框，且带上一次填的
+    const bkWxml = require('fs').readFileSync(__dirname + '/../pages/booking/booking.wxml', 'utf8');
+    assertTrue('预约页有称呼输入框', /customerName/.test(bkWxml), '缺输入框');
+    const bkJs = require('fs').readFileSync(__dirname + '/../pages/booking/booking.js', 'utf8');
+    assertTrue('下单时把称呼传给云函数', bkJs.indexOf('customerName') >= 0, '没传');
+    assertTrue('记住上次填的称呼（回头客免填）', /customerName[\s\S]{0,300}(setStorageSync|getStorageSync)/.test(bkJs)
+      || /(setStorageSync|getStorageSync)[\s\S]{0,300}customerName/.test(bkJs), '没做记忆');
+
+    app.globalData.bookings = [];
+    config.dataMode = prevMode53;
   }
   console.log('');
 

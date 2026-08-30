@@ -16,11 +16,6 @@ Page({
   // 原来 onLoad 与 onShow 各调一次 loadData，进首页时同一份 setData 白跑两遍
   // （官方《合理使用 setData》§2「避免不必要的数据更新调用」）。
   onShow() {
-    // tabBar 选中态按路径同步（自定义 tabBar：老板 5 个、顾客 4 个，写死下标会错位）
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().refresh();
-      this.getTabBar().setActive('/pages/index/index');
-    }
     // 化妆师名单启动时预取；没取到（首启失败/还在路上）时补一次，回来再渲染
     app.loadArtists().then(() => this.loadData()).catch(() => {});
     this.loadData();

@@ -18,11 +18,6 @@ Page({
   },
 
   onShow() {
-    // tabBar 选中态按路径同步（自定义 tabBar：老板 5 个、顾客 4 个，写死下标会错位）
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().refresh();
-      this.getTabBar().setActive('/pages/profile/profile');
-    }
     const isBoss = app.isBoss();
     // 先用缓存渲染（菜单与计数立刻可见），云数据回来再刷一次
     this.renderCounts(isBoss);
@@ -41,10 +36,9 @@ Page({
       { text: '我的订单', page: '/pages/orders/orders', isTab: true }
     ];
     if (isBoss) {
-      menuList.push({ text: '排班管理', page: '/pages/schedule/schedule', isTab: false });
-      menuList.push({ text: '化妆师管理', page: '/pages/artist-admin/artist-admin', isTab: false });
-      // 订阅授权必须由点击手势触发，所以给店长一个显式入口（见 onMenuTap 的 'subscribe' 分支）
-      menuList.push({ text: '开启接单提醒', page: 'subscribe', isTab: false });
+      // 老板功能统一收进「门店管理」一个入口，明细在里面（2026-08-30 用户拍板：
+      // 不占底部 tab、也不在「我的」里平铺一堆）。
+      menuList.push({ text: '门店管理', page: '/pages/manage/manage', isTab: false });
     }
     menuList.push({ text: '我的收藏', page: '', isTab: false });
     menuList.push({ text: '优惠券', page: '', isTab: false });
@@ -68,12 +62,6 @@ Page({
         const role = roles[res.tapIndex];
         app.setRole(role);
         this.setData({ isBoss: role === 'boss' });
-        // 切完模式 tabBar 要立刻跟着变（老板多一个「管理」），
-        // 不刷新的话得重启小程序才生效
-        if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-          this.getTabBar().refresh();
-          this.getTabBar().setActive('/pages/profile/profile');
-        }
         util.showToast(role === 'boss' ? '已切换为老板模式（涵涵）' : '已切换为顾客模式');
       }
     });

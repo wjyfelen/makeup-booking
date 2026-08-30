@@ -3,6 +3,7 @@
 // 定金为主金额（¥50 · 未支付/已支付/已退还/未退还），尾款到店付
 const app = getApp();
 const util = require('../../utils/util.js');
+const mock = require('../../data/mock.js');   // 改派要列在职化妆师
 const refund = require('../../utils/refund.js');
 
 Page({
@@ -151,6 +152,34 @@ Page({
           .then(() => { util.showToast('已接单', 'success'); this.loadBookings(); })
           .catch((err) => util.showToast(err.message || '接单失败'));
       }
+    });
+  },
+
+  /**
+   * 老板：改派（换化妆师）。只换人不动时间，改时间走改约。
+   * 候选人排除当前这位——改派给自己没意义，服务端也会拒。
+   */
+  onReassign(e) {
+    const id = e.currentTarget.dataset.id;
+    const order = (app.getOrdersByRole() || []).find(b => b.id === id);
+    if (!order) return Promise.resolve();
+    const others = mock.getArtists().filter(a => Number(a.id) !== Number(order.artistId));
+    if (!others.length) { util.showToast('没有别的化妆师可改派'); return Promise.resolve(); }
+
+    return new Promise((resolve) => {
+      wx.showActionSheet({
+        itemList: others.map(a => a.name + '（' + a.title + '）'),
+        success: (res) => resolve(others[res.tapIndex]),
+        fail: () => resolve(null)
+      });
+    }).then((picked) => {
+      if (!picked) return;
+      return app.reassignOrder(id, {
+        artistId: Number(picked.id), artistName: picked.name, artistTitle: picked.title
+      })
+        .then(() => { util.showToast('已改派给' + picked.name, 'success'); this.loadBookings(); })
+        // 服务端会告诉你为什么不行（没排班 / 被约走了），原样透出来
+        .catch((err) => util.showToast((err && err.message) || '改派失败'));
     });
   },
 

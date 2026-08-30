@@ -639,6 +639,33 @@ App({
   },
 
   /**
+   * 改派：把这一单换给别的化妆师（只换人不动时间，改时间走改约）。
+   * 服务端会校验新化妆师那个时段有没有排班、有没有被别人约走。
+   * @param {string} id 订单号
+   * @param {{artistId:number, artistName:string, artistTitle:string}} artist 新化妆师
+   */
+  reassignOrder(id, artist) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', {
+        id: id, action: 'reassign',
+        artistId: artist.artistId, artistName: artist.artistName, artistTitle: artist.artistTitle
+      }).then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (['pending', 'confirmed'].indexOf(item.status) < 0) {
+      return Promise.reject(new Error('仅待确认或已确认的订单可改派'));
+    }
+    item.reassignedFrom = item.artistId;
+    item.artistId = artist.artistId;
+    item.artistName = artist.artistName;
+    item.artistTitle = artist.artistTitle;
+    item.reassignedAt = new Date().toISOString();
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /**
    * 标记未到店：顾客没来。定金**不退归店里**（定金存在的意义），
    * 但老板可以事后走 refundDeposit 手动退（用户拍板 D：留这个口子）。
    */

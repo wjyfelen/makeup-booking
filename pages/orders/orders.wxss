@@ -57,6 +57,8 @@
 .action-btn.reject { background: #F1EADF; color: #A2664A; }
 /* 未到店：定金归店里，偏红提示这是对顾客不利的操作，别手滑 */
 .action-btn.noshow { background: #C0654A; color: #fff; }
+/* 改派：中性操作，只是换个人做，不涉及钱 */
+.action-btn.reassign { background: #F1EADF; color: #2B2724; }
 .action-btn.complete { background: #1890FF; color: #fff; }
 /* 🔴 取消是次要但**可点**的操作：原来浅米底(#EFE7D9)+灰字(#A89C8D) 对比度太低，
    看着像已禁用，用户反馈「取消不了」其实是没意识到能点（2026-08-28 截图核实）。

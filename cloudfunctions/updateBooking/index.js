@@ -9,6 +9,7 @@
 //           'accept'   老板，pending → confirmed
 //           'complete' 本人或老板，confirmed → completed
 //           'cancel'   本人或老板；服务端时间判退款资格，规则内先退款再取消
+//           'reassign' 老板，换化妆师（只换人不动时间）；校验新化妆师排班与档期
 //           'refund'   老板手动退定金：已取消且 unrefunded，不受 2 小时规则限制
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
@@ -41,6 +42,95 @@ const SHOP_NAME = '拾妆'
 const AUTO_CONFIRM = process.env.AUTO_CONFIRM === '1'
 
 // thing 类型限 20 字符、phrase 限 5 个汉字，超长会被微信判参数错误（47003）
+// ===== 改派用的校验（口径与 createBooking 保持一致，改一处要同步另一处）=====
+const SLOT_MINUTES = 30
+const UNPAID_EXPIRE_MINUTES = 3
+// 占用档期的订单状态。🔴 必须与 cloudfunctions/createBooking/index.js 的
+// ACTIVE_STATUSES 逐字一致——云函数独立打包没法共享模块，靠测试守护断言盯着
+const ACTIVE_STATUSES = ['unpaid', 'pending', 'confirmed']
+
+function slotToMinutes(t) {
+  const parts = String(t || '').split(':')
+  const h = parseInt(parts[0], 10)
+  const m = parseInt(parts[1] || '0', 10)
+  if (isNaN(h)) return NaN
+  return h * 60 + (isNaN(m) ? 0 : m)
+}
+
+function minutesToSlot(m) {
+  return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
+}
+
+/** 分页读全（单次 get 上限 100 条，同人同日历史单够多时会漏检） */
+async function fetchAllDocs(query) {
+  const out = []
+  for (let skip = 0; ; skip += 100) {
+    const res = await query.skip(skip).limit(100).get()
+    out.push(...res.data)
+    if (res.data.length < 100) break
+  }
+  return out
+}
+
+/**
+ * 改派前的两道校验：新化妆师那天有没有排班、该时段有没有被占。
+ * 🔴 排班读不到一律降级为「未配置排班」跳过那道校验——
+ *    加固项不能让改派整条路不可用（createBooking 踩过：集合没建直接抛 -502005）。
+ * @returns {string|null} 不通过时返回给老板看的话，通过返回 null
+ */
+async function checkArtistFree(artistId, order) {
+  const startMin = slotToMinutes(order.startTime)
+  const slots = Number(order.totalSlotCount) || 1
+  const endMin = startMin + slots * SLOT_MINUTES
+  if (isNaN(startMin)) return '订单时间异常，无法改派'
+
+  const readSchedule = async () => {
+    try {
+      return await db.collection('schedules').where({ artistId: artistId }).get()
+    } catch (e) {
+      console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
+      return { data: [] }
+    }
+  }
+  const readBookings = async () => {
+    try {
+      return await fetchAllDocs(db.collection('bookings').where({ artistId: artistId, date: order.date }))
+    } catch (e) {
+      console.log('订单表读取失败:', e.errCode || e.message)
+      return []
+    }
+  }
+  const [schedDoc, existed] = await Promise.all([readSchedule(), readBookings()])
+
+  // ① 新化妆师那天的排班要放得下
+  if (schedDoc.data.length > 0) {
+    const dayStart = new Date(order.date + 'T00:00:00+08:00')
+    const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
+    const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
+    for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
+      if (daySlots.indexOf(minutesToSlot(m)) < 0) {
+        return 'TA 在这个时段没有排班，改派不了'
+      }
+    }
+  }
+
+  // ② 新化妆师该时段不能已经有别的活跃单
+  const nowMs = Date.now()
+  const clash = existed.some((b) => {
+    if (b.id === order.id) return false                     // 自己不算
+    if (ACTIVE_STATUSES.indexOf(b.status) < 0) return false  // 已取消/完成/未到店不占档期
+    if (b.status === 'unpaid' && b.depositStatus !== 'paid') {
+      const created = new Date(b.createdAt).getTime()
+      if (created > 0 && nowMs - created >= UNPAID_EXPIRE_MINUTES * 60000) return false
+    }
+    const s = slotToMinutes(b.startTime)
+    const e = s + (Number(b.totalSlotCount) || 1) * SLOT_MINUTES
+    return startMin < e && s < endMin
+  })
+  if (clash) return 'TA 这个时段已经被约走了，改派不了'
+  return null
+}
+
 function clip(str, n) {
   const v = String(str || '')
   return v.length > n ? v.slice(0, n - 1) + '…' : v
@@ -250,6 +340,29 @@ exports.main = async (event) => {
     patch.status = 'cancelled'
     patch.cancelBy = by
     patch.cancelReason = String(reason || (by === 'boss' ? '老板取消' : '顾客取消')).slice(0, 100)
+
+  } else if (action === 'reassign') {
+    // 改派：老板把这一单换给别的化妆师。**只换人，不动时间**（改时间走改约）。
+    // 🔴 状态不变——老板改的等于她确认了，不用退回待接单（2026-08-30 用户拍板 B）。
+    if (!boss) return { code: -1, msg: '仅老板可改派' }
+    if (['pending', 'confirmed'].indexOf(order.status) < 0) {
+      return { code: -1, msg: '仅待确认或已确认的订单可改派' }
+    }
+    const toId = Number(event.artistId)
+    if (!Number.isInteger(toId) || toId <= 0) return { code: -1, msg: '化妆师参数非法' }
+    if (toId === Number(order.artistId)) return { code: -1, msg: '已经是 TA 了，不用改派' }
+
+    const why = await checkArtistFree(toId, order)
+    if (why) return { code: -1, msg: why }
+
+    patch.artistId = toId
+    // 🔴 名字与头衔是**快照**：订单卡片、通知文案都吃它，不更新的话
+    //    换了人但卡片上还写着原来那位（artistName 的快照机制见 createBooking:168）
+    patch.artistName = String(event.artistName || '').slice(0, 20)
+    patch.artistTitle = String(event.artistTitle || '').slice(0, 20)
+    patch.reassignedFrom = Number(order.artistId)
+    patch.reassignedBy = OPENID
+    patch.reassignedAt = new Date().toISOString()
 
   } else if (action === 'reject') {
     // 拒单：老板不接这一单。

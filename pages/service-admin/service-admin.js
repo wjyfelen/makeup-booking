@@ -62,10 +62,24 @@ Page({
       .catch(() => { this.setData({ list: this.sortForBoss(mock.getServices(true)) }); });
   },
 
-  /** 下架的置灰排末尾，在架的按 sort */
+  /**
+   * 下架的置灰排末尾，在架的按 sort；顺手补出可渲染的照片地址。
+   * 🔴 云函数 toPublic() 只返 photoFileId、不返 photo，直接渲染 item.photo 是空的
+   *    （2026-08-30 真机截图抓到：列表照片全是灰块）。
+   *    化妆师管理列表的头像踩过一模一样的坑，这里是第二次 —— 云函数返回的记录
+   *    一律要在页面侧补一层回退，别指望它跟端上的归一化结果同形状。
+   */
   sortForBoss(rows) {
-    return rows.slice().sort((a, b) =>
-      ((a.enabled === false ? 1 : 0) - (b.enabled === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));
+    return rows.slice()
+      .map((s) => {
+        const id = Number(s.serviceId || s.id);
+        return Object.assign({}, s, {
+          serviceId: id,
+          photo: s.photoFileId || s.photo || ('/images/svc-' + (s.categoryId || 0) + '.jpg')
+        });
+      })
+      .sort((a, b) =>
+        ((a.enabled === false ? 1 : 0) - (b.enabled === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));
   },
 
   // ===== 列表态 =====
@@ -116,7 +130,7 @@ Page({
         title: next ? '上架' : '下架',
         content: next
           ? '上架后顾客可以预约这个项目。'
-          : '下架后顾客看不到、也约不了；**已经约了的单不受影响，照常做**。之后可以再上架。',
+          : '下架后顾客看不到、也约不了；已经约了的单不受影响，照常做。之后可以再上架。',
         success: (res) => resolve(!!res.confirm),
         fail: () => resolve(false)
       });

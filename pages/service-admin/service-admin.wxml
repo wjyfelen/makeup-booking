@@ -68,7 +68,7 @@
           <view class="picker">{{categories[categoryIndex].name}}</view>
         </picker>
       </view>
-      <view class="readonly-note" wx:if="{{form.serviceId}}">改时长只影响**新的**预约；已经约好的单按当时的时长执行，不受影响。</view>
+      <view class="readonly-note" wx:if="{{form.serviceId}}">改时长只影响新的预约；已经约好的单按当时的时长执行，不受影响。</view>
 
       <view class="field">
         <view class="label">简介<text class="count">{{form.desc.length}}/{{limits.descMax}}</text></view>

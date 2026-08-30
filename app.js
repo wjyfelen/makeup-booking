@@ -12,7 +12,11 @@ App({
   globalData: {
     userInfo: null,
     bookings: [],
-    role: 'customer',       // customer | boss
+    role: 'customer',       // customer | boss —— 视图身份，权限一律以服务端为准
+    // 🔴 服务端是否已确认过真实身份。未确认前一律按顾客渲染：
+    //    宁可老板多等一下才看到门店管理入口，也不能让顾客先看到
+    //    （2026-08-30 用户拍板：身份写死涵涵和 Felen，名单在 users 集合）
+    roleVerified: false,
     pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
@@ -24,6 +28,7 @@ App({
     // 依据：微信官方《启动性能优化 - 代码注入优化》§3「启动过程中减少同步 API 的调用」。
     this.loadRole();
     this.initCloud();      // 必须先 init 再 loadBookings——云模式下顺序反了首拉必失败（review F9）
+    this.verifyRole().catch(() => {});   // 向服务端确认真实身份；没回来之前一律按顾客渲染
     // 🔴 启动即**并行**预取：实测云函数冷启动最高 2.1s、热调用仍 440~630ms
     //（微信云函数的固有往返，压不下去），只能靠「提前打」和「少打」。
     // 两个函数各自有冷启动，必须并行——串行等于把两次冷启动相加。
@@ -48,18 +53,76 @@ App({
   },
 
   // ===== 角色管理（PRD 3.7 身份切换）=====
+  /**
+   * 先用上次记住的视图身份渲染（避免冷启动闪烁），真实权限由 verifyRole() 向服务端确认。
+   * 🔴 storage 里的值只代表「上次看的是哪个视图」，**不代表有权限**——
+   *    在 roleVerified 变 true 之前，页面一律按顾客对待。
+   */
   loadRole() {
     const role = wx.getStorageSync('role') || 'customer';
     this.globalData.role = role;
   },
 
+  /**
+   * 向服务端确认真实身份（staff.whoami 查 users 集合）。
+   * 名单不写死在代码里：以后要加店长用 staff.grantBoss，不必改代码发版。
+   * 本地演示模式没有服务端，直接认本机开关（数据只在这台手机上，无所谓）。
+   */
+  verifyRole() {
+    if (!this.isCloudData()) {
+      // 演示模式没有服务端，数据只在这台手机上，本机开关就是唯一事实——
+      // 允许自由切换（否则演示版根本看不到老板视图）
+      this.globalData.realRole = 'boss';
+      this.globalData.roleVerified = true;
+      return Promise.resolve(this.globalData.role);
+    }
+    return this.callData('staff', { action: 'whoami' })
+      .then((r) => {
+        const real = (r && r.role === 'boss') ? 'boss' : 'customer';
+        this.globalData.realRole = real;
+        this.globalData.roleVerified = true;
+        // 服务端说不是老板，就把本机残留的「老板模式」拉回顾客
+        if (real !== 'boss' && this.globalData.role === 'boss') this.setRole('customer');
+        return real;
+      })
+      .catch(() => { this.globalData.roleVerified = false; throw new Error('身份确认失败'); });
+  },
+
+  /**
+   * 服务端确认过的真实身份是不是老板——决定「能不能切换视图」。
+   * 与 isBoss() 的区别：这个不看当前切在哪个视图。
+   * 老板切到顾客视图时 isVerifiedBoss()=true（胶囊还在，能切回来）、isBoss()=false。
+   */
+  isVerifiedBoss() {
+    return this.globalData.roleVerified === true && this.globalData.realRole === 'boss';
+  },
+
+  /**
+   * 切换**视图**（不授予权限）。
+   * 🔴 非老板不许切到 boss 视图：权限虽由云函数把关（改不动数据），
+   *    但入口露出来会让顾客困惑，也容易被误当成漏洞。
+   */
   setRole(role) {
+    if (role === 'boss' && this.globalData.roleVerified && this.globalData.realRole !== 'boss') {
+      return this.globalData.role;   // 服务端说了不是老板，切不动
+    }
     this.globalData.role = role;
     wx.setStorageSync('role', role);
     return role;
   },
 
-  isBoss() { return this.globalData.role === 'boss'; },
+  /**
+   * 当前是不是老板视图。
+   * 🔴 两个条件都要满足：**服务端确认过是老板** + 当前切在老板视图。
+   *    只看本机开关的话，顾客残留的 role='boss' 会让订单页露出「接单/退定金」按钮
+   *    和顾客列（云函数会拒绝操作，但按钮不该出现）——2026-08-30 真机实测抓到。
+   *    未核实前一律 false：宁可老板冷启动那几秒少看到东西，也不能让顾客多看到。
+   */
+  isBoss() {
+    return this.globalData.roleVerified === true
+      && this.globalData.realRole === 'boss'
+      && this.globalData.role === 'boss';
+  },
   isCustomer() { return this.globalData.role === 'customer'; },
 
   // ===== 数据模式（上云方案）=====
@@ -316,8 +379,13 @@ App({
         // 角色以服务端（users 集合）为准回写——本地开关只是 UI 演示（review F7：
         // 双轨不校准时，服务端认的店长在本地「顾客模式」下会把全店订单渲染进顾客视图）
         if (r.role === 'boss' || r.role === 'customer') {
-          this.globalData.role = r.role;
-          wx.setStorageSync('role', r.role);
+          // 这条也是服务端判定，同样可以拿来确认身份（比 whoami 晚，但多一层保险）
+          this.globalData.realRole = r.role;
+          this.globalData.roleVerified = true;
+          if (r.role !== 'boss' && this.globalData.role === 'boss') {
+            this.globalData.role = 'customer';
+            wx.setStorageSync('role', 'customer');
+          }
         }
         // 只有仍是自己这次请求时才清，避免作废掉更晚发起的那次
         if (this._bookingsPending === req) this._bookingsPending = null;

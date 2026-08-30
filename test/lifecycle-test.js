@@ -4195,6 +4195,107 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试60: 老板身份以服务端为准（2026-08-30 用户拍板）=====
+  // 原来端上只看本机 storage，任何人在「我的」点两下就能切成老板模式、
+  // 把门店管理入口露出来（写操作被云函数拦着，但入口看得见）。
+  console.log('\n测试60: 身份以服务端为准');
+  {
+    const fs60 = require('fs');
+    const rd60 = (f) => fs60.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    // --- 启动要问服务端 ---
+    const aj60 = rd60('app.js');
+    assertTrue('启动时调 staff.whoami 确认真实身份', /whoami/.test(aj60), '端上仍只看本机 storage');
+    assertTrue('身份未确认前按顾客渲染（宁可老板多等，也不能让顾客先看到入口）',
+      /roleVerified/.test(aj60), '缺「已核实」标记');
+
+    // --- 胶囊只对真老板显示 ---
+    const pw60 = rd60('pages/profile/profile.wxml');
+    const pill = pw60.slice(pw60.indexOf('role-pill'), pw60.indexOf('role-pill') + 300);
+    assertTrue('角色切换胶囊只有真老板可见',
+      /wx:if="\{\{[^}]*canSwitchRole/.test(pw60), '顾客也能看到切换入口');
+
+    // --- 页面逻辑 ---
+    const prev60 = config.dataMode;
+    config.dataMode = 'local';
+    const page60 = requirePage('../pages/profile/profile.js');
+
+    // 服务端说是顾客 → 不许切、不显示胶囊
+    app.globalData.role = 'customer';
+    app.globalData.realRole = 'customer';   // 服务端判定：不是老板
+    app.globalData.roleVerified = true;
+    await page60.onShow();
+    assertTrue('服务端判定顾客时不显示切换胶囊', page60.data.canSwitchRole === false,
+      'canSwitchRole=' + page60.data.canSwitchRole);
+    assertTrue('顾客菜单里没有门店管理',
+      !(page60.data.menuList || []).some(m => m.text === '门店管理'), '顾客看到了门店管理');
+
+    // 顾客硬调 onRoleSwitch 也切不动
+    const origModal60 = wx.showModal, origSheet = wx.showActionSheet;
+    let sheetShown = false;
+    wx.showActionSheet = () => { sheetShown = true; };
+    try {
+      page60.onRoleSwitch();
+      assertTrue('顾客硬调切换不弹选项（服务端说了不是老板）', sheetShown === false, '弹出来了');
+      assertTrue('顾客硬调后仍是顾客', app.isBoss() === false, '被切成老板了');
+    } finally { wx.showActionSheet = origSheet; wx.showModal = origModal60; }
+
+    // 服务端说是老板 → 胶囊出现、能切、菜单有门店管理
+    app.globalData.role = 'boss';
+    app.globalData.realRole = 'boss';       // 服务端判定：是老板
+    app.globalData.roleVerified = true;
+    await page60.onShow();
+    assertTrue('服务端判定老板时显示切换胶囊', page60.data.canSwitchRole === true,
+      'canSwitchRole=' + page60.data.canSwitchRole);
+    assertTrue('老板菜单里有门店管理',
+      (page60.data.menuList || []).some(m => m.text === '门店管理'), '老板看不到门店管理');
+
+    // 🔴 老板切到顾客视图后，胶囊还得在（她要能切回来）
+    app.setRole('customer');
+    await page60.onShow();
+    assertTrue('老板切到顾客视图后胶囊仍在（否则切不回去）', page60.data.canSwitchRole === true,
+      '切回顾客后胶囊没了，老板被锁在顾客视图里');
+    assertTrue('老板在顾客视图下不显示门店管理',
+      !(page60.data.menuList || []).some(m => m.text === '门店管理'), '顾客视图下露出了门店管理');
+
+    // --- 🔴 isBoss() 本身也要以服务端为准（真机实测抓到的口子）---
+    //     只看本机开关的话，顾客残留的 role='boss' 会让订单页露出接单/退定金按钮
+    app.globalData.role = 'boss';
+    app.globalData.realRole = 'customer';   // 服务端说不是老板
+    app.globalData.roleVerified = true;
+    assertTrue('服务端说不是老板时 isBoss() 为假（哪怕本机开关是 boss）',
+      app.isBoss() === false, '订单页会露出接单/退定金按钮');
+    app.globalData.realRole = 'boss';
+    assertTrue('服务端说是老板且切在老板视图时 isBoss() 为真', app.isBoss() === true, 'got false');
+    app.globalData.role = 'customer';
+    assertTrue('老板切到顾客视图时 isBoss() 为假', app.isBoss() === false, 'got true');
+    assertTrue('但 isVerifiedBoss() 仍为真（胶囊还在，能切回来）',
+      app.isVerifiedBoss() === true, '老板被锁在顾客视图里');
+    app.globalData.role = 'boss';
+
+    // --- 身份未核实时一律按顾客（模拟云调用还没回来）---
+    {
+      const origVerify = app.verifyRole;
+      app.verifyRole = () => new Promise(() => {});   // 永不 resolve = 还在路上
+      app.globalData.roleVerified = false;
+      app.globalData.realRole = 'boss';               // 她确实是老板，只是端上还不知道
+      app.globalData.role = 'boss';
+      try {
+        await page60.onShow();
+        assertTrue('身份未核实时不显示切换胶囊（宁可老板多等，也不能让顾客先看到入口）',
+          page60.data.canSwitchRole === false, '冷启动那几秒顾客可能看到入口');
+        assertTrue('身份未核实时菜单里也没有门店管理',
+          !(page60.data.menuList || []).some(m => m.text === '门店管理'), '未核实就露出了门店管理');
+      } finally { app.verifyRole = origVerify; }
+    }
+
+    app.globalData.realRole = 'boss';
+    app.globalData.roleVerified = true;
+    app.setRole('boss');
+    config.dataMode = prev60;
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

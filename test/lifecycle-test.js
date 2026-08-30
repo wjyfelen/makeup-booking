@@ -4481,6 +4481,221 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试65: 改约（改时间）=====
+  // 用户 2026-08-30 拍板的口径：
+  //   A 老板和顾客都能发起
+  //   B 顾客改「已确认」的单 → 退回待接单重新确认；老板自己改的 → 保持原状态
+  //   C 距原预约开始不足 2 小时，**只有老板能改**（否则改约就成了退定金的后门）
+  // 改约**只改时间不换人**——换人走改派。定金不动，还是同一单。
+  console.log('\n测试65: 改约');
+  {
+    const M65 = require('module');
+    const o65 = M65._resolveFilename;
+    M65._resolveFilename = function (request, ...rest) {
+      if (request === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o65.call(this, request, ...rest);
+    };
+    const sdk65 = require('./wx-server-sdk-stub.js');
+    delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')];
+    const ub65 = require('../cloudfunctions/updateBooking/index.js');
+    M65._resolveFilename = o65;
+
+    const st65 = sdk65.__state;
+    sdk65.__createCollection('bookings');
+    sdk65.__createCollection('schedules');
+    st65.collections.bookings.length = 0;
+    st65.collections.schedules.length = 0;
+    st65.collections.users = [{ _id: 'u65', openid: 'o-boss', role: 'boss' }];
+    st65.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
+
+    // 日期锚点：一律用「明天/后天」，别用挂钟当天（深夜跑会翻车，测试29 踩过）
+    const dayOf = (n) => new Date(Date.now() + n * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+    const TMR = dayOf(1), DAT = dayOf(2);
+
+    let n65 = 0;
+    const mk = (over) => {
+      const o = Object.assign({
+        _id: 'd65-' + (++n65), id: 'BK-S' + n65, _openid: 'o-cust65', status: 'confirmed',
+        services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+        totalAmount: 88, totalDuration: 60, totalSlotCount: 2,
+        artistId: 1, artistName: '涵涵', artistTitle: '店长',
+        date: TMR, dateLabel: '明天', startTime: '10:00', endTime: '11:00',
+        deposit: 50, depositStatus: 'paid', payMode: 'simulate',
+        refundRecord: null, createdAt: new Date().toISOString()
+      }, over);
+      st65.collections.bookings.push(o);
+      return o;
+    };
+    const find = (id) => st65.collections.bookings.find(b => b.id === id);
+
+    // --- 顾客改约（远期）：可以，但已确认的要退回待接单 ---
+    st65.openid = 'o-cust65';
+    let o = mk({});
+    let r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '14:00' });
+    assertTrue('顾客能改约（远期）', r.code === 0, JSON.stringify(r));
+    assertTrue('时间改了', find(o.id).date === DAT && find(o.id).startTime === '14:00',
+      find(o.id).date + ' ' + find(o.id).startTime);
+    assertTrue('结束时间跟着重算（60 分钟）', find(o.id).endTime === '15:00', find(o.id).endTime);
+    assertTrue('🔴 顾客改已确认的单要退回待接单（换了时间等于新的约，涵涵得重新确认）',
+      find(o.id).status === 'pending', find(o.id).status);
+    assertTrue('定金不动（还是同一单，不重新收）',
+      find(o.id).depositStatus === 'paid' && find(o.id).deposit === 50, find(o.id).depositStatus);
+    assertTrue('化妆师没换（改约只改时间）', find(o.id).artistId === 1, 'got ' + find(o.id).artistId);
+    assertTrue('留了改约记录', !!find(o.id).rescheduledAt && find(o.id).rescheduledBy === 'o-cust65',
+      JSON.stringify(find(o.id).rescheduledBy));
+    assertTrue('记了原来的时间（事后能查）',
+      find(o.id).rescheduledFrom === TMR + ' 10:00', find(o.id).rescheduledFrom);
+
+    // --- 🔴 老板改约：状态不变 ---
+    st65.openid = 'o-boss';
+    o = mk({ status: 'confirmed' });
+    r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '16:00' });
+    assertTrue('老板改约成功', r.code === 0, JSON.stringify(r));
+    assertTrue('🔴 老板自己改的不退回待接单（她改就等于她确认了）',
+      find(o.id).status === 'confirmed', find(o.id).status);
+
+    // --- 🔴 C：临期规则 ---
+    const soon = new Date(Date.now() + 60 * 60000 + 8 * 3600000);   // 1 小时后
+    const soonDate = soon.toISOString().slice(0, 10);
+    const soonTime = String(soon.getUTCHours()).padStart(2, '0') + ':' + (soon.getUTCMinutes() < 30 ? '00' : '30');
+    st65.openid = 'o-cust65';
+    o = mk({ date: soonDate, startTime: soonTime });
+    r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '09:00' });
+    assertTrue('🔴 顾客临期（不足 2 小时）不许改约——否则改约就成了退定金的后门',
+      r.code === -1 && /2 ?小时|临期|老板/.test(r.msg || ''), JSON.stringify(r));
+    assertTrue('拒绝后时间没被改', find(o.id).startTime === soonTime, find(o.id).startTime);
+
+    st65.openid = 'o-boss';
+    r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '09:00' });
+    assertTrue('🔴 老板临期可以改（她主动调度，不是顾客绕规则）', r.code === 0, JSON.stringify(r));
+
+    // --- 新时段撞单 ---
+    st65.openid = 'o-boss';
+    mk({ artistId: 1, date: DAT, startTime: '20:00', endTime: '21:00', status: 'confirmed' });
+    o = mk({ date: DAT, startTime: '08:00', endTime: '09:00' });
+    r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '20:00' });
+    assertTrue('新时段被别人占了要拒', r.code === -1 && /约|占/.test(r.msg || ''), JSON.stringify(r));
+    assertTrue('拒绝后原时间不变', find(o.id).startTime === '08:00', find(o.id).startTime);
+
+    // 🔴 改到自己原来的时段不该算撞自己
+    o = mk({ date: DAT, startTime: '06:00', endTime: '07:00' });
+    assertTrue('改到与自己重叠的时段不算撞单（比如只挪半小时）',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '06:30' })).code === 0, '把自己当成了别人');
+
+    // 🔴 改约的文案不能串成改派的（真机实测踩到：弹出「这个时段 TA 这个时段已经被约走了，改派不了」）
+    assertTrue('改约被拒时的话是改约的话，不含「改派」',
+      !/改派/.test(r.msg || ''), r.msg);
+
+    // --- 新时段没排班 ---
+    st65.collections.schedules.push({ _id: 's65', artistId: 9,
+      week: { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] } });
+    o = mk({ artistId: 9, artistName: '小九', date: DAT, startTime: '07:00' });
+    r = await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '11:00' });
+    assertTrue('新时段没排班要拒', r.code === -1 && /排班/.test(r.msg || ''), JSON.stringify(r));
+
+    // --- 参数与边界 ---
+    o = mk({});
+    assertTrue('改到过去的日期被拒',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: dayOf(-1), startTime: '10:00' })).code === -1, '未拦');
+    assertTrue('超出 14 天窗口被拒',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: dayOf(20), startTime: '10:00' })).code === -1, '未拦');
+    assertTrue('非整格时间被拒',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:15' })).code === -1, '未拦');
+    assertTrue('当天排不下（末端越界）被拒',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '23:30' })).code === -1, '未拦');
+
+    // --- 状态限制 ---
+    o = mk({ status: 'completed' });
+    assertTrue('已完成的单不能改约',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:00' })).code === -1, '未拦');
+    o = mk({ status: 'cancelled' });
+    assertTrue('已取消的单不能改约',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:00' })).code === -1, '未拦');
+    o = mk({ status: 'no_show' });
+    assertTrue('未到店的单不能改约',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:00' })).code === -1, '未拦');
+
+    // --- 别人的单改不了 ---
+    st65.openid = 'o-someone-else';
+    o = mk({});
+    assertTrue('别人的单改不了',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:00' })).code === -1, '未拦');
+    st65.openid = 'o-boss';
+
+    // --- 🔴 旧时段要释放：改走之后别人能约上原来那个位子 ---
+    o = mk({ artistId: 7, artistName: '小七', date: DAT, startTime: '13:00', endTime: '14:00' });
+    await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '21:00' });
+    const other = mk({ artistId: 7, artistName: '小七', date: DAT, startTime: '05:00', endTime: '06:00' });
+    assertTrue('改走后原时段能被别的单改过来（旧位子释放了）',
+      (await ub65.main({ id: other.id, action: 'reschedule', date: DAT, startTime: '13:00' })).code === 0,
+      '旧时段没释放');
+  }
+  console.log('');
+
+  // ===== 测试66: 改约的页面接线 =====
+  console.log('\n测试66: 改约页面接线');
+  {
+    const fs66 = require('fs');
+    const rd66 = (f) => fs66.readFileSync(__dirname + '/../' + f, 'utf8');
+    const oj = rd66('pages/orders/orders.js');
+    const ow = rd66('pages/orders/orders.wxml');
+
+    assertTrue('订单页有改约入口', /onReschedule/.test(oj) && /onReschedule/.test(ow), '缺改约入口');
+    assertTrue('改约按钮顾客也能看到（用户拍板 A：都能发起）',
+      /onReschedule/.test(ow) && !/isBoss\}\}"[^>]{0,80}onReschedule/.test(ow), '改约做成了只有老板能点');
+    assertTrue('🔴 占用数据走服务端 occupancy（顾客看不到别人的单，本地算不准）',
+      /occupancy/.test(oj), '本地算可用时段会算错');
+    assertTrue('不用 redirectTo/navigateTo 进 tab 页',
+      !/(redirectTo|navigateTo)[^\n]*pages\/(index|services|orders|profile)\//.test(oj), '会静默失败');
+
+    const prev66 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('customer');
+    mock.resetArtistCache(); mock.resetScheduleCache();
+
+    const dayOf = (n) => {
+      const d = new Date(Date.now() + n * 86400000);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+    app.globalData.bookings = [{
+      id: 'RS1', status: 'confirmed', services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+      serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, totalSlotCount: 2,
+      deposit: 50, balanceDue: 38, artistId: 1, artistName: '涵涵',
+      date: dayOf(3), dateLabel: '3天后', startTime: '10:00', endTime: '11:00',
+      depositStatus: 'paid', customerName: '小王', _openid: 'o-a'
+    }];
+    const pageS = requirePage('../pages/orders/orders.js');
+    pageS.onShow();
+
+    const origSheet = wx.showActionSheet;
+    const origResch = app.rescheduleOrder;
+    const picks = [];
+    let sent = null;
+    // 第一次选日期、第二次选时段
+    // 第一项是「今天」，深夜跑时今天已经没时段了（测试29 的挂钟依赖教训）——选「明天」
+    wx.showActionSheet = (o) => { picks.push(o.itemList); o.success({ tapIndex: picks.length === 1 ? 1 : 0 }); };
+    app.rescheduleOrder = (id, p) => { sent = { id, p }; return Promise.resolve({}); };
+    try {
+      await pageS.onReschedule({ currentTarget: { dataset: { id: 'RS1' } } });
+      assertTrue('先让选日期', picks.length >= 1 && picks[0].length > 0, JSON.stringify(picks[0]));
+      assertTrue('日期候选从今天起，不含过去的日子',
+        picks[0].every(t => !/昨天|前天/.test(t)) && /今天/.test(picks[0][0]), JSON.stringify(picks[0]));
+      assertTrue('再让选时段', picks.length >= 2 && picks[1].length > 0,
+        '第二步没弹时段：' + JSON.stringify(picks));
+      assertTrue('时段候选都是整格',
+        picks[1].every(t => /^\d{2}:(00|30)/.test(t)), JSON.stringify(picks[1]));
+      assertTrue('提交时带上新日期与新时段',
+        sent && /^\d{4}-\d{2}-\d{2}$/.test(sent.p.date) && /^\d{2}:\d{2}$/.test(sent.p.startTime),
+        JSON.stringify(sent));
+      assertTrue('提交的是这一单', sent && sent.id === 'RS1', JSON.stringify(sent && sent.id));
+    } finally {
+      wx.showActionSheet = origSheet; app.rescheduleOrder = origResch;
+      app.globalData.bookings = []; config.dataMode = prev66;
+      mock.resetArtistCache(); mock.resetScheduleCache(); app.setRole('boss');
+    }
+  }
+  console.log('');
+
   // ===== 测试67: 订单按化妆师筛选（老板专用）=====
   // 涵涵要回答「今天我自己要做哪几单」，原来只能在全店订单里一条条翻。
   // 只对老板显示：顾客的单本来就少，多一行筛选是干扰。

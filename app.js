@@ -639,6 +639,36 @@ App({
   },
 
   /**
+   * 改约：只改时间不换人。
+   * 服务端会校验：新时段原化妆师有没有排班、有没有被别人约走、日期在不在 14 天窗口内，
+   * 以及**临期规则**——距原预约开始不足 2 小时时只有老板能改（用户拍板 C）。
+   * @param {string} id 订单号
+   * @param {{date:string, startTime:string, dateLabel?:string}} p 新时间
+   */
+  rescheduleOrder(id, p) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', {
+        id: id, action: 'reschedule',
+        date: p.date, startTime: p.startTime, dateLabel: p.dateLabel
+      }).then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (['pending', 'confirmed'].indexOf(item.status) < 0) {
+      return Promise.reject(new Error('仅待确认或已确认的订单可改约'));
+    }
+    item.rescheduledFrom = (item.date || '') + ' ' + (item.startTime || '');
+    item.date = p.date;
+    item.dateLabel = p.dateLabel || p.date;
+    item.startTime = p.startTime;
+    item.endTime = mock.calcEndTime(p.startTime, item.totalSlotCount || 1);
+    item.rescheduledAt = new Date().toISOString();
+    if (!this.isBoss() && item.status === 'confirmed') item.status = 'pending';
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /**
    * 改派：把这一单换给别的化妆师（只换人不动时间，改时间走改约）。
    * 服务端会校验新化妆师那个时段有没有排班、有没有被别人约走。
    * @param {string} id 订单号

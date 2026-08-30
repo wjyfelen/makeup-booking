@@ -75,6 +75,8 @@
         <!-- 老板：拒单（定金全额退）与标记未到店（定金不退） -->
         <view wx:if="{{item.status === 'pending' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn reject" data-id="{{item.id}}" bindtap="onRejectOrder">拒单</view>
         <view wx:if="{{item.status === 'confirmed' && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn noshow" data-id="{{item.id}}" bindtap="onNoShow">未到店</view>
+        <!-- 改约：顾客和老板都能发起（临期 2 小时内服务端只放行老板） -->
+        <view wx:if="{{item.status === 'pending' || item.status === 'confirmed'}}" hover-class="press" hover-stay-time="80" class="action-btn reschedule" data-id="{{item.id}}" bindtap="onReschedule">改约</view>
         <!-- 老板：改派（只换人不动时间）。待确认与已确认都能改 -->
         <view wx:if="{{(item.status === 'pending' || item.status === 'confirmed') && isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn reassign" data-id="{{item.id}}" bindtap="onReassign">改派</view>
 

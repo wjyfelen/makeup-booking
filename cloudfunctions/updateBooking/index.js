@@ -10,6 +10,7 @@
 //           'complete' 本人或老板，confirmed → completed
 //           'cancel'   本人或老板；服务端时间判退款资格，规则内先退款再取消
 //           'reassign' 老板，换化妆师（只换人不动时间）；校验新化妆师排班与档期
+//           'reschedule' 本人或老板，改时间（不换人）；临期<2h 只有老板能改
 //           'refund'   老板手动退定金：已取消且 unrefunded，不受 2 小时规则限制
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
@@ -61,6 +62,35 @@ function minutesToSlot(m) {
   return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
 }
 
+const OPEN_MINUTES = 0            // 00:00（全时段开放，可约与否由排班决定）
+const CLOSE_MINUTES = 24 * 60     // 24:00（最后一格 23:30 的结束时刻）
+const FUTURE_DAYS = 14            // 可约未来 N 天（含今天）
+const DEADLINE_HOURS = 2          // 临期界线，与 config.js 的 deposit.cancelDeadlineHours 一致
+
+/**
+ * 改约的日期与时段校验。口径与 createBooking 一致（那边是下单时校验，这边是改约时）。
+ * @returns {string|null} 不通过时返回给用户看的话
+ */
+function checkDateTime(date, startTime, slotCount) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '日期格式不对'
+  const dayStart = new Date(date + 'T00:00:00+08:00')
+  if (isNaN(dayStart.getTime())) return '日期不存在'
+  const todayStart = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00+08:00')
+  const diffDays = Math.round((dayStart.getTime() - todayStart.getTime()) / 86400000)
+  if (diffDays < 0) return '不能改到过去的日期'
+  if (diffDays >= FUTURE_DAYS) return '只能改到未来 ' + FUTURE_DAYS + ' 天内的日期'
+
+  const startMin = slotToMinutes(startTime)
+  if (isNaN(startMin) || startMin % SLOT_MINUTES !== 0
+      || startMin < OPEN_MINUTES || startMin >= CLOSE_MINUTES) {
+    return '时间不是有效的可约时段'
+  }
+  if (startMin + (Number(slotCount) || 1) * SLOT_MINUTES > CLOSE_MINUTES) {
+    return '所选项目在当天时间内排不下'
+  }
+  return null
+}
+
 /** 分页读全（单次 get 上限 100 条，同人同日历史单够多时会漏检） */
 async function fetchAllDocs(query) {
   const out = []
@@ -76,13 +106,15 @@ async function fetchAllDocs(query) {
  * 改派前的两道校验：新化妆师那天有没有排班、该时段有没有被占。
  * 🔴 排班读不到一律降级为「未配置排班」跳过那道校验——
  *    加固项不能让改派整条路不可用（createBooking 踩过：集合没建直接抛 -502005）。
- * @returns {string|null} 不通过时返回给老板看的话，通过返回 null
+ * @returns {'no_schedule'|'occupied'|string|null} 不通过时返回**原因码**，通过返回 null。
+ *   🔴 返回原因码而不是现成文案：改派和改约共用这个函数，各自的话术不一样
+ *   （2026-08-30 真机实测踩到：改约复用改派文案，弹出「这个时段 TA 这个时段已经被约走了，改派不了」）
  */
 async function checkArtistFree(artistId, order) {
   const startMin = slotToMinutes(order.startTime)
   const slots = Number(order.totalSlotCount) || 1
   const endMin = startMin + slots * SLOT_MINUTES
-  if (isNaN(startMin)) return '订单时间异常，无法改派'
+  if (isNaN(startMin)) return 'bad_time'
 
   const readSchedule = async () => {
     try {
@@ -108,9 +140,7 @@ async function checkArtistFree(artistId, order) {
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
     for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
-      if (daySlots.indexOf(minutesToSlot(m)) < 0) {
-        return 'TA 在这个时段没有排班，改派不了'
-      }
+      if (daySlots.indexOf(minutesToSlot(m)) < 0) return 'no_schedule'
     }
   }
 
@@ -127,7 +157,7 @@ async function checkArtistFree(artistId, order) {
     const e = s + (Number(b.totalSlotCount) || 1) * SLOT_MINUTES
     return startMin < e && s < endMin
   })
-  if (clash) return 'TA 这个时段已经被约走了，改派不了'
+  if (clash) return 'occupied'
   return null
 }
 
@@ -341,6 +371,53 @@ exports.main = async (event) => {
     patch.cancelBy = by
     patch.cancelReason = String(reason || (by === 'boss' ? '老板取消' : '顾客取消')).slice(0, 100)
 
+  } else if (action === 'reschedule') {
+    // 改约：只改时间，不换人（换人走改派）。定金不动，还是同一单。
+    if (!owner && !boss) return { code: -1, msg: '无权操作该订单' }
+    if (['pending', 'confirmed'].indexOf(order.status) < 0) {
+      return { code: -1, msg: '仅待确认或已确认的订单可改约' }
+    }
+
+    // 🔴 临期规则（2026-08-30 用户拍板 C）：距**原**预约开始不足 2 小时，只有老板能改。
+    //    不设这道限制的话，顾客可以「临期改约到明天」来绕开「临期取消定金不退」——
+    //    改约就成了退定金的后门。老板改是主动调度，不受此限。
+    if (!boss) {
+      const startAt = new Date((order.date || '') + 'T' + (order.startTime || '00:00') + ':00+08:00')
+      const hoursLeft = (startAt.getTime() - Date.now()) / 3600000
+      if (!(hoursLeft >= DEADLINE_HOURS)) {
+        return { code: -1, msg: '距离预约开始不足 ' + DEADLINE_HOURS + ' 小时，改约请联系店家' }
+      }
+    }
+
+    const newDate = String(event.date || '')
+    const newStart = String(event.startTime || '')
+    const err = checkDateTime(newDate, newStart, Number(order.totalSlotCount) || 1)
+    if (err) return { code: -1, msg: err }
+
+    // 新时段对**原化妆师**要可用（改约不换人）；排除这一单自己
+    const why = await checkArtistFree(Number(order.artistId), {
+      id: order.id, date: newDate, startTime: newStart, totalSlotCount: order.totalSlotCount
+    })
+    if (why) {
+      return { code: -1, msg: {
+        no_schedule: '这个时段化妆师没有排班，换一个时间试试',
+        occupied: '这个时段已经被约走了，换一个时间试试',
+        bad_time: '时间参数异常'
+      }[why] || '这个时段约不了' }
+    }
+
+    const startMin = slotToMinutes(newStart)
+    patch.date = newDate
+    patch.dateLabel = event.dateLabel ? String(event.dateLabel).slice(0, 20) : newDate
+    patch.startTime = newStart
+    patch.endTime = minutesToSlot(startMin + (Number(order.totalSlotCount) || 1) * SLOT_MINUTES)
+    patch.rescheduledFrom = (order.date || '') + ' ' + (order.startTime || '')
+    patch.rescheduledBy = OPENID
+    patch.rescheduledAt = new Date().toISOString()
+    // 🔴 顾客改「已确认」的单要退回待接单——换了时间等于新的约，
+    //    涵涵得重新看那天有没有空（用户拍板 B）。老板自己改的不用，她改就等于她确认了。
+    if (!boss && order.status === 'confirmed') patch.status = 'pending'
+
   } else if (action === 'reassign') {
     // 改派：老板把这一单换给别的化妆师。**只换人，不动时间**（改时间走改约）。
     // 🔴 状态不变——老板改的等于她确认了，不用退回待接单（2026-08-30 用户拍板 B）。
@@ -353,7 +430,13 @@ exports.main = async (event) => {
     if (toId === Number(order.artistId)) return { code: -1, msg: '已经是 TA 了，不用改派' }
 
     const why = await checkArtistFree(toId, order)
-    if (why) return { code: -1, msg: why }
+    if (why) {
+      return { code: -1, msg: {
+        no_schedule: 'TA 在这个时段没有排班，改派不了',
+        occupied: 'TA 这个时段已经被约走了，改派不了',
+        bad_time: '订单时间异常，无法改派'
+      }[why] || '改派不了' }
+    }
 
     patch.artistId = toId
     // 🔴 名字与头衔是**快照**：订单卡片、通知文案都吃它，不更新的话

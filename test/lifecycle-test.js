@@ -3610,19 +3610,28 @@ async function main() {
     assertTrue('slotCount 由 duration 推导（60 分钟 = 2 格）',
       st54.collections.services[0].slotCount === 2, 'got ' + st54.collections.services[0].slotCount);
 
-    // --- 🔴 改已有项目的时长/分类要拒（范围外，会重算档期）---
+    // --- 改已有项目的时长/分类：2026-08-30 用户拍板放开 ---
+    //     核实过 cloudfunctions/createBooking/index.js:181 —— 撞单检测用的是订单里存的
+    //     b.totalSlotCount 快照，不是现查项目表，所以改时长动不到已排的单，只影响新单。
     r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 90 }) });
-    assertTrue('改已有项目的时长被拒', r54.code === -1 && /时长/.test(r54.msg || ''), JSON.stringify(r54));
-    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, categoryId: 2 }) });
-    assertTrue('改已有项目的分类被拒', r54.code === -1 && /分类/.test(r54.msg || ''), JSON.stringify(r54));
-    // 🔴 传 null 也不算「要改」——JSON 序列化会把 undefined 变成 null，
-    //    只判 undefined 的话传 null 的调用方会被误判（2026-08-30 真机实测踩到）
-    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: null, categoryId: null }) });
-    assertTrue('时长分类传 null 不算改，放行', r54.code === 0, JSON.stringify(r54));
-
-    // 传的和原值一样不算改，要放行
-    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 60, categoryId: 1, name: '日常淡妆改' }) });
-    assertTrue('时长分类传原值不算改，放行', r54.code === 0, JSON.stringify(r54));
+    assertTrue('改已有项目的时长放行', r54.code === 0, JSON.stringify(r54));
+    assertTrue('🔴 改时长后 slotCount 跟着重算（90 分钟 = 3 格）',
+      st54.collections.services[0].slotCount === 3, 'got ' + st54.collections.services[0].slotCount);
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 90, categoryId: 2 }) });
+    assertTrue('改已有项目的分类放行', r54.code === 0, JSON.stringify(r54));
+    assertTrue('分类真的改了', st54.collections.services[0].categoryId === 2, 'got ' + st54.collections.services[0].categoryId);
+    // 非法值仍要拦——时长决定占几格
+    assertTrue('改成非 30 整数倍的时长仍被拒',
+      (await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 45 }) })).code === -1, '未拦');
+    assertTrue('改成不存在的分类仍被拒',
+      (await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, categoryId: 99 }) })).code === -1, '未拦');
+    // 不传 = 不动（端上只改名字时是常态；null 与 undefined 同等对待，序列化会互转）
+    r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: null, categoryId: null, name: '只改名字' }) });
+    assertTrue('不传时长分类时保持原值不动',
+      r54.code === 0 && st54.collections.services[0].duration === 90 && st54.collections.services[0].categoryId === 2,
+      JSON.stringify({ d: st54.collections.services[0].duration, c: st54.collections.services[0].categoryId }));
+    // 复原成后面用例期望的
+    await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, duration: 60, categoryId: 1 }) });
 
     // --- 改价要留痕，且先写日志再改价 ---
     r54 = await fn54.main({ action: 'save', service: Object.assign({}, good54, { serviceId: 1, price: 108, originalPrice: 128 }) });
@@ -3868,8 +3877,9 @@ async function main() {
       page57.onEditTap({ currentTarget: { dataset: { id: 9 } } });
       assertTrue('点编辑进编辑态', page57.data.mode === 'edit', page57.data.mode);
       assertTrue('带出原值', page57.data.form.name === '日常淡妆', page57.data.form.name);
-      assertTrue('🔴 改已有项目时时长只读', page57.data.durationEditable === false,
+      assertTrue('改已有项目时时长也可编辑（2026-08-30 放开）', page57.data.durationEditable === true,
         'durationEditable=' + page57.data.durationEditable);
+      assertTrue('编辑时带出原时长', page57.data.form.duration === 60, 'got ' + page57.data.form.duration);
 
       // 新增：时长/分类可填
       page57.onAddTap();

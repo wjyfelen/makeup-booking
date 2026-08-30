@@ -2,9 +2,10 @@
 //
 // 列表 ⇄ 编辑合一页，与化妆师管理同形态（老板已经熟悉这个交互）。
 //
-// 🔴 范围（2026-08-30 用户拍板）：改已有项目的**时长与分类**不做——
-//    它们决定占几格档期与归类，改了要重算已排的单。要改就停用旧的、新增一个。
-//    新增时可以填时长：新项目还没有历史订单和档期，零风险。
+// 🔴 时长与分类可改（2026-08-30 用户拍板放开）。
+//    最初以为改时长会重算已排档期所以砍掉了，核实后是误判：
+//    撞单检测用的是订单里存的 totalSlotCount 快照（createBooking:181），
+//    改时长动不到已有订单，只影响新单——这正是老板要的效果。
 const app = getApp();
 const mock = require('../../data/mock.js');
 const util = require('../../utils/util.js');
@@ -29,7 +30,7 @@ Page({
     durationIndex: 1,
     categories: [],
     categoryIndex: 0,
-    durationEditable: true,   // 只有新增时可填；改已有项目时只读
+    durationEditable: true,   // 时长/分类一律可编辑（2026-08-30 放开）
     photoPreview: '',
     limits: LIMITS,
     saving: false,
@@ -74,7 +75,7 @@ Page({
       form: Object.assign({}, EMPTY_FORM, { content: [], notice: [] }),
       durationIndex: DURATIONS.indexOf(EMPTY_FORM.duration),
       categoryIndex: 0,
-      durationEditable: true,       // 新增才让填时长
+      durationEditable: true,
       photoPreview: '',
       newContent: '', newNotice: ''
     });
@@ -95,7 +96,7 @@ Page({
       form: form,
       durationIndex: Math.max(0, DURATIONS.indexOf(Number(form.duration))),
       categoryIndex: Math.max(0, ci),
-      durationEditable: false,      // 改已有项目：时长与分类只读
+      durationEditable: true,       // 改已有项目时也能改（2026-08-30 放开）
       photoPreview: form.photoFileId || ('/images/svc-' + form.categoryId + '.jpg'),
       newContent: '', newNotice: ''
     });
@@ -249,14 +250,10 @@ Page({
       notice: (f.notice || []).slice(),
       photoFileId: f.photoFileId || ''
     };
-    if (f.serviceId !== null && f.serviceId !== undefined) {
-      payload.serviceId = Number(f.serviceId);
-      // 🔴 改已有项目时**不传** duration / categoryId —— 服务端会拒绝变更，
-      //    传原值虽然也放行，但不传更干净，免得端上哪天回填错了值触发拒绝
-    } else {
-      payload.duration = Number(f.duration);
-      payload.categoryId = Number(f.categoryId);
-    }
+    if (f.serviceId !== null && f.serviceId !== undefined) payload.serviceId = Number(f.serviceId);
+    // 时长与分类一律带上：服务端按传上来的值更新，并重算 slotCount
+    payload.duration = Number(f.duration);
+    payload.categoryId = Number(f.categoryId);
 
     return app.saveService(payload)
       .then(() => {

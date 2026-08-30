@@ -56,32 +56,19 @@
         <input class="input input-num" type="number" value="{{form.originalPrice}}" data-key="originalPrice" bindinput="onNumberInput" />
       </view>
 
-      <!-- 🔴 时长与分类：新增时可选，改已有项目时只读 -->
-      <block wx:if="{{durationEditable}}">
-        <view class="field field-inline">
-          <view class="label">时长</view>
-          <picker range="{{durations}}" value="{{durationIndex}}" bindchange="onDurationChange">
-            <view class="picker">{{durations[durationIndex]}} 分钟</view>
-          </picker>
-        </view>
-        <view class="field field-inline">
-          <view class="label">分类</view>
-          <picker range="{{categories}}" range-key="name" value="{{categoryIndex}}" bindchange="onCategoryChange">
-            <view class="picker">{{categories[categoryIndex].name}}</view>
-          </picker>
-        </view>
-      </block>
-      <block wx:else>
-        <view class="field field-inline">
-          <view class="label">时长</view>
-          <view class="readonly">{{form.duration}} 分钟</view>
-        </view>
-        <view class="field field-inline">
-          <view class="label">分类</view>
-          <view class="readonly">{{categories[categoryIndex].name}}</view>
-        </view>
-        <view class="readonly-note">时长和分类不支持修改——它们决定这个项目占几格档期。要改请把这个项目下架，另外新增一个。</view>
-      </block>
+      <view class="field field-inline">
+        <view class="label">时长</view>
+        <picker range="{{durations}}" value="{{durationIndex}}" bindchange="onDurationChange">
+          <view class="picker">{{durations[durationIndex]}} 分钟</view>
+        </picker>
+      </view>
+      <view class="field field-inline">
+        <view class="label">分类</view>
+        <picker range="{{categories}}" range-key="name" value="{{categoryIndex}}" bindchange="onCategoryChange">
+          <view class="picker">{{categories[categoryIndex].name}}</view>
+        </picker>
+      </view>
+      <view class="readonly-note" wx:if="{{form.serviceId}}">改时长只影响**新的**预约；已经约好的单按当时的时长执行，不受影响。</view>
 
       <view class="field">
         <view class="label">简介<text class="count">{{form.desc.length}}/{{limits.descMax}}</text></view>

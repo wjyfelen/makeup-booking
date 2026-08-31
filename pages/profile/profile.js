@@ -11,7 +11,10 @@ Page({
   data: {
     userInfo: null,
     isBoss: false,
-    // 能不能看到「切换视图」胶囊——只有服务端确认过的老板才有
+    // 是不是化妆师视图（第三种角色）。她的菜单与老板/顾客都不同
+    isArtist: false,
+    // 能不能看到「切换视图」胶囊——只有服务端确认过的老板才有。
+    // 🔴 化妆师只有一种身份，没有可切的视图，胶囊对她不显示
     canSwitchRole: false,
     bookingCount: 0,
     pendingCount: 0,
@@ -20,9 +23,14 @@ Page({
   },
 
   onShow() {
+    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/profile/profile');
+    }
     const isBoss = app.isBoss();
     // 身份没核实完就先按顾客渲染（云调用要 0.5~3s），核实回来再刷一次
-    this.setData({ canSwitchRole: app.isVerifiedBoss() });
+    this.setData({ canSwitchRole: app.isVerifiedBoss(), isArtist: app.isArtist() });
     if (!app.globalData.roleVerified) {
       app.verifyRole()
         .then(() => this.setData({ canSwitchRole: app.isVerifiedBoss(), isBoss: app.isBoss() }))
@@ -45,9 +53,17 @@ Page({
     // 🔴 不能只看 isBoss()——那是本机开关，冷启动那几秒还没问到服务端，
     //    顾客残留的「老板模式」会把入口露出来（2026-08-30 测试抓到）
     const showBossMenu = app.isVerifiedBoss() && isBoss;
+    // 化妆师的专属入口。🔴 她没有「门店管理」——那是店长的经营台，
+    // 由 isBoss() 的定义自动挡掉，不需要在这里额外判（加第三种角色最省的做法）
+    const isArtist = app.isArtist();
     const menuList = [
       { text: '我的订单', page: '/pages/orders/orders', isTab: true }
     ];
+    if (isArtist) {
+      // 化妆师：行程与排班是她每天要看的，除了 tabBar 也从「我的」给一条路
+      menuList.push({ text: '我的行程', page: '/pages/today/today', isTab: true });
+      menuList.push({ text: '我的排班', page: '/pages/my-schedule/my-schedule', isTab: true });
+    }
     if (showBossMenu) {
       // 老板功能统一收进「门店管理」一个入口，明细在里面（2026-08-30 用户拍板：
       // 不占底部 tab、也不在「我的」里平铺一堆）。
@@ -60,7 +76,7 @@ Page({
     menuList.push({ text: '设置', page: '', isTab: false });
 
     this.setData({
-      isBoss, bookingCount: bookings.length, pendingCount, unpaidCount, menuList,
+      isBoss, isArtist, bookingCount: bookings.length, pendingCount, unpaidCount, menuList,
       canSwitchRole: app.isVerifiedBoss()
     });
   },

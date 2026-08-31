@@ -1,0 +1,14 @@
+/* custom-tab-bar/index.wxss - 与 app.json 的原生配色一致（日光原木） */
+.tabbar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  display: flex;
+  height: 100rpx;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: #F7F2EB;
+  border-top: 1rpx solid #EDE4D8;
+  z-index: 900;
+}
+.tab { flex: 1; display: flex; align-items: center; justify-content: center; }
+.tab-text { font-size: 24rpx; color: #A89C8D; line-height: 1; }
+.tab-on .tab-text { color: #2B2724; font-weight: 700; }

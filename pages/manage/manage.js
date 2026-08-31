@@ -14,6 +14,11 @@ Page({
   },
 
   onShow() {
+    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/manage/manage');
+    }
     const isBoss = app.isBoss();
     this.setData({ isBoss: isBoss, entries: this.buildEntries() });
   },
@@ -24,6 +29,7 @@ Page({
       { text: '化妆师管理', desc: '改资料、换头像、加人、停用', page: '/pages/artist-admin/artist-admin' },
       { text: '服务管理', desc: '改价、上下架、换照片、新增项目', page: '/pages/service-admin/service-admin' },
       { text: '标签管理', desc: '维护店里统一的「擅长项目」标签', page: '/pages/tag-admin/tag-admin' },
+      { text: '请假审批', desc: '化妆师提交的请假申请，批了就从排班里去掉', page: '/pages/leave-review/leave-review' },
       { text: '开启接单提醒', desc: '来新订单时收到微信通知', page: 'subscribe' }
     ];
   },

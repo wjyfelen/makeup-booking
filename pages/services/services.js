@@ -54,6 +54,11 @@ Page({
   },
 
   onShow() {
+    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/services/services');
+    }
     const app = getApp();
     // 🔴 项目表（含价格）云端回来后要重新取一次——冷启动那 2~3.5s 里
     //    这页用的是代码里的种子价，老板改过价就会显示旧价（同首页）。

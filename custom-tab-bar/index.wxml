@@ -1,0 +1,12 @@
+<!--custom-tab-bar/index.wxml - 三种角色三套入口-->
+<view class="tabbar">
+  <view
+    class="tab {{selected === index ? 'tab-on' : ''}}"
+    wx:for="{{list}}"
+    wx:key="pagePath"
+    data-path="{{item.pagePath}}"
+    bindtap="onTabTap"
+  >
+    <view class="tab-text">{{item.text}}</view>
+  </view>
+</view>

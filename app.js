@@ -17,6 +17,9 @@ App({
     //    宁可老板多等一下才看到门店管理入口，也不能让顾客先看到
     //    （2026-08-30 用户拍板：身份写死涵涵和 Felen，名单在 users 集合）
     roleVerified: false,
+    // 化妆师绑定的 artistId（0 = 不是化妆师）。由 staff.whoami 从服务端取，
+    // 🔴 端上只是缓存显示用，所有「只看自己的」过滤都在服务端做（PRD §2.5）
+    artistId: 0,
     pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
@@ -73,16 +76,24 @@ App({
       // 演示模式没有服务端，数据只在这台手机上，本机开关就是唯一事实——
       // 允许自由切换（否则演示版根本看不到老板视图）
       this.globalData.realRole = 'boss';
+      this.globalData.artistId = 0;
       this.globalData.roleVerified = true;
       return Promise.resolve(this.globalData.role);
     }
     return this.callData('staff', { action: 'whoami' })
       .then((r) => {
-        const real = (r && r.role === 'boss') ? 'boss' : 'customer';
+        // 三态：boss / artist / customer（服务端 staff.whoami 判定，boss 优先）
+        const raw = r && r.role;
+        const real = (raw === 'boss' || raw === 'artist') ? raw : 'customer';
         this.globalData.realRole = real;
+        this.globalData.artistId = (real === 'artist') ? (Number(r.artistId) || 0) : 0;
         this.globalData.roleVerified = true;
         // 服务端说不是老板，就把本机残留的「老板模式」拉回顾客
         if (real !== 'boss' && this.globalData.role === 'boss') this.setRole('customer');
+        // 🔴 核实回来后必须重刷 tabBar：三种角色的 tab 完全不同，而页面 onShow 里的
+        //    refresh() 跑在核实**之前**（那时一律按顾客），不刷的话店长的「管理」、
+        //    化妆师的「行程/排班」永远不出现（2026-08-31 真机实测抓到）。
+        this.refreshTabBar();
         return real;
       })
       .catch(() => { this.globalData.roleVerified = false; throw new Error('身份确认失败'); });
@@ -124,6 +135,37 @@ App({
       && this.globalData.role === 'boss';
   },
   isCustomer() { return this.globalData.role === 'customer'; },
+
+  /**
+   * 刷当前页的 tabBar。角色变化（核实完成 / 切换视图）后调一次。
+   * 静默失败：不是所有页面都有 tabBar（二级页没有），也可能还没挂载。
+   */
+  refreshTabBar() {
+    try {
+      const pages = getCurrentPages();
+      const cur = pages && pages[pages.length - 1];
+      if (!cur || typeof cur.getTabBar !== 'function') return;
+      const bar = cur.getTabBar();
+      if (!bar) return;
+      bar.refresh();
+      if (cur.route) bar.setActive('/' + cur.route);
+    } catch (e) { /* 页面还没准备好，下次 onShow 会再刷 */ }
+  },
+
+  /**
+   * 是不是化妆师视图（第三种角色）。
+   * 🔴 与 isBoss() 互斥：店长走老板视图（是化妆师视图的超集，PRD §2.3），
+   *    所以服务端 whoami 里 boss 优先，这里不会同时为真。
+   * 未核实前一律 false——宁可化妆师冷启动那几秒少看到东西，也不能让顾客先看到。
+   */
+  isArtist() {
+    return this.globalData.roleVerified === true && this.globalData.realRole === 'artist';
+  },
+
+  /** 我绑定的 artistId（不是化妆师返回 0）。只用于端上显示，过滤一律在服务端 */
+  myArtistId() {
+    return this.isArtist() ? (Number(this.globalData.artistId) || 0) : 0;
+  },
 
   // ===== 数据模式（上云方案）=====
   // 'cloud'：订单读写全部走云函数（createBooking/listBookings/updateBooking），
@@ -304,6 +346,71 @@ App({
   setServiceEnabled(serviceId, enabled) {
     return this.callData('services', { action: 'setEnabled', serviceId: serviceId, enabled: enabled })
       .then((r) => this.loadServices(true).then(() => r));
+  },
+
+  // ===== 化妆师视图（doc/化妆师视图方案.md）=====
+  /** 标记顾客已到店。状态不变——到店不等于做完 */
+  markArrived(id) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', { id: id, action: 'arrived' })
+        .then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    if (item.status !== 'confirmed') return Promise.reject(new Error('仅已确认订单可标记到店'));
+    item.arrivedAt = new Date().toISOString();
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /** 提交请假申请。🔴 是申请不是直接改排班，店长批了才生效 */
+  submitLeave(date, slots, reason) {
+    if (!this.isCloudData()) return Promise.reject(new Error('演示模式不支持请假'));
+    return this.callData('leave', { action: 'submit', date: date, slots: slots, reason: reason });
+  },
+
+  /** 我的请假申请与结果 */
+  myLeaves() {
+    if (!this.isCloudData()) return Promise.resolve([]);
+    return this.callData('leave', { action: 'myList' }).then((r) => (r && r.list) || []);
+  },
+
+  /** 待审批的请假（仅店长） */
+  pendingLeaves() {
+    if (!this.isCloudData()) return Promise.resolve([]);
+    return this.callData('leave', { action: 'pendingList' }).then((r) => (r && r.list) || []);
+  },
+
+  /**
+   * 审批请假（仅店长）。
+   * 🔴 批准会把那些格子从她排班里摘掉，顾客立刻约不到——所以批准后要重拉排班缓存
+   */
+  reviewLeave(id, approve, rejectReason) {
+    return this.callData('leave', {
+      action: 'review', id: id, approve: approve === true, rejectReason: rejectReason
+    }).then((r) => {
+      if (approve === true) return this.loadSchedules(true).then(() => r).catch(() => r);
+      return r;
+    });
+  },
+
+  /** 绑定微信 ↔ 化妆师（仅店长） */
+  bindArtistWechat(openid, artistId, name) {
+    return this.callData('staff', {
+      action: 'bindArtist', openid: openid, artistId: artistId, name: name
+    });
+  },
+
+  /** 解绑（化妆师离职，仅店长） */
+  unbindArtistWechat(openid) {
+    return this.callData('staff', { action: 'unbindArtist', openid: openid });
+  },
+
+  /** 店员名单：店长 + 化妆师绑定关系（仅店长） */
+  listStaff() {
+    if (!this.isCloudData()) return Promise.resolve({ staff: [], artists: [] });
+    return this.callData('staff', { action: 'list' })
+      .then((r) => ({ staff: (r && r.staff) || [], artists: (r && r.artists) || [] }));
   },
 
   // ===== 标签库（老板维护的「擅长项目」候选池）=====

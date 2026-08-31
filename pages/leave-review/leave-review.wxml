@@ -1,0 +1,21 @@
+<!--pages/leave-review/leave-review.wxml - 请假审批（店长）-->
+<view class="page-lr">
+  <view class="tip tip-warn" wx:if="{{!editable}}">演示模式：没有云端数据，看不到真实申请。</view>
+
+  <view class="list" wx:if="{{list.length}}">
+    <view class="row" wx:for="{{list}}" wx:key="id">
+      <view class="row-top">
+        <text class="row-who">{{item.artistName}}</text>
+        <text class="row-date">{{item.date}}</text>
+      </view>
+      <view class="row-slots">{{item.slotsText}}（{{item.slotCount}} 个时段）</view>
+      <view class="row-reason" wx:if="{{item.reason}}">理由：{{item.reason}}</view>
+      <view class="row-ops">
+        <view class="op" data-id="{{item.id}}" bindtap="onReject">驳回</view>
+        <view class="op op-main" data-id="{{item.id}}" bindtap="onApprove">批准</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="empty" wx:else>没有待审批的请假。</view>
+</view>

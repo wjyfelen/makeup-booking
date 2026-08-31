@@ -1,0 +1,56 @@
+/* pages/my-schedule/my-schedule.wxss */
+.page-ms { padding: 24rpx; padding-bottom: 140rpx; }
+
+.note { background: #F1EADF; color: #A2664A; border-radius: 16rpx; padding: 20rpx 24rpx; font-size: 25rpx; line-height: 1.7; margin-bottom: 24rpx; }
+
+.week { background: #fff; border-radius: 20rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.04); overflow: hidden; }
+.day { padding: 24rpx; border-bottom: 1rpx solid #F1EADF; }
+.day:last-child { border-bottom: none; }
+.day-head { display: flex; align-items: center; justify-content: space-between; }
+.day-label { font-size: 28rpx; font-weight: 600; color: #2B2724; }
+.day-wd { font-size: 24rpx; color: #A89C8D; font-weight: 400; margin-left: 8rpx; }
+.day-right { display: flex; align-items: center; }
+.day-count { font-size: 24rpx; color: #A89C8D; font-variant-numeric: tabular-nums; }
+.day-leave { font-size: 24rpx; color: #A2664A; background: #F1EADF; padding: 8rpx 20rpx; border-radius: 18rpx; margin-left: 16rpx; }
+.day-off { font-size: 24rpx; color: #A89C8D; margin-top: 12rpx; }
+
+.cells { display: flex; flex-wrap: wrap; margin-top: 14rpx; }
+.cell {
+  font-size: 22rpx; color: #2B2724; background: #F7F2EB;
+  padding: 8rpx 14rpx; border-radius: 10rpx; margin: 0 10rpx 10rpx 0;
+  font-variant-numeric: tabular-nums;
+}
+.cell-booked { background: #EDE4D8; color: #A89C8D; text-decoration: line-through; }
+.cell-on { background: #A2664A; color: #fff; }
+
+.section { margin-top: 28rpx; background: #fff; border-radius: 20rpx; padding: 24rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.04); }
+.section-title { font-size: 28rpx; font-weight: 700; color: #2B2724; margin-bottom: 16rpx; }
+.leave { padding: 18rpx 0; border-bottom: 1rpx solid #F1EADF; }
+.leave:last-child { border-bottom: none; }
+.leave-top { display: flex; justify-content: space-between; align-items: baseline; }
+.leave-date { font-size: 27rpx; font-weight: 600; color: #2B2724; }
+.leave-status { font-size: 24rpx; }
+.leave-slots { font-size: 24rpx; color: #A89C8D; margin-top: 6rpx; }
+.leave-reason, .leave-reject { font-size: 23rpx; color: #A89C8D; margin-top: 6rpx; }
+.leave-reject { color: #C0654A; }
+
+.mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(43,39,36,.4); z-index: 800; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 850;
+  background: #fff; border-radius: 24rpx 24rpx 0 0; padding: 32rpx 28rpx calc(40rpx + env(safe-area-inset-bottom));
+}
+.sheet-title { font-size: 30rpx; font-weight: 700; color: #2B2724; }
+.sheet-tip { font-size: 23rpx; color: #A89C8D; line-height: 1.7; margin: 12rpx 0 18rpx; }
+
+/* 🔴 input 给显式 height、padding 只走左右：上下 padding 会把微信 input 的
+   默认高度挤没，真机文字裁一半（2026-08-30 化妆师管理页踩过） */
+.input {
+  background: #F7F2EB; border-radius: 14rpx;
+  height: 80rpx; line-height: 80rpx; padding: 0 20rpx;
+  font-size: 27rpx; color: #2B2724; width: 100%; box-sizing: border-box;
+  margin-top: 8rpx;
+}
+.sheet-ops { display: flex; margin-top: 24rpx; }
+.btn { flex: 1; text-align: center; font-size: 28rpx; font-weight: 600; padding: 24rpx; border-radius: 18rpx; }
+.btn-ghost { background: #F1EADF; color: #2B2724; margin-right: 20rpx; }
+.btn-main { background: #A2664A; color: #fff; }

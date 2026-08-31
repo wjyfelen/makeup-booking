@@ -16,6 +16,11 @@ Page({
   // 原来 onLoad 与 onShow 各调一次 loadData，进首页时同一份 setData 白跑两遍
   // （官方《合理使用 setData》§2「避免不必要的数据更新调用」）。
   onShow() {
+    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/index/index');
+    }
     // 先用缓存渲染（立刻可见）
     this.loadData();
     // 🔴 云数据回来后必须重渲染一次，**项目表尤其不能漏**：

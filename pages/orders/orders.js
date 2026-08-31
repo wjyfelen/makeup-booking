@@ -35,6 +35,11 @@ Page({
    * 原来把渲染放在 then 里 → 云函数冷启动那 0.5~1s 页面全白，切页面像卡住。
    */
   onShow() {
+    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
+      this.getTabBar().refresh();
+      this.getTabBar().setActive('/pages/orders/orders');
+    }
     this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab)));
     app.loadBookings()
       .then(() => this.setData(Object.assign({ isBoss: app.isBoss() }, this.buildBookingList(this.data.activeTab))))

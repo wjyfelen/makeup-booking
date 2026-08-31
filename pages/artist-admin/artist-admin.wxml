@@ -23,7 +23,9 @@
             {{item.name}}
             <text class="row-badge" wx:if="{{item.active === false}}">已停用</text>
           </view>
-          <view class="row-title">{{item.title}}</view>
+          <view class="row-title">{{item.title}}
+            <text class="row-bind {{item.bound ? 'bound-on' : ''}}">{{item.bound ? '已绑微信' : '未绑微信'}}</text>
+          </view>
           <view class="row-intro">{{item.intro}}</view>
         </view>
         <view class="row-ops">
@@ -31,6 +33,7 @@
             <view class="op-arrow" data-id="{{item.artistId}}" data-dir="up" bindtap="onMove">↑</view>
             <view class="op-arrow" data-id="{{item.artistId}}" data-dir="down" bindtap="onMove">↓</view>
           </view>
+          <view class="op-btn" data-id="{{item.artistId}}" bindtap="onBindTap">{{item.bound ? '解绑' : '绑微信'}}</view>
           <view class="op-btn" data-id="{{item.artistId}}" bindtap="onEditTap">编辑</view>
           <view class="op-btn op-danger" data-id="{{item.artistId}}" bindtap="onToggleActive">
             {{item.active === false ? '恢复' : '停用'}}

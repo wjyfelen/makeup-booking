@@ -5432,6 +5432,43 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试75: 老板侧的「绑定微信」入口 =====
+  // 没有这个入口，整个化妆师视图用不起来——openid 和化妆师记录关联不上
+  console.log('\n测试75: 绑定微信入口');
+  {
+    const fs75 = require('fs');
+    const rd = (f) => fs75.readFileSync(__dirname + '/../' + f, 'utf8');
+    const aaJs = rd('pages/artist-admin/artist-admin.js');
+    const aaWxml = rd('pages/artist-admin/artist-admin.wxml');
+
+    assertTrue('化妆师管理页有绑定微信的入口',
+      /onBindTap|onBindWechat/.test(aaJs) && /onBindTap|onBindWechat/.test(aaWxml), '缺入口');
+    assertTrue('列表上显示绑没绑（不然老板不知道谁还没绑）',
+      /bound|已绑/.test(aaWxml), '看不出绑定状态');
+    assertTrue('绑定走 app.bindArtistWechat', /bindArtistWechat/.test(aaJs), '缺调用');
+    assertTrue('能解绑（化妆师离职）', /unbindArtistWechat/.test(aaJs), '缺解绑');
+    assertTrue('🔴 绑定要输 openid，用可编辑弹窗（老板拿到的就是这串字符）',
+      /editable: true/.test(aaJs), '没给输入方式');
+
+    const prev75 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+    mock.resetArtistCache();
+    const p75 = requirePage('../pages/artist-admin/artist-admin.js');
+    const origList = app.listStaff;
+    app.listStaff = () => Promise.resolve({ staff: [], artists: [{ openid: 'o-xm-441c3aaaaaaaaaaaa', artistId: 2, name: '小敏' }] });
+    try {
+      await p75.onShow();
+      const row2 = (p75.data.list || []).find(x => Number(x.artistId || x.id) === 2);
+      const row1 = (p75.data.list || []).find(x => Number(x.artistId || x.id) === 1);
+      assertTrue('绑过的化妆师标成已绑', !!row2 && row2.bound === true, JSON.stringify(row2 && row2.bound));
+      assertTrue('没绑的标成未绑', !!row1 && row1.bound === false, JSON.stringify(row1 && row1.bound));
+    } finally {
+      app.listStaff = origList; config.dataMode = prev75; mock.resetArtistCache();
+    }
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

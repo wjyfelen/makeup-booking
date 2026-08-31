@@ -1941,7 +1941,7 @@ async function main() {
     assertTrue('订单不存在被拒', (await updateBooking.main({ id: 'NOPE', action: 'cancel' })).code === -1, '未拦');
     assertTrue('未知 action 被拒', (await updateBooking.main({ id: oo.id, action: 'zzz' })).code === -1, '未拦');
     assertTrue('未确认订单不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
-    st.openid = 'o-other';
+    st.openid = 'o-other-441c3frTv3TZZWIH2';
     assertTrue('非本人不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
     st.openid = 'o-v';
     assertTrue('未取消的订单不能手动退', (await updateBooking.main({ id: oo.id, action: 'refund' })).code === -1, '未拦');
@@ -4766,6 +4766,398 @@ async function main() {
 
     app.globalData.bookings = [];
     config.dataMode = prev67;
+  }
+  console.log('');
+
+  // ===== 测试68: 化妆师身份绑定与数据隔离（PRD §2.5）=====
+  // 🔴 数据隔离必须在服务端：artistId 从服务端查出来的绑定关系取，
+  // **绝不接受端上传参**——否则任何顾客传 artistId=1 就能看到涵涵的全部订单。
+  console.log('\n测试68: 化妆师身份与数据隔离');
+  {
+    const M68 = require('module');
+    const o68 = M68._resolveFilename;
+    M68._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o68.call(this, r, ...rest);
+    };
+    const sdk68 = require('./wx-server-sdk-stub.js');
+    ['../cloudfunctions/staff/index.js', '../cloudfunctions/listBookings/index.js']
+      .forEach(p => { try { delete require.cache[require.resolve(p)]; } catch (e) {} });
+    const staff68 = require('../cloudfunctions/staff/index.js');
+    const lb68 = require('../cloudfunctions/listBookings/index.js');
+    M68._resolveFilename = o68;
+
+    const st68 = sdk68.__state;
+    sdk68.__createCollection('bookings');
+    sdk68.__createCollection('users');
+    st68.collections.bookings.length = 0;
+    st68.collections.users.length = 0;
+    st68.collections.users.push({ _id: 'u-boss', openid: 'o-boss', role: 'boss', name: '涵涵' });
+    const as = (o) => { st68.openid = o; };
+
+    // --- whoami：三种身份 ---
+    as('o-boss');
+    let r = await staff68.main({ action: 'whoami' });
+    assertTrue('老板 whoami 返回 boss', r.role === 'boss', JSON.stringify(r));
+    as('o-nobody');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('陌生人 whoami 返回 customer', r.role === 'customer', JSON.stringify(r));
+
+    // --- 绑定：只有店长能绑 ---
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    assertTrue('化妆师不能自己绑定（必须老板操作）',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 2, name: '小敏' })).code === -1, '未拦');
+
+    as('o-boss');
+    r = await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 2, name: '小敏' });
+    assertTrue('老板绑定成功', r.code === 0, JSON.stringify(r));
+
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('绑定后 whoami 返回 artist', r.role === 'artist', JSON.stringify(r));
+    assertTrue('whoami 带回 artistId（端上据此显示自己的行程）', r.artistId === 2, 'got ' + r.artistId);
+
+    // --- 🔴 双向唯一 ---
+    as('o-boss');
+    assertTrue('同一个 openid 不能绑两个化妆师',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 3 })).code === -1, '未拦');
+    assertTrue('同一个化妆师不能绑两个微信（否则两人看同一份行程）',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-other-441c3frTv3TZZWIH2', artistId: 2 })).code === -1, '未拦');
+    assertTrue('非法 openid 被拒',
+      (await staff68.main({ action: 'bindArtist', openid: 'bad', artistId: 3 })).code === -1, '未拦');
+    assertTrue('非法 artistId 被拒',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-someone-441c3xYZabcdefgh', artistId: 0 })).code === -1, '未拦');
+
+    // --- 化妆师不是老板：老板功能门禁自动关闭 ---
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    assertTrue('化妆师不能授予店长',
+      (await staff68.main({ action: 'grantBoss', openid: 'o-x', name: 'x' })).code === -1, '提权漏洞');
+    assertTrue('化妆师不能看店员名单',
+      (await staff68.main({ action: 'list' })).code === -1, '未拦');
+
+    // --- 🔴 订单隔离 ---
+    const mk = (id, aid, oid) => st68.collections.bookings.push({
+      _id: 'd68-' + id, id: id, _openid: oid, artistId: aid, status: 'confirmed',
+      services: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, totalSlotCount: 2,
+      date: '2099-12-30', startTime: '10:00', deposit: 50, depositStatus: 'paid',
+      createdAt: new Date().toISOString(), refundRecord: null
+    });
+    mk('B-HH1', 1, 'o-cust-a');   // 涵涵的单
+    mk('B-XM1', 2, 'o-cust-b');   // 小敏的单
+    mk('B-XM2', 2, 'o-cust-c');   // 小敏的单
+    mk('B-XW1', 3, 'o-cust-d');   // 小伟的单
+
+    as('o-boss');
+    r = await lb68.main({});
+    assertTrue('老板看到全店 4 单', r.bookings.length === 4, 'got ' + r.bookings.length);
+    assertTrue('老板的 role 是 boss', r.role === 'boss', r.role);
+
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await lb68.main({});
+    assertTrue('化妆师的 role 是 artist', r.role === 'artist', r.role);
+    assertTrue('🔴 化妆师只看到指派给自己的 2 单', r.bookings.length === 2, 'got ' + r.bookings.length);
+    assertTrue('看到的确实都是自己的',
+      r.bookings.every(b => Number(b.artistId) === 2), JSON.stringify(r.bookings.map(b => b.artistId)));
+    assertTrue('看不到别人的单',
+      !r.bookings.some(b => b.id === 'B-HH1' || b.id === 'B-XW1'), '串号了');
+
+    // 🔴 传别人的 artistId 无效
+    r = await lb68.main({ artistId: 1 });
+    assertTrue('🔴 端上传别人的 artistId 无效（服务端按绑定关系取，不信任传参）',
+      r.bookings.length === 2 && r.bookings.every(b => Number(b.artistId) === 2),
+      '越权：' + JSON.stringify(r.bookings.map(b => b.artistId)));
+
+    // 顾客仍只看自己下的单
+    as('o-cust-b');
+    r = await lb68.main({});
+    assertTrue('顾客只看自己下的单', r.bookings.length === 1 && r.bookings[0].id === 'B-XM1',
+      JSON.stringify(r.bookings.map(b => b.id)));
+    assertTrue('顾客的 role 是 customer', r.role === 'customer', r.role);
+
+    // --- 解绑 ---
+    as('o-boss');
+    r = await staff68.main({ action: 'unbindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1' });
+    assertTrue('老板可解绑（化妆师离职）', r.code === 0, JSON.stringify(r));
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('解绑后退回顾客', r.role === 'customer', JSON.stringify(r));
+    r = await lb68.main({});
+    assertTrue('解绑后只看得到自己下的单（不再是化妆师视图）',
+      r.bookings.length === 0, 'got ' + r.bookings.length);
+    as('o-boss');
+    assertTrue('解绑不存在的绑定被拒',
+      (await staff68.main({ action: 'unbindArtist', openid: 'o-nobody' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试69: 请假申请与审批（PRD §2.5：化妆师不可改排班，只能申请）=====
+  console.log('\n测试69: 请假申请与审批');
+  {
+    const M69 = require('module');
+    const o69 = M69._resolveFilename;
+    M69._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o69.call(this, r, ...rest);
+    };
+    const sdk69 = require('./wx-server-sdk-stub.js');
+    try { delete require.cache[require.resolve('../cloudfunctions/leave/index.js')]; } catch (e) {}
+    const leave69 = require('../cloudfunctions/leave/index.js');
+    M69._resolveFilename = o69;
+
+    const st69 = sdk69.__state;
+    ['bookings', 'users', 'schedules'].forEach(c => sdk69.__createCollection(c));
+    delete st69.collections.leave_requests;
+    st69.collections.bookings.length = 0;
+    st69.collections.users.length = 0;
+    st69.collections.schedules.length = 0;
+    const XM = 'o-xiaomin-441c3UaMso0zGWO1';
+    st69.collections.users.push({ _id: 'u-b', openid: 'o-boss', role: 'boss', name: '涵涵' });
+    st69.collections.users.push({ _id: 'u-a', openid: XM, role: 'artist', artistId: 2, name: '小敏' });
+    // 小敏周三（2099-12-30 是周三）排了 10:00~11:30 四格
+    st69.collections.schedules.push({ _id: 's69', artistId: 2,
+      week: { '0': [], '1': [], '2': [], '3': ['10:00','10:30','11:00','11:30'], '4': [], '5': [], '6': [] } });
+    const as = (o) => { st69.openid = o; };
+    const D = '2099-12-30';   // 周三
+
+    // --- 权限 ---
+    as('o-cust-z');
+    assertTrue('顾客不能提请假',
+      (await leave69.main({ action: 'submit', date: D, slots: ['10:00'] })).code === -1, '未拦');
+
+    // --- 集合没建时也能提（云函数自己建）---
+    as(XM);
+    let r = await leave69.main({ action: 'submit', date: D, slots: ['10:00','10:30'], reason: '看牙' });
+    assertTrue('化妆师提请假成功（集合没建时自己建）', r.code === 0, JSON.stringify(r));
+    assertTrue('落库是 pending 待审批（不是直接改排班）',
+      st69.collections.leave_requests[0].status === 'pending', st69.collections.leave_requests[0].status);
+    assertTrue('🔴 提交时排班没被动（PRD：化妆师不可改排班）',
+      st69.collections.schedules[0].week['3'].length === 4,
+      'got ' + st69.collections.schedules[0].week['3'].length);
+    assertTrue('artistId 来自服务端绑定，不是端上传的',
+      st69.collections.leave_requests[0].artistId === 2, 'got ' + st69.collections.leave_requests[0].artistId);
+
+    // 🔴 传别人的 artistId 无效
+    r = await leave69.main({ action: 'submit', date: D, slots: ['11:00'], artistId: 1 });
+    assertTrue('🔴 端上传别人的 artistId 无效（不能替别人请假）',
+      r.code === 0 && st69.collections.leave_requests[1].artistId === 2,
+      'got ' + st69.collections.leave_requests[1].artistId);
+
+    // --- 校验 ---
+    assertTrue('请假的格子必须在自己排班内',
+      (await leave69.main({ action: 'submit', date: D, slots: ['20:00'] })).code === -1, '未拦');
+    assertTrue('空 slots 被拒',
+      (await leave69.main({ action: 'submit', date: D, slots: [] })).code === -1, '未拦');
+    assertTrue('非法日期被拒',
+      (await leave69.main({ action: 'submit', date: 'x', slots: ['10:00'] })).code === -1, '未拦');
+    assertTrue('过去的日期被拒（请不了昨天的假）',
+      (await leave69.main({ action: 'submit', date: '2020-01-01', slots: ['10:00'] })).code === -1, '未拦');
+
+    // --- 🔴 已被约的格子不许请假 ---
+    st69.collections.bookings.push({ _id: 'bk69', id: 'BK69', _openid: 'o-c', artistId: 2,
+      status: 'confirmed', date: D, startTime: '11:00', totalSlotCount: 1,
+      services: [{ id: 9, name: 'x', price: 88 }], totalAmount: 88, deposit: 50,
+      depositStatus: 'paid', createdAt: new Date().toISOString(), refundRecord: null });
+    r = await leave69.main({ action: 'submit', date: D, slots: ['11:00','11:30'], reason: '临时' });
+    assertTrue('🔴 已被约的格子不许请假（那单有人在等，要走改派或取消）',
+      r.code === -1 && /约|改派/.test(r.msg || ''), JSON.stringify(r));
+
+    // --- 自己的申请列表 ---
+    r = await leave69.main({ action: 'myList' });
+    assertTrue('化妆师能看自己的申请', r.code === 0 && r.list.length === 2, 'got ' + (r.list || []).length);
+    assertTrue('看不到别人的申请',
+      r.list.every(x => x.artistId === 2), '串号了');
+
+    // --- 审批：只有店长 ---
+    const reqId = st69.collections.leave_requests[0].id;
+    assertTrue('化妆师不能自己审批',
+      (await leave69.main({ action: 'review', id: reqId, approve: true })).code === -1, '自审通过了');
+    assertTrue('化妆师不能看待审批列表',
+      (await leave69.main({ action: 'pendingList' })).code === -1, '未拦');
+
+    as('o-boss');
+    r = await leave69.main({ action: 'pendingList' });
+    assertTrue('店长能看待审批列表', r.code === 0 && r.list.length === 2, 'got ' + (r.list || []).length);
+
+    // --- 🔴 通过：先改排班再标已通过 ---
+    r = await leave69.main({ action: 'review', id: reqId, approve: true });
+    assertTrue('审批通过', r.code === 0, JSON.stringify(r));
+    const week3 = st69.collections.schedules[0].week['3'];
+    assertTrue('🔴 通过后那两格从排班里摘掉了（顾客约不到）',
+      week3.indexOf('10:00') < 0 && week3.indexOf('10:30') < 0, JSON.stringify(week3));
+    assertTrue('没请的格子还留着', week3.indexOf('11:00') >= 0 && week3.indexOf('11:30') >= 0, JSON.stringify(week3));
+    const rec = st69.collections.leave_requests.find(x => x.id === reqId);
+    assertTrue('申请标成 approved', rec.status === 'approved', rec.status);
+    assertTrue('记了谁批的、什么时候', rec.reviewedBy === 'o-boss' && !!rec.reviewedAt, JSON.stringify(rec.reviewedBy));
+
+    // --- 驳回 ---
+    const reqId2 = st69.collections.leave_requests[1].id;
+    r = await leave69.main({ action: 'review', id: reqId2, approve: false, rejectReason: '那天人手不够' });
+    assertTrue('驳回成功', r.code === 0, JSON.stringify(r));
+    const rec2 = st69.collections.leave_requests.find(x => x.id === reqId2);
+    assertTrue('标成 rejected 并记原因',
+      rec2.status === 'rejected' && /人手/.test(rec2.rejectReason || ''), JSON.stringify(rec2.status));
+    assertTrue('驳回不动排班',
+      st69.collections.schedules[0].week['3'].indexOf('11:00') >= 0, '排班被误改');
+
+    // --- 重复审批 ---
+    assertTrue('已审批的不能再审',
+      (await leave69.main({ action: 'review', id: reqId, approve: false })).code === -1, '未拦');
+    assertTrue('审批不存在的申请被拒',
+      (await leave69.main({ action: 'review', id: 'nope', approve: true })).code === -1, '未拦');
+    assertTrue('未知 action 被拒', (await leave69.main({ action: 'drop' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试70: 化妆师的写权限只有三项（PRD §2.5）=====
+  // 能：提交请假（测试69）、标记已到店、标记服务完成
+  // 不能：改排班、接单拒单、退款、下单、改派、改约
+  console.log('\n测试70: 化妆师写权限边界');
+  {
+    const M70 = require('module');
+    const o70 = M70._resolveFilename;
+    M70._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o70.call(this, r, ...rest);
+    };
+    const sdk70 = require('./wx-server-sdk-stub.js');
+    try { delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')]; } catch (e) {}
+    const ub70 = require('../cloudfunctions/updateBooking/index.js');
+    M70._resolveFilename = o70;
+
+    const st70 = sdk70.__state;
+    ['bookings', 'users', 'schedules'].forEach(c => sdk70.__createCollection(c));
+    st70.collections.bookings.length = 0;
+    st70.collections.users.length = 0;
+    const XM = 'o-xiaomin-441c3UaMso0zGWO1';
+    st70.collections.users.push({ _id: 'ub70', openid: 'o-boss', role: 'boss' });
+    st70.collections.users.push({ _id: 'ua70', openid: XM, role: 'artist', artistId: 2, name: '小敏' });
+    st70.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
+    const as = (o) => { st70.openid = o; };
+
+    let n = 0;
+    const mk = (over) => {
+      const o = Object.assign({
+        _id: 'd70-' + (++n), id: 'BK70-' + n, _openid: 'o-cust70', status: 'confirmed',
+        services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+        totalAmount: 88, totalSlotCount: 2, artistId: 2, artistName: '小敏',
+        date: '2099-12-30', startTime: '10:00', endTime: '11:00',
+        deposit: 50, depositStatus: 'paid', payMode: 'simulate',
+        refundRecord: null, createdAt: new Date().toISOString()
+      }, over);
+      st70.collections.bookings.push(o);
+      return o;
+    };
+    const find = (id) => st70.collections.bookings.find(b => b.id === id);
+
+    // --- ✅ 标记已到店 ---
+    as(XM);
+    let o = mk({});
+    let r = await ub70.main({ id: o.id, action: 'arrived' });
+    assertTrue('化妆师能标记自己的单已到店', r.code === 0, JSON.stringify(r));
+    assertTrue('落了到店时间', !!find(o.id).arrivedAt, JSON.stringify(find(o.id).arrivedAt));
+    assertTrue('🔴 状态不变（到店不等于做完）', find(o.id).status === 'confirmed', find(o.id).status);
+
+    // --- ✅ 标记完成 ---
+    r = await ub70.main({ id: o.id, action: 'complete' });
+    assertTrue('化妆师能标记自己的单完成', r.code === 0, JSON.stringify(r));
+    assertTrue('状态变 completed', find(o.id).status === 'completed', find(o.id).status);
+
+    // --- 🔴 只能操作指派给自己的单 ---
+    const other = mk({ artistId: 3, artistName: '小伟' });
+    assertTrue('🔴 化妆师不能标记别人的单已到店',
+      (await ub70.main({ id: other.id, action: 'arrived' })).code === -1, '越权');
+    assertTrue('🔴 化妆师不能标记别人的单完成',
+      (await ub70.main({ id: other.id, action: 'complete' })).code === -1, '越权');
+
+    // --- ❌ 其余写操作一律不行 ---
+    const mine = mk({ status: 'pending' });
+    assertTrue('化妆师不能接单',
+      (await ub70.main({ id: mine.id, action: 'accept' })).code === -1, '越权');
+    assertTrue('化妆师不能拒单',
+      (await ub70.main({ id: mine.id, action: 'reject' })).code === -1, '越权');
+    assertTrue('化妆师不能标未到店（这是店长的判定，涉及定金归属）',
+      (await ub70.main({ id: mk({}).id, action: 'noShow' })).code === -1, '越权');
+    assertTrue('化妆师不能改派',
+      (await ub70.main({ id: mine.id, action: 'reassign', artistId: 4, artistName: '小A' })).code === -1, '越权');
+    const paid = mk({ status: 'cancelled', depositStatus: 'unrefunded' });
+    assertTrue('化妆师不能退定金',
+      (await ub70.main({ id: paid.id, action: 'refund' })).code === -1, '越权');
+
+    // --- 状态限制 ---
+    assertTrue('待确认的单不能标到店（还没接单）',
+      (await ub70.main({ id: mine.id, action: 'arrived' })).code === -1, '未拦');
+    const done = mk({ status: 'completed' });
+    assertTrue('已完成的单不能再标到店',
+      (await ub70.main({ id: done.id, action: 'arrived' })).code === -1, '未拦');
+    const ns = mk({ status: 'no_show' });
+    assertTrue('未到店的单不能标到店',
+      (await ub70.main({ id: ns.id, action: 'arrived' })).code === -1, '未拦');
+
+    // --- 店长也能标到店（她兼首席化妆师）---
+    as('o-boss');
+    const bossOne = mk({});
+    assertTrue('店长也能标记到店', (await ub70.main({ id: bossOne.id, action: 'arrived' })).code === 0, '店长被拦了');
+    assertTrue('店长能标别人的单到店（全店都是她的）',
+      (await ub70.main({ id: mk({ artistId: 3 }).id, action: 'arrived' })).code === 0, '店长被拦了');
+
+    // --- 顾客不能标到店（得由店里确认）---
+    as('o-cust70');
+    assertTrue('顾客不能标记到店（要由店里确认）',
+      (await ub70.main({ id: mk({}).id, action: 'arrived' })).code === -1, '顾客能自己标到店');
+  }
+  console.log('');
+
+  // ===== 测试71: 化妆师视图的服务端口径守护 =====
+  console.log('\n测试71: 化妆师视图口径守护');
+  {
+    const fs71 = require('fs');
+    const rd = (f) => fs71.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    // 🔴 四处云函数各存一份档期口径，必须逐字一致
+    const pick = (rel) => {
+      const m = rd('cloudfunctions/' + rel).match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+      return m ? m[1].replace(/[\s'"]/g, '') : null;
+    };
+    const vals = ['createBooking/index.js', 'updateBooking/index.js', 'artists/index.js', 'leave/index.js']
+      .map(f => [f, pick(f)]);
+    const first = vals[0][1];
+    assertTrue('四处 ACTIVE_STATUSES 逐字一致（改一处要同步另外三处）',
+      !!first && vals.every(([, v]) => v === first),
+      vals.map(([f, v]) => f.split('/')[0] + '=[' + v + ']').join(' '));
+
+    // 🔴 artistId 一律从服务端绑定关系取，不许从 event 读
+    [['listBookings/index.js', 'listBookings'], ['updateBooking/index.js', 'updateBooking'],
+     ['leave/index.js', 'leave']].forEach(([f, name]) => {
+      const src = rd('cloudfunctions/' + f);
+      assertTrue(name + ' 有服务端解析 artistId 的函数',
+        /artistIdOf|resolveRole/.test(src), '缺服务端解析');
+      // 找 event.artistId 的读取点：只允许出现在「店长改派」这种明确由店长指定的场景
+      const bad = src.split('\n').filter((l, i) =>
+        /event\.artistId/.test(l) && !/reassign|toId|改派/.test(l)
+        && !/^\s*\/\//.test(l));
+      assertTrue(name + ' 不把 event.artistId 当自己的身份用（否则可越权看别人的单）',
+        bad.length === 0, '可疑行：' + bad.map(l => l.trim()).join(' | '));
+    });
+
+    // 化妆师写权限边界：这些 action 的分支里必须有 boss 门禁
+    const ub = rd('cloudfunctions/updateBooking/index.js');
+    [['accept', '接单'], ['reject', '拒单'], ['noShow', '标未到店'], ['reassign', '改派']].forEach(([a, label]) => {
+      const i = ub.indexOf("action === '" + a + "'");
+      assertTrue(label + ' 分支存在', i > 0, '找不到 ' + a);
+      const body = ub.slice(i, i + 500);
+      assertTrue(label + ' 只有店长能做（化妆师不行）',
+        /if \(!boss\)/.test(body), a + ' 缺 !boss 门禁');
+    });
+
+    // 请假：审批通过必须「先改排班再标已通过」
+    const lv = rd('cloudfunctions/leave/index.js');
+    const iSched = lv.indexOf("collection('schedules').doc");
+    const iAppr = lv.indexOf("status: 'approved'");
+    assertTrue('审批通过时先改排班再标 approved（反过来会出现「显示已批准但班还在」）',
+      iSched > 0 && iAppr > 0 && iSched < iAppr,
+      'schedules@' + iSched + ' approved@' + iAppr);
+    assertTrue('改排班用 db.command.set 整体替换（update 的合并语义会让删除不生效）',
+      /command\.set\(week\)/.test(lv), '删格子不会生效');
   }
   console.log('');
 

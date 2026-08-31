@@ -20,12 +20,11 @@
         <image class="row-avatar" src="{{item.avatarImage || item.avatarFileId}}" mode="aspectFill"></image>
         <view class="row-main">
           <view class="row-name">
-            {{item.name}}
+            <text class="row-name-text">{{item.name}}</text>
             <text class="row-badge" wx:if="{{item.active === false}}">已停用</text>
-          </view>
-          <view class="row-title">{{item.title}}
             <text class="row-bind {{item.bound ? 'bound-on' : ''}}">{{item.bound ? '已绑微信' : '未绑微信'}}</text>
           </view>
+          <view class="row-title">{{item.title}}</view>
           <view class="row-intro">{{item.intro}}</view>
         </view>
         <view class="row-ops">

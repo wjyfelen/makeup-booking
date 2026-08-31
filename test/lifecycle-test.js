@@ -3213,9 +3213,10 @@ async function main() {
     assertTrue('tabBar 又开回自定义（三种角色入口不同，08-31 加化妆师视图后必须）',
       appJson50.tabBar.custom === true, 'custom=' + appJson50.tabBar.custom);
     // ⚠️ 这条 2026-08-30 曾断言「组件必须已删除」（当时只有两种角色、tab 一样，
-    //    自己维护纯负担）。08-31 加入化妆师视图后**三种角色的 tab 完全不同**
-    //    （PRD §2.2：顾客 首页/服务/订单/我的、化妆师 行程/订单/排班/我的、
-    //    老板 首页/服务/订单/管理/我的），原生 tabBar 做不到——前提变了，断言跟着翻。
+    //    自己维护纯负担）。08-31 加入化妆师视图后**顾客和化妆师的 tab 完全不同**
+    //    （PRD §2.2：顾客 首页/服务/订单/我的、化妆师 行程/订单/排班/我的），
+    //    原生 tabBar 做不到——前提变了，断言跟着翻。
+    // 🔴 但组件回来 ≠ 老板可以重新加「管理」tab：08-30 的拍板依然有效，见下方反向断言。
     assertTrue('自定义 tabBar 组件存在（三种角色 tab 不同，原生做不到）',
       fs50.existsSync(__dirname + '/../custom-tab-bar/index.js'), '缺组件');
     // ⚠️ 开了 custom 之后，tabBar.list 只是**降级声明**（微信要求把所有 tab 页都列上），
@@ -3223,10 +3224,18 @@ async function main() {
     //    「该声明的都声明了」，不是「只有 4 个」——后者是 08-30 用原生 tabBar 时的口径。
     const paths50 = appJson50.tabBar.list.map(t => t.pagePath);
     ['pages/index/index', 'pages/services/services', 'pages/orders/orders',
-     'pages/manage/manage', 'pages/today/today', 'pages/my-schedule/my-schedule',
+     'pages/today/today', 'pages/my-schedule/my-schedule',
      'pages/profile/profile'].forEach(p => {
       assertTrue('tabBar 声明了 ' + p, paths50.indexOf(p) >= 0, '缺声明，switchTab 会失败');
     });
+    // 🔴 防回退（我已经复活过一次）：2026-08-30 用户拍板底部不要「管理」tab，
+    //    08-31 我重建 custom-tab-bar 时又把它抄了回来，用户第二次指出。
+    //    钉三处：tabBar 声明里没有、组件源码里没有、老板那套 tab 文案里没有。
+    assertTrue('🔴 门店管理不在 tabBar 声明里（08-30 拍板：不要「管理」tab）',
+      paths50.indexOf('pages/manage/manage') < 0, '又被加回 tabBar 了：' + paths50.join(','));
+    assertTrue('🔴 custom-tab-bar 组件里没有指向门店管理的 tab',
+      read50('custom-tab-bar/index.js').indexOf("/pages/manage/manage") < 0,
+      '组件里又出现「管理」tab');
     assertTrue('「我的」声明在最后（组件里三种角色都把它放最右）',
       paths50[paths50.length - 1] === 'pages/profile/profile', paths50.join(','));
 
@@ -3234,10 +3243,11 @@ async function main() {
     assertTrue('门店管理页仍注册在 pages 里',
       appJson50.pages.indexOf('pages/manage/manage') >= 0, appJson50.pages.join(','));
 
-    // --- 页面不该再有 getTabBar 接线（自定义 tabBar 没了，调它会炸）---
-    // 同上：自定义 tabBar 回来了，每个 tab 页要重新接选中态同步
+    // --- tab 页要接选中态同步；门店管理是二级页，接了反而错 ---
+    assertTrue('🔴 门店管理页没有 tabBar 接线（它是二级页，接了会去点亮一个不存在的 tab）',
+      read50('pages/manage/manage.js').indexOf('getTabBar') < 0, 'manage.js 又接上 tabBar 了');
     ['pages/index/index.js', 'pages/services/services.js', 'pages/orders/orders.js',
-     'pages/profile/profile.js', 'pages/manage/manage.js'].forEach(f => {
+     'pages/profile/profile.js'].forEach(f => {
       const src = read50(f);
       assertTrue(f + ' 的 onShow 同步了 tabBar 选中态', src.indexOf('getTabBar') >= 0,
         '这页的 tab 不会高亮');
@@ -3401,7 +3411,7 @@ async function main() {
     assertTrue('标签管理页已注册', appJson52.pages.indexOf('pages/tag-admin/tag-admin') >= 0, appJson52.pages.join(','));
     assertTrue('标签管理不是 tab 页', !appJson52.tabBar.list.some(t => t.pagePath === 'pages/tag-admin/tag-admin'), '被误加进 tabBar');
     const manageSrc52 = read52('pages/manage/manage.js');
-    assertTrue('管理 tab 里有「标签管理」入口',
+    assertTrue('门店管理页里有「标签管理」入口',
       manageSrc52.indexOf('/pages/tag-admin/tag-admin') >= 0 && manageSrc52.indexOf('标签管理') >= 0, '缺入口');
 
     const prevMode52 = config.dataMode;
@@ -5256,12 +5266,16 @@ async function main() {
 
       setWho('boss', 0);
       const bb = loadBar(); bb.refresh();
-      assertTrue('老板 5 个 tab：首页/服务/订单/管理/我的',
-        bb.data.list.map(t => t.text).join(',') === '首页,服务,订单,管理,我的', bb.data.list.map(t => t.text).join(','));
+      // 🔴 老板和顾客同样 4 个。08-30 用户拍板：底部不要「管理」，
+      //    老板功能统一收到「我的 → 门店管理」。08-31 我重建组件时复活过一次。
+      assertTrue('🔴 老板 4 个 tab，同顾客（管理走「我的」，不占 tab）',
+        bb.data.list.map(t => t.text).join(',') === '首页,服务,订单,我的', bb.data.list.map(t => t.text).join(','));
+      assertTrue('老板底部没有「管理」',
+        !bb.data.list.some(t => t.text === '管理'), '「管理」tab 又回来了');
 
       // 🔴 选中态按路径：「我的」在三种角色里下标不同
       bb.setActive('/pages/profile/profile');
-      assertTrue('老板「我的」在第 5 个', bb.data.selected === 4, 'got ' + bb.data.selected);
+      assertTrue('老板「我的」在第 4 个', bb.data.selected === 3, 'got ' + bb.data.selected);
       ba.setActive('/pages/profile/profile');
       assertTrue('化妆师「我的」在第 4 个', ba.data.selected === 3, 'got ' + ba.data.selected);
       bc.setActive('/pages/profile/profile');

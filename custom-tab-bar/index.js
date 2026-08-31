@@ -17,10 +17,10 @@ const CUSTOMER_TABS = [
   { pagePath: '/pages/profile/profile', text: '我的' }
 ];
 
-// 老板：顾客那套 + 「管理」插在第 4 位（我的永远最右）
-const BOSS_TAB = { pagePath: '/pages/manage/manage', text: '管理' };
-const BOSS_TAB_INDEX = 3;
-
+// 老板：和顾客一样的 4 个。
+// 🔴 2026-08-30 用户拍板：底部不要「管理」tab，老板功能统一收到「我的 → 门店管理」。
+//    08-31 加化妆师视图时我重建本文件，把「管理」一并抄了回来 —— 等于把拍板过的结论
+//    复活了一次。自定义 tabBar 是为化妆师那套 tab 留的，不是为了给老板加入口。
 // 化妆师：行程 / 订单 / 排班 / 我的（PRD §2.2）
 // 🔴 没有「首页」——营销首屏对化妆师无意义（PRD §2.3 标 ❌）；
 //    也没有「服务」，她不需要浏览项目去下单
@@ -33,12 +33,7 @@ const ARTIST_TABS = [
 
 function buildTabs() {
   if (app && app.isArtist && app.isArtist()) return ARTIST_TABS.slice();
-  if (app && app.isBoss && app.isBoss()) {
-    const list = CUSTOMER_TABS.slice();
-    list.splice(BOSS_TAB_INDEX, 0, BOSS_TAB);
-    return list;
-  }
-  return CUSTOMER_TABS.slice();
+  return CUSTOMER_TABS.slice();   // 老板同顾客，管理走「我的」
 }
 
 Component({

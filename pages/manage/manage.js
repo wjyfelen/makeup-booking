@@ -14,11 +14,6 @@ Page({
   },
 
   onShow() {
-    // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().refresh();
-      this.getTabBar().setActive('/pages/manage/manage');
-    }
     const isBoss = app.isBoss();
     this.setData({ isBoss: isBoss, entries: this.buildEntries() });
   },

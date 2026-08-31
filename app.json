@@ -43,10 +43,6 @@
         "text": "订单"
       },
       {
-        "pagePath": "pages/manage/manage",
-        "text": "管理"
-      },
-      {
         "pagePath": "pages/today/today",
         "text": "行程"
       },

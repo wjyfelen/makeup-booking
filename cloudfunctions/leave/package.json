@@ -1,0 +1,9 @@
+{
+  "name": "leave",
+  "version": "1.0.0",
+  "description": "化妆师请假申请与店长审批",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

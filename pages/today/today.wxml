@@ -1,0 +1,41 @@
+<!--pages/today/today.wxml - 今日行程（化妆师看自己、老板看全店）-->
+<view class="page-today">
+
+  <view class="summary">
+    <view class="sum-day">{{today}}</view>
+    <view class="sum-nums">
+      <text class="sum-todo">待做 {{todoCount}}</text>
+      <text class="sum-done">已完成 {{doneCount}}</text>
+    </view>
+  </view>
+
+  <view class="list" wx:if="{{list.length}}">
+    <view class="row" wx:for="{{list}}" wx:key="id">
+      <view class="row-time">
+        <view class="t-start">{{item.startTime}}</view>
+        <view class="t-end">{{item.endTime}}</view>
+      </view>
+      <view class="row-main">
+        <view class="row-top">
+          <text class="row-svc">{{item.servicesText}}</text>
+          <text class="row-status" style="color:{{item.statusColor}}">{{item.statusText}}</text>
+        </view>
+        <view class="row-meta">顾客 {{item.customerLabel}}</view>
+        <!-- 老板看全店，得知道这单归谁；化妆师看自己的，不用重复显示 -->
+        <view class="row-meta" wx:if="{{!isArtist}}">化妆师 {{item.artistName}}</view>
+        <view class="row-meta" wx:if="{{item.remark}}">备注 {{item.remark}}</view>
+        <view class="row-arrived" wx:if="{{item.arrived}}">已到店</view>
+
+        <view class="row-ops" wx:if="{{item.status === 'confirmed'}}">
+          <view class="op" wx:if="{{!item.arrived}}" data-id="{{item.id}}" bindtap="onArrived">标记到店</view>
+          <view class="op op-main" data-id="{{item.id}}" bindtap="onComplete">做完了</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="empty" wx:else>
+    <text wx:if="{{isArtist}}">今天没有安排，好好休息。</text>
+    <text wx:else>今天全店还没有预约。</text>
+  </view>
+</view>

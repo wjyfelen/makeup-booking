@@ -36,11 +36,24 @@ async function fetchAll(query) {
  * 且控制台/云函数创建的记录不带 `_openid` —— 那样就永远无法代他人授权
  * （2026-08-28 给涵涵加店长时实测踩到）。
  */
+/**
+ * 解析身份。三种：boss / artist / customer。
+ * 🔴 化妆师的 artistId 只从这里（users 集合的绑定关系）取，**绝不接受端上传参**——
+ *    否则任何顾客传 artistId=1 就能看到店长的全部订单（PRD §2.5：数据隔离在服务端完成）。
+ * boss 优先：店长兼首席化妆师，老板视图是化妆师视图的超集。
+ * @returns {{role: string, artistId: number}}
+ */
 async function resolveRole(openid) {
   const byField = await db.collection('users').where({ openid: openid, role: 'boss' }).get()
-  if (byField.data.length > 0) return 'boss'
+  if (byField.data.length > 0) return { role: 'boss', artistId: 0 }
   const legacy = await db.collection('users').where({ _openid: openid, role: 'boss' }).get()
-  return legacy.data.length > 0 ? 'boss' : 'customer'
+  if (legacy.data.length > 0) return { role: 'boss', artistId: 0 }
+  const art = await db.collection('users').where({ openid: openid, role: 'artist' }).get()
+  if (art.data.length > 0) {
+    const aid = Number(art.data[0].artistId) || 0
+    if (aid > 0) return { role: 'artist', artistId: aid }
+  }
+  return { role: 'customer', artistId: 0 }
 }
 
 /**
@@ -88,13 +101,17 @@ exports.main = async (event) => {
   }
 
   // ---- 按角色的订单列表 ----
-  const role = await resolveRole(OPENID)
+  const who = await resolveRole(OPENID)
+  const role = who.role
   const list = await expireUnpaid(
     role === 'boss'
       ? await fetchAll(db.collection('bookings'))
+      : role === 'artist'
+      // 化妆师：只看指派给自己的单。artistId 来自服务端绑定关系，不是端上传的
+      ? await fetchAll(db.collection('bookings').where({ artistId: who.artistId }))
       : await fetchAll(db.collection('bookings').where({ _openid: OPENID })),
     now)
   // 新单在前，与端上 unshift 口径一致
   list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-  return { code: 0, role: role, bookings: list }
+  return { code: 0, role: role, artistId: who.artistId, bookings: list }
 }

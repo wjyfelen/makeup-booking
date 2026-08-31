@@ -9,6 +9,8 @@ const config = require('../../config.js');
 
 // 头衔只有两档（2026-08-28 用户拍板）
 const TITLES = ['店长', '高级化妆师'];
+// 店主本人的头衔。用 TITLES[0] 而不是再写一遍字面量：改枚举时不会漏掉这里
+const OWNER_TITLE = TITLES[0];
 
 // 字段上限。与 cloudfunctions/artists/index.js 的 LIMITS 同口径，
 // 测试48 有守护断言盯着两处别走散。
@@ -47,6 +49,7 @@ Page({
     avatarPreview: '',
     saving: false,
     editable: true,      // 本地演示模式不可编辑（数据只在本机，改了别人也看不见）
+    bindings: [],        // 化妆师 ↔ 微信的绑定关系（老板要看出谁还没绑）
     needSeed: false,     // 云集合为空，提示把现有化妆师导入云端
     cloudDown: false,    // 云端不可用（云函数没部署/连不上），此时改动存不进去
     cloudDownMsg: '',
@@ -98,6 +101,12 @@ Page({
     //    （2026-08-30 用户报障；仓库 08-28 就定过这条规矩，见测试31 §4.7）
     const cached = mock.getArtists(true);
     if (cached.length && !this.data.list.length) this.setData({ list: cached });
+    // 绑定关系另外拉一次：老板得看出「谁还没绑微信」——没绑的那位打开小程序
+    // 看不到自己的行程，她也不知道为什么
+    app.listStaff()
+      .then((r) => this.setData({ bindings: (r && r.artists) || [] }))
+      .then(() => this.setData({ list: this.withBinding(this.data.list) }))
+      .catch(() => {});
     return app.loadArtistsForBoss()
       .then((list) => {
         const raw = (list && list.length) ? list : mock.getArtists(true);
@@ -112,7 +121,7 @@ Page({
         const sorted = rows.slice().sort((a, b) =>
           ((a.active === false ? 1 : 0) - (b.active === false ? 1 : 0)) || ((a.sort || 0) - (b.sort || 0)));
         this.setData({
-          list: sorted,
+          list: this.withBinding(sorted),
           needSeed: config.dataMode === 'cloud' && (!list || list.length === 0),
           cloudDown: false,
           cloudDownMsg: ''
@@ -124,7 +133,7 @@ Page({
         //    云函数没部署，页面显示 4 个人、editable=true，看不出任何异常）。
         const msg = (err && err.message) || '';
         this.setData({
-          list: mock.getArtists(true),
+          list: this.withBinding(mock.getArtists(true)),
           needSeed: false,
           cloudDown: true,
           cloudDownMsg: /FUNCTION_NOT_FOUND|-501000|未找到|not found/i.test(msg)
@@ -163,6 +172,84 @@ Page({
   },
 
   onBackToList() { this.setData({ mode: 'list', newTag: '' }); },
+
+  /**
+   * 给每行补「绑没绑微信」。没绑的那位看不到自己的行程，老板需要一眼看出。
+   *
+   * 🔴 店长那行单独标一档（isOwner）：涵涵自己在化妆师名单里，但她绑了也没用——
+   *    whoami 是 boss 优先，绑完仍然是老板视角；服务端 bindArtist 也会直接拒
+   *    （cloudfunctions/staff/index.js 的 isBoss(target) 那条）。
+   *    她看到自己那行标着红色「未绑微信」，会以为有事要办。
+   *
+   * ⚠️ 为什么只换标签、不藏按钮：判据是 `title`，而 title 是**展示头衔**不是权限身份
+   *    （真身份在 users 集合）。万一涵涵给小敏挂了「店长」头衔，按 title 藏掉入口
+   *    就把小敏的绑定也弄没了——她从此看不到自己的行程，而且没人知道为什么。
+   *    所以这里只降低提示的权重，真要绑仍然点得到，最终由服务端按 openid 判。
+   */
+  withBinding(rows) {
+    const map = {};
+    (this.data.bindings || []).forEach(b => { map[Number(b.artistId)] = b; });
+    return (rows || []).map((a) => {
+      const id = Number(a.artistId || a.id);
+      const b = map[id];
+      return Object.assign({}, a, {
+        bound: !!b,
+        boundOpenid: b ? String(b.openid || '') : '',
+        isOwner: a.title === OWNER_TITLE
+      });
+    });
+  },
+
+  /**
+   * 绑定 / 解绑微信。
+   * 🔴 openid 只能手输——微信不提供「按昵称找 openid」的能力。
+   *    流程：化妆师先用自己微信打开一次小程序，在「我的」里看到 openid，
+   *    发给老板，老板粘贴进来。这一步跑不掉，要她们配合。
+   */
+  onBindTap(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const row = (this.data.list || []).find(x => Number(x.artistId || x.id) === id);
+    if (!row) return Promise.resolve();
+
+    if (row.bound) {
+      return new Promise((resolve) => {
+        wx.showModal({
+          title: '解绑',
+          content: '解绑后 ' + row.name + ' 就看不到自己的行程和排班了。确定吗？',
+          confirmText: '解绑',
+          success: (res) => resolve(!!res.confirm),
+          fail: () => resolve(false)
+        });
+      }).then((ok) => {
+        if (!ok) return;
+        return app.unbindArtistWechat(row.boundOpenid)
+          .then(() => { util.showToast('已解绑', 'success'); return this.refreshList(); })
+          .catch((err) => util.showToast((err && err.message) || '解绑失败'));
+      });
+    }
+
+    // 店长点进来先解释清楚：她大概是被那个标签勾过来的，不是真要绑
+    const content = row.isOwner
+      ? row.name + ' 是店长，本来就能看到全店的行程和所有订单，不需要绑。\n只有把这个微信当成一位普通化妆师用时才需要——真要绑就把 openid 粘进来。'
+      : '把 ' + row.name + ' 的微信 openid 粘进来。让她先用自己微信打开一次小程序，在「我的」里能看到。';
+    return new Promise((resolve) => {
+      wx.showModal({
+        title: row.isOwner ? '店长不需要绑' : '绑定',
+        content: content,
+        editable: true,
+        placeholderText: 'o 开头的一串字符',
+        confirmText: '绑定',
+        success: (res) => resolve(res.confirm ? String(res.content || '').trim() : null),
+        fail: () => resolve(null)
+      });
+    }).then((openid) => {
+      if (!openid) return;
+      return app.bindArtistWechat(openid, id, row.name)
+        .then(() => { util.showToast('已绑定 ' + row.name, 'success'); return this.refreshList(); })
+        .catch((err) => util.showToast((err && err.message) || '绑定失败'));
+    });
+  },
+
 
   /**
    * 停用 / 恢复。服务端会拦「还有未完成订单」，

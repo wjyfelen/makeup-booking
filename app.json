@@ -11,7 +11,10 @@
     "pages/artist-admin/artist-admin",
     "pages/manage/manage",
     "pages/tag-admin/tag-admin",
-    "pages/service-admin/service-admin"
+    "pages/service-admin/service-admin",
+    "pages/today/today",
+    "pages/my-schedule/my-schedule",
+    "pages/leave-review/leave-review"
   ],
   "window": {
     "backgroundTextStyle": "light",
@@ -21,6 +24,7 @@
     "backgroundColor": "#F7F2EB"
   },
   "tabBar": {
+    "custom": true,
     "color": "#A89C8D",
     "selectedColor": "#2B2724",
     "backgroundColor": "#F7F2EB",
@@ -37,6 +41,14 @@
       {
         "pagePath": "pages/orders/orders",
         "text": "订单"
+      },
+      {
+        "pagePath": "pages/today/today",
+        "text": "行程"
+      },
+      {
+        "pagePath": "pages/my-schedule/my-schedule",
+        "text": "排班"
       },
       {
         "pagePath": "pages/profile/profile",

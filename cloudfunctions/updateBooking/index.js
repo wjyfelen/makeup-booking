@@ -11,6 +11,7 @@
 //           'cancel'   本人或老板；服务端时间判退款资格，规则内先退款再取消
 //           'reassign' 老板，换化妆师（只换人不动时间）；校验新化妆师排班与档期
 //           'reschedule' 本人或老板，改时间（不换人）；临期<2h 只有老板能改
+//           'arrived'  老板或**本单化妆师**，标记顾客已到店（状态不变）
 //           'refund'   老板手动退定金：已取消且 unrefunded，不受 2 小时规则限制
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
@@ -89,6 +90,23 @@ function checkDateTime(date, startTime, slotCount) {
     return '所选项目在当天时间内排不下'
   }
   return null
+}
+
+/**
+ * 查这个 openid 绑的是哪位化妆师（users 集合 role='artist'）。
+ * 🔴 化妆师的写权限只有三项（PRD §2.5）：请假、标记到店、标记完成。
+ *    其余（接单/拒单/退款/改派/改约/标未到店）一律只有店长——
+ *    尤其「标未到店」涉及定金归属，是店长的判定，不能让化妆师自己决定顾客的钱。
+ * @returns {number} 绑定的 artistId；没绑返回 0
+ */
+async function artistIdOf(openid) {
+  try {
+    const res = await db.collection('users').where({ openid: openid, role: 'artist' }).get()
+    if (res.data.length === 0) return 0
+    return Number(res.data[0].artistId) || 0
+  } catch (e) {
+    return 0
+  }
 }
 
 /** 分页读全（单次 get 上限 100 条，同人同日历史单够多时会漏检） */
@@ -296,6 +314,10 @@ exports.main = async (event) => {
 
   const boss = await isBoss(OPENID)
   const owner = order._openid === OPENID
+  // 🔴 这单是不是指派给我的。artistId 从服务端绑定关系取，**不接受端上传参**——
+  //    否则任何顾客传个 artistId 就能标记别人的单（PRD §2.5：数据隔离在服务端完成）。
+  const myArtistId = boss ? 0 : await artistIdOf(OPENID)
+  const isMyOrder = myArtistId > 0 && Number(order.artistId) === myArtistId
   const patch = {}
 
   if (action === 'pay') {
@@ -347,7 +369,8 @@ exports.main = async (event) => {
     await sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(Object.assign({}, order, patch)))
 
   } else if (action === 'complete') {
-    if (!owner && !boss) return { code: -1, msg: '无权操作该订单' }
+    // 顾客本人、店长、**或这单的化妆师**都能标完成（PRD §2.5 的三项写权限之一）
+    if (!owner && !boss && !isMyOrder) return { code: -1, msg: '无权操作该订单' }
     if (order.status !== 'confirmed') return { code: -1, msg: '仅已确认订单可完成' }
     patch.status = 'completed'
 
@@ -446,6 +469,15 @@ exports.main = async (event) => {
     patch.reassignedFrom = Number(order.artistId)
     patch.reassignedBy = OPENID
     patch.reassignedAt = new Date().toISOString()
+
+  } else if (action === 'arrived') {
+    // 标记顾客已到店：化妆师的三项写权限之一（PRD §2.5）。
+    // 🔴 状态不变——到店不等于做完，做完要另外点「完成」。
+    //    顾客不能自己标，得由店里确认（否则没来也能标到店，绕开未到店的定金规则）。
+    if (!boss && !isMyOrder) return { code: -1, msg: '只有店长或这单的化妆师可以标记到店' }
+    if (order.status !== 'confirmed') return { code: -1, msg: '仅已确认订单可标记到店' }
+    patch.arrivedAt = new Date().toISOString()
+    patch.arrivedBy = OPENID
 
   } else if (action === 'reject') {
     // 拒单：老板不接这一单。

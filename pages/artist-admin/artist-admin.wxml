@@ -20,8 +20,9 @@
         <image class="row-avatar" src="{{item.avatarImage || item.avatarFileId}}" mode="aspectFill"></image>
         <view class="row-main">
           <view class="row-name">
-            {{item.name}}
+            <text class="row-name-text">{{item.name}}</text>
             <text class="row-badge" wx:if="{{item.active === false}}">已停用</text>
+            <text class="row-bind {{item.bound ? 'bound-on' : (item.isOwner ? 'bound-na' : '')}}">{{item.bound ? '已绑微信' : (item.isOwner ? '无需绑定' : '未绑微信')}}</text>
           </view>
           <view class="row-title">{{item.title}}</view>
           <view class="row-intro">{{item.intro}}</view>
@@ -31,6 +32,7 @@
             <view class="op-arrow" data-id="{{item.artistId}}" data-dir="up" bindtap="onMove">↑</view>
             <view class="op-arrow" data-id="{{item.artistId}}" data-dir="down" bindtap="onMove">↓</view>
           </view>
+          <view class="op-btn" data-id="{{item.artistId}}" bindtap="onBindTap">{{item.bound ? '解绑' : '绑微信'}}</view>
           <view class="op-btn" data-id="{{item.artistId}}" bindtap="onEditTap">编辑</view>
           <view class="op-btn op-danger" data-id="{{item.artistId}}" bindtap="onToggleActive">
             {{item.active === false ? '恢复' : '停用'}}

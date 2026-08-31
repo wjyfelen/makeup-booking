@@ -1941,7 +1941,7 @@ async function main() {
     assertTrue('订单不存在被拒', (await updateBooking.main({ id: 'NOPE', action: 'cancel' })).code === -1, '未拦');
     assertTrue('未知 action 被拒', (await updateBooking.main({ id: oo.id, action: 'zzz' })).code === -1, '未拦');
     assertTrue('未确认订单不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
-    st.openid = 'o-other';
+    st.openid = 'o-other-441c3frTv3TZZWIH2';
     assertTrue('非本人不能完成', (await updateBooking.main({ id: oo.id, action: 'complete' })).code === -1, '未拦');
     st.openid = 'o-v';
     assertTrue('未取消的订单不能手动退', (await updateBooking.main({ id: oo.id, action: 'refund' })).code === -1, '未拦');
@@ -3210,26 +3210,49 @@ async function main() {
     const appJson50 = JSON.parse(read50('app.json'));
 
     // --- 退回原生 tabBar ---
-    assertTrue('tabBar 不再是自定义（原生更稳，少一堆自己写的坑）',
-      !appJson50.tabBar.custom, 'custom=' + appJson50.tabBar.custom);
-    assertTrue('自定义 tabBar 组件已删除',
-      !fs50.existsSync(__dirname + '/../custom-tab-bar'), 'custom-tab-bar 目录还在');
+    assertTrue('tabBar 又开回自定义（三种角色入口不同，08-31 加化妆师视图后必须）',
+      appJson50.tabBar.custom === true, 'custom=' + appJson50.tabBar.custom);
+    // ⚠️ 这条 2026-08-30 曾断言「组件必须已删除」（当时只有两种角色、tab 一样，
+    //    自己维护纯负担）。08-31 加入化妆师视图后**顾客和化妆师的 tab 完全不同**
+    //    （PRD §2.2：顾客 首页/服务/订单/我的、化妆师 行程/订单/排班/我的），
+    //    原生 tabBar 做不到——前提变了，断言跟着翻。
+    // 🔴 但组件回来 ≠ 老板可以重新加「管理」tab：08-30 的拍板依然有效，见下方反向断言。
+    assertTrue('自定义 tabBar 组件存在（三种角色 tab 不同，原生做不到）',
+      fs50.existsSync(__dirname + '/../custom-tab-bar/index.js'), '缺组件');
+    // ⚠️ 开了 custom 之后，tabBar.list 只是**降级声明**（微信要求把所有 tab 页都列上），
+    //    真正显示哪几个由 custom-tab-bar 组件按角色决定。所以这里断言的是
+    //    「该声明的都声明了」，不是「只有 4 个」——后者是 08-30 用原生 tabBar 时的口径。
     const paths50 = appJson50.tabBar.list.map(t => t.pagePath);
-    assertTrue('底部只有 4 个 tab：首页/服务/订单/我的',
-      paths50.join(',') === 'pages/index/index,pages/services/services,pages/orders/orders,pages/profile/profile',
-      paths50.join(','));
-    assertTrue('「管理」不再占底部 tab',
-      paths50.indexOf('pages/manage/manage') < 0, '管理还在 tabBar 里');
+    ['pages/index/index', 'pages/services/services', 'pages/orders/orders',
+     'pages/today/today', 'pages/my-schedule/my-schedule',
+     'pages/profile/profile'].forEach(p => {
+      assertTrue('tabBar 声明了 ' + p, paths50.indexOf(p) >= 0, '缺声明，switchTab 会失败');
+    });
+    // 🔴 防回退（我已经复活过一次）：2026-08-30 用户拍板底部不要「管理」tab，
+    //    08-31 我重建 custom-tab-bar 时又把它抄了回来，用户第二次指出。
+    //    钉三处：tabBar 声明里没有、组件源码里没有、老板那套 tab 文案里没有。
+    assertTrue('🔴 门店管理不在 tabBar 声明里（08-30 拍板：不要「管理」tab）',
+      paths50.indexOf('pages/manage/manage') < 0, '又被加回 tabBar 了：' + paths50.join(','));
+    assertTrue('🔴 custom-tab-bar 组件里没有指向门店管理的 tab',
+      read50('custom-tab-bar/index.js').indexOf("/pages/manage/manage") < 0,
+      '组件里又出现「管理」tab');
+    assertTrue('「我的」声明在最后（组件里三种角色都把它放最右）',
+      paths50[paths50.length - 1] === 'pages/profile/profile', paths50.join(','));
 
     // --- 门店管理页仍要注册，只是变成二级页 ---
     assertTrue('门店管理页仍注册在 pages 里',
       appJson50.pages.indexOf('pages/manage/manage') >= 0, appJson50.pages.join(','));
 
-    // --- 页面不该再有 getTabBar 接线（自定义 tabBar 没了，调它会炸）---
+    // --- tab 页要接选中态同步；门店管理是二级页，接了反而错 ---
+    assertTrue('🔴 门店管理页没有 tabBar 接线（它是二级页，接了会去点亮一个不存在的 tab）',
+      read50('pages/manage/manage.js').indexOf('getTabBar') < 0, 'manage.js 又接上 tabBar 了');
     ['pages/index/index.js', 'pages/services/services.js', 'pages/orders/orders.js',
-     'pages/profile/profile.js', 'pages/manage/manage.js'].forEach(f => {
-      assertTrue(f + ' 已拿掉 getTabBar 接线', read50(f).indexOf('getTabBar') < 0,
-        '自定义 tabBar 已删，还调 getTabBar 会拿到 undefined');
+     'pages/profile/profile.js'].forEach(f => {
+      const src = read50(f);
+      assertTrue(f + ' 的 onShow 同步了 tabBar 选中态', src.indexOf('getTabBar') >= 0,
+        '这页的 tab 不会高亮');
+      assertTrue(f + ' 按路径而不是数字下标同步（三种角色顺序不同）',
+        !/setData\(\s*\{\s*selected:\s*\d/.test(src), '传死下标：切角色后高亮错位');
     });
 
     // --- 「我的」里老板只有一个「门店管理」入口，不平铺一堆 ---
@@ -3388,7 +3411,7 @@ async function main() {
     assertTrue('标签管理页已注册', appJson52.pages.indexOf('pages/tag-admin/tag-admin') >= 0, appJson52.pages.join(','));
     assertTrue('标签管理不是 tab 页', !appJson52.tabBar.list.some(t => t.pagePath === 'pages/tag-admin/tag-admin'), '被误加进 tabBar');
     const manageSrc52 = read52('pages/manage/manage.js');
-    assertTrue('管理 tab 里有「标签管理」入口',
+    assertTrue('门店管理页里有「标签管理」入口',
       manageSrc52.indexOf('/pages/tag-admin/tag-admin') >= 0 && manageSrc52.indexOf('标签管理') >= 0, '缺入口');
 
     const prevMode52 = config.dataMode;
@@ -4766,6 +4789,723 @@ async function main() {
 
     app.globalData.bookings = [];
     config.dataMode = prev67;
+  }
+  console.log('');
+
+  // ===== 测试68: 化妆师身份绑定与数据隔离（PRD §2.5）=====
+  // 🔴 数据隔离必须在服务端：artistId 从服务端查出来的绑定关系取，
+  // **绝不接受端上传参**——否则任何顾客传 artistId=1 就能看到涵涵的全部订单。
+  console.log('\n测试68: 化妆师身份与数据隔离');
+  {
+    const M68 = require('module');
+    const o68 = M68._resolveFilename;
+    M68._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o68.call(this, r, ...rest);
+    };
+    const sdk68 = require('./wx-server-sdk-stub.js');
+    ['../cloudfunctions/staff/index.js', '../cloudfunctions/listBookings/index.js']
+      .forEach(p => { try { delete require.cache[require.resolve(p)]; } catch (e) {} });
+    const staff68 = require('../cloudfunctions/staff/index.js');
+    const lb68 = require('../cloudfunctions/listBookings/index.js');
+    M68._resolveFilename = o68;
+
+    const st68 = sdk68.__state;
+    sdk68.__createCollection('bookings');
+    sdk68.__createCollection('users');
+    st68.collections.bookings.length = 0;
+    st68.collections.users.length = 0;
+    st68.collections.users.push({ _id: 'u-boss', openid: 'o-boss', role: 'boss', name: '涵涵' });
+    const as = (o) => { st68.openid = o; };
+
+    // --- whoami：三种身份 ---
+    as('o-boss');
+    let r = await staff68.main({ action: 'whoami' });
+    assertTrue('老板 whoami 返回 boss', r.role === 'boss', JSON.stringify(r));
+    as('o-nobody');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('陌生人 whoami 返回 customer', r.role === 'customer', JSON.stringify(r));
+
+    // --- 绑定：只有店长能绑 ---
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    assertTrue('化妆师不能自己绑定（必须老板操作）',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 2, name: '小敏' })).code === -1, '未拦');
+
+    as('o-boss');
+    r = await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 2, name: '小敏' });
+    assertTrue('老板绑定成功', r.code === 0, JSON.stringify(r));
+
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('绑定后 whoami 返回 artist', r.role === 'artist', JSON.stringify(r));
+    assertTrue('whoami 带回 artistId（端上据此显示自己的行程）', r.artistId === 2, 'got ' + r.artistId);
+
+    // --- 🔴 双向唯一 ---
+    as('o-boss');
+    assertTrue('同一个 openid 不能绑两个化妆师',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1', artistId: 3 })).code === -1, '未拦');
+    assertTrue('同一个化妆师不能绑两个微信（否则两人看同一份行程）',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-other-441c3frTv3TZZWIH2', artistId: 2 })).code === -1, '未拦');
+    assertTrue('非法 openid 被拒',
+      (await staff68.main({ action: 'bindArtist', openid: 'bad', artistId: 3 })).code === -1, '未拦');
+    assertTrue('非法 artistId 被拒',
+      (await staff68.main({ action: 'bindArtist', openid: 'o-someone-441c3xYZabcdefgh', artistId: 0 })).code === -1, '未拦');
+
+    // --- 化妆师不是老板：老板功能门禁自动关闭 ---
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    assertTrue('化妆师不能授予店长',
+      (await staff68.main({ action: 'grantBoss', openid: 'o-x', name: 'x' })).code === -1, '提权漏洞');
+    assertTrue('化妆师不能看店员名单',
+      (await staff68.main({ action: 'list' })).code === -1, '未拦');
+
+    // --- 🔴 订单隔离 ---
+    const mk = (id, aid, oid) => st68.collections.bookings.push({
+      _id: 'd68-' + id, id: id, _openid: oid, artistId: aid, status: 'confirmed',
+      services: [{ id: 9, name: '日常淡妆', price: 88 }], totalAmount: 88, totalSlotCount: 2,
+      date: '2099-12-30', startTime: '10:00', deposit: 50, depositStatus: 'paid',
+      createdAt: new Date().toISOString(), refundRecord: null
+    });
+    mk('B-HH1', 1, 'o-cust-a');   // 涵涵的单
+    mk('B-XM1', 2, 'o-cust-b');   // 小敏的单
+    mk('B-XM2', 2, 'o-cust-c');   // 小敏的单
+    mk('B-XW1', 3, 'o-cust-d');   // 小伟的单
+
+    as('o-boss');
+    r = await lb68.main({});
+    assertTrue('老板看到全店 4 单', r.bookings.length === 4, 'got ' + r.bookings.length);
+    assertTrue('老板的 role 是 boss', r.role === 'boss', r.role);
+
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await lb68.main({});
+    assertTrue('化妆师的 role 是 artist', r.role === 'artist', r.role);
+    assertTrue('🔴 化妆师只看到指派给自己的 2 单', r.bookings.length === 2, 'got ' + r.bookings.length);
+    assertTrue('看到的确实都是自己的',
+      r.bookings.every(b => Number(b.artistId) === 2), JSON.stringify(r.bookings.map(b => b.artistId)));
+    assertTrue('看不到别人的单',
+      !r.bookings.some(b => b.id === 'B-HH1' || b.id === 'B-XW1'), '串号了');
+
+    // 🔴 传别人的 artistId 无效
+    r = await lb68.main({ artistId: 1 });
+    assertTrue('🔴 端上传别人的 artistId 无效（服务端按绑定关系取，不信任传参）',
+      r.bookings.length === 2 && r.bookings.every(b => Number(b.artistId) === 2),
+      '越权：' + JSON.stringify(r.bookings.map(b => b.artistId)));
+
+    // 顾客仍只看自己下的单
+    as('o-cust-b');
+    r = await lb68.main({});
+    assertTrue('顾客只看自己下的单', r.bookings.length === 1 && r.bookings[0].id === 'B-XM1',
+      JSON.stringify(r.bookings.map(b => b.id)));
+    assertTrue('顾客的 role 是 customer', r.role === 'customer', r.role);
+
+    // --- 解绑 ---
+    as('o-boss');
+    r = await staff68.main({ action: 'unbindArtist', openid: 'o-xiaomin-441c3UaMso0zGWO1' });
+    assertTrue('老板可解绑（化妆师离职）', r.code === 0, JSON.stringify(r));
+    as('o-xiaomin-441c3UaMso0zGWO1');
+    r = await staff68.main({ action: 'whoami' });
+    assertTrue('解绑后退回顾客', r.role === 'customer', JSON.stringify(r));
+    r = await lb68.main({});
+    assertTrue('解绑后只看得到自己下的单（不再是化妆师视图）',
+      r.bookings.length === 0, 'got ' + r.bookings.length);
+    as('o-boss');
+    assertTrue('解绑不存在的绑定被拒',
+      (await staff68.main({ action: 'unbindArtist', openid: 'o-nobody' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试69: 请假申请与审批（PRD §2.5：化妆师不可改排班，只能申请）=====
+  console.log('\n测试69: 请假申请与审批');
+  {
+    const M69 = require('module');
+    const o69 = M69._resolveFilename;
+    M69._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o69.call(this, r, ...rest);
+    };
+    const sdk69 = require('./wx-server-sdk-stub.js');
+    try { delete require.cache[require.resolve('../cloudfunctions/leave/index.js')]; } catch (e) {}
+    const leave69 = require('../cloudfunctions/leave/index.js');
+    M69._resolveFilename = o69;
+
+    const st69 = sdk69.__state;
+    ['bookings', 'users', 'schedules'].forEach(c => sdk69.__createCollection(c));
+    delete st69.collections.leave_requests;
+    st69.collections.bookings.length = 0;
+    st69.collections.users.length = 0;
+    st69.collections.schedules.length = 0;
+    const XM = 'o-xiaomin-441c3UaMso0zGWO1';
+    st69.collections.users.push({ _id: 'u-b', openid: 'o-boss', role: 'boss', name: '涵涵' });
+    st69.collections.users.push({ _id: 'u-a', openid: XM, role: 'artist', artistId: 2, name: '小敏' });
+    // 小敏周三（2099-12-30 是周三）排了 10:00~11:30 四格
+    st69.collections.schedules.push({ _id: 's69', artistId: 2,
+      week: { '0': [], '1': [], '2': [], '3': ['10:00','10:30','11:00','11:30'], '4': [], '5': [], '6': [] } });
+    const as = (o) => { st69.openid = o; };
+    const D = '2099-12-30';   // 周三
+
+    // --- 权限 ---
+    as('o-cust-z');
+    assertTrue('顾客不能提请假',
+      (await leave69.main({ action: 'submit', date: D, slots: ['10:00'] })).code === -1, '未拦');
+
+    // --- 集合没建时也能提（云函数自己建）---
+    as(XM);
+    let r = await leave69.main({ action: 'submit', date: D, slots: ['10:00','10:30'], reason: '看牙' });
+    assertTrue('化妆师提请假成功（集合没建时自己建）', r.code === 0, JSON.stringify(r));
+    assertTrue('落库是 pending 待审批（不是直接改排班）',
+      st69.collections.leave_requests[0].status === 'pending', st69.collections.leave_requests[0].status);
+    assertTrue('🔴 提交时排班没被动（PRD：化妆师不可改排班）',
+      st69.collections.schedules[0].week['3'].length === 4,
+      'got ' + st69.collections.schedules[0].week['3'].length);
+    assertTrue('artistId 来自服务端绑定，不是端上传的',
+      st69.collections.leave_requests[0].artistId === 2, 'got ' + st69.collections.leave_requests[0].artistId);
+
+    // 🔴 传别人的 artistId 无效
+    r = await leave69.main({ action: 'submit', date: D, slots: ['11:00'], artistId: 1 });
+    assertTrue('🔴 端上传别人的 artistId 无效（不能替别人请假）',
+      r.code === 0 && st69.collections.leave_requests[1].artistId === 2,
+      'got ' + st69.collections.leave_requests[1].artistId);
+
+    // --- 校验 ---
+    assertTrue('请假的格子必须在自己排班内',
+      (await leave69.main({ action: 'submit', date: D, slots: ['20:00'] })).code === -1, '未拦');
+    assertTrue('空 slots 被拒',
+      (await leave69.main({ action: 'submit', date: D, slots: [] })).code === -1, '未拦');
+    assertTrue('非法日期被拒',
+      (await leave69.main({ action: 'submit', date: 'x', slots: ['10:00'] })).code === -1, '未拦');
+    assertTrue('过去的日期被拒（请不了昨天的假）',
+      (await leave69.main({ action: 'submit', date: '2020-01-01', slots: ['10:00'] })).code === -1, '未拦');
+
+    // --- 🔴 已被约的格子不许请假 ---
+    st69.collections.bookings.push({ _id: 'bk69', id: 'BK69', _openid: 'o-c', artistId: 2,
+      status: 'confirmed', date: D, startTime: '11:00', totalSlotCount: 1,
+      services: [{ id: 9, name: 'x', price: 88 }], totalAmount: 88, deposit: 50,
+      depositStatus: 'paid', createdAt: new Date().toISOString(), refundRecord: null });
+    r = await leave69.main({ action: 'submit', date: D, slots: ['11:00','11:30'], reason: '临时' });
+    assertTrue('🔴 已被约的格子不许请假（那单有人在等，要走改派或取消）',
+      r.code === -1 && /约|改派/.test(r.msg || ''), JSON.stringify(r));
+
+    // --- 自己的申请列表 ---
+    r = await leave69.main({ action: 'myList' });
+    assertTrue('化妆师能看自己的申请', r.code === 0 && r.list.length === 2, 'got ' + (r.list || []).length);
+    assertTrue('看不到别人的申请',
+      r.list.every(x => x.artistId === 2), '串号了');
+
+    // --- 审批：只有店长 ---
+    const reqId = st69.collections.leave_requests[0].id;
+    assertTrue('化妆师不能自己审批',
+      (await leave69.main({ action: 'review', id: reqId, approve: true })).code === -1, '自审通过了');
+    assertTrue('化妆师不能看待审批列表',
+      (await leave69.main({ action: 'pendingList' })).code === -1, '未拦');
+
+    as('o-boss');
+    r = await leave69.main({ action: 'pendingList' });
+    assertTrue('店长能看待审批列表', r.code === 0 && r.list.length === 2, 'got ' + (r.list || []).length);
+
+    // --- 🔴 通过：先改排班再标已通过 ---
+    r = await leave69.main({ action: 'review', id: reqId, approve: true });
+    assertTrue('审批通过', r.code === 0, JSON.stringify(r));
+    const week3 = st69.collections.schedules[0].week['3'];
+    assertTrue('🔴 通过后那两格从排班里摘掉了（顾客约不到）',
+      week3.indexOf('10:00') < 0 && week3.indexOf('10:30') < 0, JSON.stringify(week3));
+    assertTrue('没请的格子还留着', week3.indexOf('11:00') >= 0 && week3.indexOf('11:30') >= 0, JSON.stringify(week3));
+    const rec = st69.collections.leave_requests.find(x => x.id === reqId);
+    assertTrue('申请标成 approved', rec.status === 'approved', rec.status);
+    assertTrue('记了谁批的、什么时候', rec.reviewedBy === 'o-boss' && !!rec.reviewedAt, JSON.stringify(rec.reviewedBy));
+
+    // --- 驳回 ---
+    const reqId2 = st69.collections.leave_requests[1].id;
+    r = await leave69.main({ action: 'review', id: reqId2, approve: false, rejectReason: '那天人手不够' });
+    assertTrue('驳回成功', r.code === 0, JSON.stringify(r));
+    const rec2 = st69.collections.leave_requests.find(x => x.id === reqId2);
+    assertTrue('标成 rejected 并记原因',
+      rec2.status === 'rejected' && /人手/.test(rec2.rejectReason || ''), JSON.stringify(rec2.status));
+    assertTrue('驳回不动排班',
+      st69.collections.schedules[0].week['3'].indexOf('11:00') >= 0, '排班被误改');
+
+    // --- 重复审批 ---
+    assertTrue('已审批的不能再审',
+      (await leave69.main({ action: 'review', id: reqId, approve: false })).code === -1, '未拦');
+    assertTrue('审批不存在的申请被拒',
+      (await leave69.main({ action: 'review', id: 'nope', approve: true })).code === -1, '未拦');
+    assertTrue('未知 action 被拒', (await leave69.main({ action: 'drop' })).code === -1, '未拦');
+  }
+  console.log('');
+
+  // ===== 测试70: 化妆师的写权限只有三项（PRD §2.5）=====
+  // 能：提交请假（测试69）、标记已到店、标记服务完成
+  // 不能：改排班、接单拒单、退款、下单、改派、改约
+  console.log('\n测试70: 化妆师写权限边界');
+  {
+    const M70 = require('module');
+    const o70 = M70._resolveFilename;
+    M70._resolveFilename = function (r, ...rest) {
+      if (r === 'wx-server-sdk') return require.resolve('./wx-server-sdk-stub.js');
+      return o70.call(this, r, ...rest);
+    };
+    const sdk70 = require('./wx-server-sdk-stub.js');
+    try { delete require.cache[require.resolve('../cloudfunctions/updateBooking/index.js')]; } catch (e) {}
+    const ub70 = require('../cloudfunctions/updateBooking/index.js');
+    M70._resolveFilename = o70;
+
+    const st70 = sdk70.__state;
+    ['bookings', 'users', 'schedules'].forEach(c => sdk70.__createCollection(c));
+    st70.collections.bookings.length = 0;
+    st70.collections.users.length = 0;
+    const XM = 'o-xiaomin-441c3UaMso0zGWO1';
+    st70.collections.users.push({ _id: 'ub70', openid: 'o-boss', role: 'boss' });
+    st70.collections.users.push({ _id: 'ua70', openid: XM, role: 'artist', artistId: 2, name: '小敏' });
+    st70.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
+    const as = (o) => { st70.openid = o; };
+
+    let n = 0;
+    const mk = (over) => {
+      const o = Object.assign({
+        _id: 'd70-' + (++n), id: 'BK70-' + n, _openid: 'o-cust70', status: 'confirmed',
+        services: [{ id: 9, name: '日常淡妆', price: 88, duration: 60, slotCount: 2 }],
+        totalAmount: 88, totalSlotCount: 2, artistId: 2, artistName: '小敏',
+        date: '2099-12-30', startTime: '10:00', endTime: '11:00',
+        deposit: 50, depositStatus: 'paid', payMode: 'simulate',
+        refundRecord: null, createdAt: new Date().toISOString()
+      }, over);
+      st70.collections.bookings.push(o);
+      return o;
+    };
+    const find = (id) => st70.collections.bookings.find(b => b.id === id);
+
+    // --- ✅ 标记已到店 ---
+    as(XM);
+    let o = mk({});
+    let r = await ub70.main({ id: o.id, action: 'arrived' });
+    assertTrue('化妆师能标记自己的单已到店', r.code === 0, JSON.stringify(r));
+    assertTrue('落了到店时间', !!find(o.id).arrivedAt, JSON.stringify(find(o.id).arrivedAt));
+    assertTrue('🔴 状态不变（到店不等于做完）', find(o.id).status === 'confirmed', find(o.id).status);
+
+    // --- ✅ 标记完成 ---
+    r = await ub70.main({ id: o.id, action: 'complete' });
+    assertTrue('化妆师能标记自己的单完成', r.code === 0, JSON.stringify(r));
+    assertTrue('状态变 completed', find(o.id).status === 'completed', find(o.id).status);
+
+    // --- 🔴 只能操作指派给自己的单 ---
+    const other = mk({ artistId: 3, artistName: '小伟' });
+    assertTrue('🔴 化妆师不能标记别人的单已到店',
+      (await ub70.main({ id: other.id, action: 'arrived' })).code === -1, '越权');
+    assertTrue('🔴 化妆师不能标记别人的单完成',
+      (await ub70.main({ id: other.id, action: 'complete' })).code === -1, '越权');
+
+    // --- ❌ 其余写操作一律不行 ---
+    const mine = mk({ status: 'pending' });
+    assertTrue('化妆师不能接单',
+      (await ub70.main({ id: mine.id, action: 'accept' })).code === -1, '越权');
+    assertTrue('化妆师不能拒单',
+      (await ub70.main({ id: mine.id, action: 'reject' })).code === -1, '越权');
+    assertTrue('化妆师不能标未到店（这是店长的判定，涉及定金归属）',
+      (await ub70.main({ id: mk({}).id, action: 'noShow' })).code === -1, '越权');
+    assertTrue('化妆师不能改派',
+      (await ub70.main({ id: mine.id, action: 'reassign', artistId: 4, artistName: '小A' })).code === -1, '越权');
+    const paid = mk({ status: 'cancelled', depositStatus: 'unrefunded' });
+    assertTrue('化妆师不能退定金',
+      (await ub70.main({ id: paid.id, action: 'refund' })).code === -1, '越权');
+
+    // --- 状态限制 ---
+    assertTrue('待确认的单不能标到店（还没接单）',
+      (await ub70.main({ id: mine.id, action: 'arrived' })).code === -1, '未拦');
+    const done = mk({ status: 'completed' });
+    assertTrue('已完成的单不能再标到店',
+      (await ub70.main({ id: done.id, action: 'arrived' })).code === -1, '未拦');
+    const ns = mk({ status: 'no_show' });
+    assertTrue('未到店的单不能标到店',
+      (await ub70.main({ id: ns.id, action: 'arrived' })).code === -1, '未拦');
+
+    // --- 店长也能标到店（她兼首席化妆师）---
+    as('o-boss');
+    const bossOne = mk({});
+    assertTrue('店长也能标记到店', (await ub70.main({ id: bossOne.id, action: 'arrived' })).code === 0, '店长被拦了');
+    assertTrue('店长能标别人的单到店（全店都是她的）',
+      (await ub70.main({ id: mk({ artistId: 3 }).id, action: 'arrived' })).code === 0, '店长被拦了');
+
+    // --- 顾客不能标到店（得由店里确认）---
+    as('o-cust70');
+    assertTrue('顾客不能标记到店（要由店里确认）',
+      (await ub70.main({ id: mk({}).id, action: 'arrived' })).code === -1, '顾客能自己标到店');
+  }
+  console.log('');
+
+  // ===== 测试71: 化妆师视图的服务端口径守护 =====
+  console.log('\n测试71: 化妆师视图口径守护');
+  {
+    const fs71 = require('fs');
+    const rd = (f) => fs71.readFileSync(__dirname + '/../' + f, 'utf8');
+
+    // 🔴 四处云函数各存一份档期口径，必须逐字一致
+    const pick = (rel) => {
+      const m = rd('cloudfunctions/' + rel).match(/ACTIVE_STATUSES\s*=\s*\[([^\]]*)\]/);
+      return m ? m[1].replace(/[\s'"]/g, '') : null;
+    };
+    const vals = ['createBooking/index.js', 'updateBooking/index.js', 'artists/index.js', 'leave/index.js']
+      .map(f => [f, pick(f)]);
+    const first = vals[0][1];
+    assertTrue('四处 ACTIVE_STATUSES 逐字一致（改一处要同步另外三处）',
+      !!first && vals.every(([, v]) => v === first),
+      vals.map(([f, v]) => f.split('/')[0] + '=[' + v + ']').join(' '));
+
+    // 🔴 artistId 一律从服务端绑定关系取，不许从 event 读
+    [['listBookings/index.js', 'listBookings'], ['updateBooking/index.js', 'updateBooking'],
+     ['leave/index.js', 'leave']].forEach(([f, name]) => {
+      const src = rd('cloudfunctions/' + f);
+      assertTrue(name + ' 有服务端解析 artistId 的函数',
+        /artistIdOf|resolveRole/.test(src), '缺服务端解析');
+      // 找 event.artistId 的读取点：只允许出现在「店长改派」这种明确由店长指定的场景
+      const bad = src.split('\n').filter((l, i) =>
+        /event\.artistId/.test(l) && !/reassign|toId|改派/.test(l)
+        && !/^\s*\/\//.test(l));
+      assertTrue(name + ' 不把 event.artistId 当自己的身份用（否则可越权看别人的单）',
+        bad.length === 0, '可疑行：' + bad.map(l => l.trim()).join(' | '));
+    });
+
+    // 化妆师写权限边界：这些 action 的分支里必须有 boss 门禁
+    const ub = rd('cloudfunctions/updateBooking/index.js');
+    [['accept', '接单'], ['reject', '拒单'], ['noShow', '标未到店'], ['reassign', '改派']].forEach(([a, label]) => {
+      const i = ub.indexOf("action === '" + a + "'");
+      assertTrue(label + ' 分支存在', i > 0, '找不到 ' + a);
+      const body = ub.slice(i, i + 500);
+      assertTrue(label + ' 只有店长能做（化妆师不行）',
+        /if \(!boss\)/.test(body), a + ' 缺 !boss 门禁');
+    });
+
+    // 请假：审批通过必须「先改排班再标已通过」
+    const lv = rd('cloudfunctions/leave/index.js');
+    const iSched = lv.indexOf("collection('schedules').doc");
+    const iAppr = lv.indexOf("status: 'approved'");
+    assertTrue('审批通过时先改排班再标 approved（反过来会出现「显示已批准但班还在」）',
+      iSched > 0 && iAppr > 0 && iSched < iAppr,
+      'schedules@' + iSched + ' approved@' + iAppr);
+    assertTrue('改排班用 db.command.set 整体替换（update 的合并语义会让删除不生效）',
+      /command\.set\(week\)/.test(lv), '删格子不会生效');
+  }
+  console.log('');
+
+  // ===== 测试72: 端上角色三态 + 三套 tabBar =====
+  console.log('\n测试72: 端上角色三态与 tabBar');
+  {
+    const fs72 = require('fs');
+    const rd = (f) => fs72.readFileSync(__dirname + '/../' + f, 'utf8');
+    const aj = rd('app.js');
+
+    assertTrue('app 有 isArtist()', /isArtist\(\)/.test(aj), '缺');
+    assertTrue('app 有 myArtistId()', /myArtistId\(\)/.test(aj), '缺');
+    assertTrue('🔴 isBoss() 的定义没被改动（化妆师不是老板，老板功能门禁自动关闭）',
+      /roleVerified === true[\s\S]{0,120}realRole === 'boss'/.test(aj), 'isBoss 口径变了');
+    assertTrue('whoami 的 artistId 落进 globalData', /myArtistIdValue|globalData\.artistId/.test(aj), '没存');
+    // 🔴 2026-08-31 真机抓到：身份核实完成后 tabBar 没人刷，
+    //    店长的「管理」、化妆师的「行程/排班」永远不出现——
+    //    因为页面 onShow 里的 refresh() 跑在核实**之前**（那时一律按顾客）
+    assertTrue('app 有 refreshTabBar()', /refreshTabBar\(\)/.test(aj), '缺');
+    assertTrue('🔴 verifyRole 成功后刷 tabBar（否则核实前建的顾客 tab 一直不变）',
+      /roleVerified = true[\s\S]{0,400}refreshTabBar\(\)/.test(aj),
+      '核实完不刷 tabBar：店长看不到「管理」、化妆师看不到「行程/排班」');
+    assertTrue('切换视图后也刷 tabBar',
+      /setRole[\s\S]{0,600}refreshTabBar|refreshTabBar[\s\S]{0,200}setRole/.test(aj + require('fs').readFileSync(__dirname + '/../pages/profile/profile.js', 'utf8')),
+      '切完视图 tab 不变');
+
+    // --- 三态判定 ---
+    const prev = { role: app.globalData.role, real: app.globalData.realRole,
+                   v: app.globalData.roleVerified, aid: app.globalData.artistId };
+    const setWho = (real, aid) => {
+      app.globalData.realRole = real; app.globalData.artistId = aid || 0;
+      app.globalData.roleVerified = true; app.globalData.role = real === 'boss' ? 'boss' : 'customer';
+    };
+
+    setWho('artist', 2);
+    assertTrue('化妆师 isArtist() 为真', app.isArtist() === true, 'got false');
+    assertTrue('🔴 化妆师 isBoss() 为假（所有老板功能自动关闭）', app.isBoss() === false, '化妆师被当成老板');
+    assertTrue('化妆师 isVerifiedBoss() 为假', app.isVerifiedBoss() === false, '胶囊会露出来');
+    assertTrue('myArtistId() 返回绑定的 id', app.myArtistId() === 2, 'got ' + app.myArtistId());
+
+    setWho('boss', 0);
+    assertTrue('店长 isArtist() 为假（她走老板视图，是超集）', app.isArtist() === false, '店长被当成化妆师');
+    assertTrue('店长 myArtistId() 为 0', app.myArtistId() === 0, 'got ' + app.myArtistId());
+
+    setWho('customer', 0);
+    assertTrue('顾客 isArtist() 为假', app.isArtist() === false, 'got true');
+
+    // 未核实前一律按顾客
+    app.globalData.roleVerified = false; app.globalData.realRole = 'artist'; app.globalData.artistId = 2;
+    assertTrue('未核实身份前 isArtist() 为假（宁可化妆师多等，也不能让顾客先看到）',
+      app.isArtist() === false, '抢跑了');
+
+    // --- tabBar 三套 ---
+    const cbExists = fs72.existsSync(__dirname + '/../custom-tab-bar/index.js');
+    assertTrue('自定义 tabBar 组件回来了（三种角色 tab 完全不同，原生做不到）', cbExists, '缺组件');
+    if (cbExists) {
+      const cb = rd('custom-tab-bar/index.js');
+      assertTrue('tabBar 里没写死数字下标（三种角色顺序不同，写死必然错位）',
+        !/selected:\s*[0-9]/.test(cb) || /findIndex|indexOf/.test(cb), '有写死下标');
+
+      const loadBar = () => {
+        const real = global.Component; let opts = null;
+        global.Component = (o) => { opts = o; };
+        delete require.cache[require.resolve('../custom-tab-bar/index.js')];
+        require('../custom-tab-bar/index.js');
+        global.Component = real;
+        const ctx = { data: JSON.parse(JSON.stringify(opts.data)), setData: stubSetData };
+        Object.keys(opts.methods || {}).forEach(k => { ctx[k] = opts.methods[k].bind(ctx); });
+        return ctx;
+      };
+
+      setWho('customer', 0);
+      const bc = loadBar(); bc.refresh();
+      assertTrue('顾客 4 个 tab：首页/服务/订单/我的',
+        bc.data.list.map(t => t.text).join(',') === '首页,服务,订单,我的', bc.data.list.map(t => t.text).join(','));
+
+      setWho('artist', 2);
+      const ba = loadBar(); ba.refresh();
+      assertTrue('🔴 化妆师 4 个 tab：行程/订单/排班/我的（PRD §2.2）',
+        ba.data.list.map(t => t.text).join(',') === '行程,订单,排班,我的', ba.data.list.map(t => t.text).join(','));
+      assertTrue('化妆师看不到「首页」营销页（PRD §2.3 标 ❌）',
+        !ba.data.list.some(t => t.text === '首页'), '露出了营销首页');
+
+      setWho('boss', 0);
+      const bb = loadBar(); bb.refresh();
+      // 🔴 老板和顾客同样 4 个。08-30 用户拍板：底部不要「管理」，
+      //    老板功能统一收到「我的 → 门店管理」。08-31 我重建组件时复活过一次。
+      assertTrue('🔴 老板 4 个 tab，同顾客（管理走「我的」，不占 tab）',
+        bb.data.list.map(t => t.text).join(',') === '首页,服务,订单,我的', bb.data.list.map(t => t.text).join(','));
+      assertTrue('老板底部没有「管理」',
+        !bb.data.list.some(t => t.text === '管理'), '「管理」tab 又回来了');
+
+      // 🔴 选中态按路径：「我的」在三种角色里下标不同
+      bb.setActive('/pages/profile/profile');
+      assertTrue('老板「我的」在第 4 个', bb.data.selected === 3, 'got ' + bb.data.selected);
+      ba.setActive('/pages/profile/profile');
+      assertTrue('化妆师「我的」在第 4 个', ba.data.selected === 3, 'got ' + ba.data.selected);
+      bc.setActive('/pages/profile/profile');
+      assertTrue('顾客「我的」在第 4 个', bc.data.selected === 3, 'got ' + bc.data.selected);
+      ba.setActive('/pages/today/today');
+      assertTrue('化妆师「行程」在第 1 个', ba.data.selected === 0, 'got ' + ba.data.selected);
+      bc.setActive('/pages/today/today');
+      assertTrue('顾客收到行程页路径时不高亮任何一个', bc.data.selected === -1, 'got ' + bc.data.selected);
+    }
+
+    // 复原
+    app.globalData.role = prev.role; app.globalData.realRole = prev.real;
+    app.globalData.roleVerified = prev.v; app.globalData.artistId = prev.aid;
+  }
+  console.log('');
+
+  // ===== 测试73: 化妆师的三个页面（行程 / 我的排班 / 请假审批）=====
+  console.log('\n测试73: 化妆师视图页面');
+  {
+    const fs73 = require('fs');
+    const rd = (f) => fs73.readFileSync(__dirname + '/../' + f, 'utf8');
+    const aj = JSON.parse(rd('app.json'));
+
+    ['pages/today/today', 'pages/my-schedule/my-schedule', 'pages/leave-review/leave-review']
+      .forEach(p => assertTrue(p + ' 已注册', aj.pages.indexOf(p) >= 0, '缺注册'));
+    ['today/today', 'my-schedule/my-schedule', 'leave-review/leave-review'].forEach(n => {
+      ['js', 'wxml', 'wxss', 'json'].forEach(ext =>
+        assertTrue('pages/' + n + '.' + ext + ' 存在',
+          fs73.existsSync(__dirname + '/../pages/' + n + '.' + ext), '缺文件'));
+    });
+
+    // 🔴 三个页面都要遵守既有纪律
+    ['pages/today/today.js', 'pages/my-schedule/my-schedule.js', 'pages/leave-review/leave-review.js']
+      .forEach(f => {
+      const src = rd(f);
+      const tabs = ['pages/index/index', 'pages/services/services', 'pages/orders/orders',
+                    'pages/profile/profile', 'pages/manage/manage', 'pages/today/today',
+                    'pages/my-schedule/my-schedule'];
+      assertTrue(f + ' 不用 redirectTo/navigateTo 指向 tab 页',
+        tabs.every(t => !new RegExp('(redirectTo|navigateTo)[^\\n]*' + t).test(src)), '会静默失败');
+    });
+    // 行程与排班是 tab 页，要同步选中态
+    ['pages/today/today.js', 'pages/my-schedule/my-schedule.js'].forEach(f => {
+      assertTrue(f + ' 同步 tabBar 选中态', rd(f).indexOf('getTabBar') >= 0, '这页 tab 不高亮');
+    });
+    // input 显式高度（真机裁字踩过）
+    const msWxss = rd('pages/my-schedule/my-schedule.wxss');
+    if (/\n\.input /.test(msWxss)) {
+      const m = msWxss.match(/\n\.input \{([\s\S]*?)\}/);
+      assertTrue('.input 给了显式 height（真机会被 padding 挤掉一半）',
+        !!m && /height:\s*\d/.test(m[1]), m ? m[1] : '找不到');
+    }
+
+    // --- 行程页逻辑 ---
+    const prev = { role: app.globalData.role, real: app.globalData.realRole,
+                   v: app.globalData.roleVerified, aid: app.globalData.artistId, mode: config.dataMode };
+    config.dataMode = 'local';
+    const setWho = (real, aid) => {
+      app.globalData.realRole = real; app.globalData.artistId = aid || 0;
+      app.globalData.roleVerified = true; app.globalData.role = real === 'boss' ? 'boss' : 'customer';
+    };
+    const today = new Date();
+    const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const mkO = (id, aid, st, t) => ({
+      id: id, status: st, artistId: aid, artistName: aid === 2 ? '小敏' : '小伟',
+      services: [{ id: 9, name: '日常淡妆', price: 88 }], serviceItems: [{ id: 9, name: '日常淡妆', price: 88 }],
+      totalAmount: 88, totalSlotCount: 2, deposit: 50, balanceDue: 38,
+      date: ymd(today), dateLabel: '今天', startTime: t, endTime: '11:00',
+      depositStatus: 'paid', customerName: '客' + id, _openid: 'o-c-' + id
+    });
+    app.globalData.bookings = [
+      mkO('T1', 2, 'confirmed', '10:00'),
+      mkO('T2', 2, 'completed', '14:00'),
+      mkO('T3', 3, 'confirmed', '16:00'),                       // 小伟的，化妆师视图不该出现
+      Object.assign(mkO('T4', 2, 'confirmed', '09:00'), { date: '2099-12-30', dateLabel: '很久以后' })
+    ];
+
+    setWho('artist', 2);
+    const pageT = requirePage('../pages/today/today.js');
+    await pageT.onShow();
+    const ids = (pageT.data.list || []).map(x => x.id);
+    assertTrue('行程页只显示今天的单', ids.indexOf('T4') < 0, JSON.stringify(ids));
+    assertTrue('🔴 化妆师的行程里没有别人的单', ids.indexOf('T3') < 0, JSON.stringify(ids));
+    assertTrue('已完成的单也在今日行程里（做过什么要看得到）', ids.indexOf('T2') >= 0, JSON.stringify(ids));
+    assertTrue('按开始时间排序', ids.indexOf('T1') < ids.indexOf('T2'), JSON.stringify(ids));
+    assertTrue('页面知道自己是化妆师视图', pageT.data.isArtist === true, 'isArtist=' + pageT.data.isArtist);
+
+    // 老板看全店今日
+    setWho('boss', 0);
+    await pageT.onShow();
+    const bIds = (pageT.data.list || []).map(x => x.id);
+    assertTrue('老板的今日行程含全店（小伟的也在）', bIds.indexOf('T3') >= 0, JSON.stringify(bIds));
+    assertTrue('老板视图标记不是化妆师', pageT.data.isArtist === false, 'isArtist=' + pageT.data.isArtist);
+
+    // --- 我的排班页 ---
+    setWho('artist', 2);
+    mock.resetArtistCache(); mock.resetScheduleCache();
+    const pageM = requirePage('../pages/my-schedule/my-schedule.js');
+    await pageM.onShow();
+    assertTrue('排班页展示一周七天', (pageM.data.days || []).length === 7, 'got ' + (pageM.data.days || []).length);
+    assertTrue('🔴 排班页只读，没有编辑排班的方法',
+      !/saveSchedule|onSlotToggle|onSaveWeek/.test(rd('pages/my-schedule/my-schedule.js')),
+      '化妆师不该能改排班（PRD §2.5）');
+    assertTrue('有请假入口', typeof pageM.onLeaveTap === 'function' || /onLeaveTap/.test(rd('pages/my-schedule/my-schedule.js')), '缺请假');
+
+    // --- 请假审批页（老板）---
+    const lrSrc = rd('pages/leave-review/leave-review.js');
+    const ajSrc = rd('app.js');
+    assertTrue('审批页拉待审批列表', /pendingLeaves\(\)/.test(lrSrc), '缺');
+    assertTrue('app 侧走 leave.pendingList', /action: 'pendingList'/.test(ajSrc), '缺');
+    assertTrue('审批页有通过与驳回两个动作',
+      /onApprove/.test(lrSrc) && /onReject/.test(lrSrc), '缺动作');
+    assertTrue('批准与驳回都走同一个 reviewLeave（口径不分叉）',
+      (lrSrc.match(/reviewLeave\(/g) || []).length === 2, '两条路各写一遍');
+    assertTrue('🔴 批准的弹窗说明会从排班里去掉（顾客立刻约不到，得让店长知道）',
+      /排班里去掉|约不到/.test(lrSrc), '文案没说清后果');
+    const mgSrc = rd('pages/manage/manage.js');
+    assertTrue('门店管理里有「请假审批」入口',
+      mgSrc.indexOf('/pages/leave-review/leave-review') >= 0 && /请假/.test(mgSrc), '缺入口');
+
+    app.globalData.bookings = [];
+    app.globalData.role = prev.role; app.globalData.realRole = prev.real;
+    app.globalData.roleVerified = prev.v; app.globalData.artistId = prev.aid;
+    config.dataMode = prev.mode;
+    mock.resetArtistCache(); mock.resetScheduleCache();
+  }
+  console.log('');
+
+  // ===== 测试74: 化妆师的「我的」菜单 =====
+  console.log('\n测试74: 化妆师的「我的」菜单');
+  {
+    const prev74 = { role: app.globalData.role, real: app.globalData.realRole,
+                     v: app.globalData.roleVerified, aid: app.globalData.artistId, mode: config.dataMode };
+    config.dataMode = 'local';
+    const setWho = (real, aid) => {
+      app.globalData.realRole = real; app.globalData.artistId = aid || 0;
+      app.globalData.roleVerified = true; app.globalData.role = real === 'boss' ? 'boss' : 'customer';
+    };
+    const page74 = requirePage('../pages/profile/profile.js');
+
+    setWho('artist', 2);
+    await page74.onShow();
+    const names = (page74.data.menuList || []).map(m => m.text);
+    assertTrue('🔴 化妆师看不到「门店管理」（那是店长的经营台）',
+      names.indexOf('门店管理') < 0, JSON.stringify(names));
+    assertTrue('化妆师看不到角色切换胶囊（她只有一种身份）',
+      page74.data.canSwitchRole === false, 'canSwitchRole=' + page74.data.canSwitchRole);
+    assertTrue('化妆师菜单里有「我的排班」', names.indexOf('我的排班') >= 0, JSON.stringify(names));
+    assertTrue('化妆师菜单里有「我的行程」', names.indexOf('我的行程') >= 0, JSON.stringify(names));
+    assertTrue('页面知道是化妆师视图', page74.data.isArtist === true, 'isArtist=' + page74.data.isArtist);
+
+    setWho('boss', 0);
+    await page74.onShow();
+    const bn = (page74.data.menuList || []).map(m => m.text);
+    assertTrue('店长仍看到「门店管理」', bn.indexOf('门店管理') >= 0, JSON.stringify(bn));
+    assertTrue('店长看不到化妆师专属的「我的排班」（她走排班管理，能编辑全员）',
+      bn.indexOf('我的排班') < 0, JSON.stringify(bn));
+
+    setWho('customer', 0);
+    await page74.onShow();
+    const cn = (page74.data.menuList || []).map(m => m.text);
+    assertTrue('顾客既看不到门店管理也看不到我的排班',
+      cn.indexOf('门店管理') < 0 && cn.indexOf('我的排班') < 0, JSON.stringify(cn));
+
+    app.globalData.role = prev74.role; app.globalData.realRole = prev74.real;
+    app.globalData.roleVerified = prev74.v; app.globalData.artistId = prev74.aid;
+    config.dataMode = prev74.mode;
+  }
+  console.log('');
+
+  // ===== 测试75: 老板侧的「绑定微信」入口 =====
+  // 没有这个入口，整个化妆师视图用不起来——openid 和化妆师记录关联不上
+  console.log('\n测试75: 绑定微信入口');
+  {
+    const fs75 = require('fs');
+    const rd = (f) => fs75.readFileSync(__dirname + '/../' + f, 'utf8');
+    const aaJs = rd('pages/artist-admin/artist-admin.js');
+    const aaWxml = rd('pages/artist-admin/artist-admin.wxml');
+
+    assertTrue('化妆师管理页有绑定微信的入口',
+      /onBindTap|onBindWechat/.test(aaJs) && /onBindTap|onBindWechat/.test(aaWxml), '缺入口');
+    assertTrue('列表上显示绑没绑（不然老板不知道谁还没绑）',
+      /bound|已绑/.test(aaWxml), '看不出绑定状态');
+    assertTrue('绑定走 app.bindArtistWechat', /bindArtistWechat/.test(aaJs), '缺调用');
+    assertTrue('能解绑（化妆师离职）', /unbindArtistWechat/.test(aaJs), '缺解绑');
+    assertTrue('🔴 绑定要输 openid，用可编辑弹窗（老板拿到的就是这串字符）',
+      /editable: true/.test(aaJs), '没给输入方式');
+    // 🔴 最终判据在服务端按 openid 判，不是端上按 title 猜：
+    //    端上那档只是降低提示权重，真拦住是这一条
+    assertTrue('🔴 服务端按 openid 拒掉「把店长绑成化妆师」',
+      /isBoss\(target\)/.test(rd('cloudfunctions/staff/index.js')), '云函数没拦，端上猜错就真绑上了');
+
+    const prev75 = config.dataMode;
+    config.dataMode = 'local';
+    app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+    mock.resetArtistCache();
+    const p75 = requirePage('../pages/artist-admin/artist-admin.js');
+    const origList = app.listStaff;
+    app.listStaff = () => Promise.resolve({ staff: [], artists: [{ openid: 'o-xm-441c3aaaaaaaaaaaa', artistId: 2, name: '小敏' }] });
+    try {
+      await p75.onShow();
+      const row2 = (p75.data.list || []).find(x => Number(x.artistId || x.id) === 2);
+      const row1 = (p75.data.list || []).find(x => Number(x.artistId || x.id) === 1);
+      assertTrue('绑过的化妆师标成已绑', !!row2 && row2.bound === true, JSON.stringify(row2 && row2.bound));
+      assertTrue('没绑的标成未绑', !!row1 && row1.bound === false, JSON.stringify(row1 && row1.bound));
+
+      // 🔴 用户 2026-08-31 指出：涵涵自己那行也标着红色「未绑微信」，
+      //    但她绑了没用（whoami boss 优先，服务端 bindArtist 也会拒），
+      //    她看着以为有事要办。店长那行单独一档。
+      assertTrue('🔴 店长那行标成 isOwner（她绑了没用，不该拿待办色勾她去点）',
+        !!row1 && row1.isOwner === true, '涵涵 title=' + (row1 && row1.title) + ' isOwner=' + (row1 && row1.isOwner));
+      assertTrue('普通化妆师不是 isOwner', !!row2 && row2.isOwner !== true, JSON.stringify(row2 && row2.isOwner));
+      // 文案只写「无需绑定」四个字：职称行已经写着「店长」，标签里再重复一遍
+      // 会把名字挤掉——「店长·无需绑定」把「涵涵」截成了「涵」（08-31 截图实测）
+      assertTrue('店长那行文案是「无需绑定」而不是「未绑微信」',
+        /无需绑定/.test(aaWxml) && /isOwner/.test(aaWxml), 'WXML 没分这一档');
+      assertTrue('这个标签不许再加「店长」二字（职称行已有，会挤掉名字）',
+        !/店长·无需绑定|店长无需绑定/.test(aaWxml), '文案又变长了');
+      assertTrue('店长那档用中性色，不用「未到店」那个警示红',
+        /bound-na[\s\S]{0,120}#8C8378/.test(rd('pages/artist-admin/artist-admin.wxss')), '还在用警示色');
+
+      // ⚠️ 只换标签、不藏按钮：判据是 title（展示头衔），不是权限身份。
+      //    万一涵涵给小敏挂了「店长」头衔，藏掉入口就把小敏的绑定也弄没了。
+      assertTrue('🔴 店长那行仍然点得到绑定入口（title 是展示头衔，藏了会误伤被挂头衔的人）',
+        !/wx:if="\{\{!item\.isOwner\}\}"/.test(aaWxml) && !/hidden="\{\{item\.isOwner\}\}"/.test(aaWxml),
+        '按钮被 isOwner 藏起来了');
+      assertTrue('店长点绑定先解释为什么不需要', /不需要绑|本来就能看到全店/.test(aaJs), '缺解释文案');
+    } finally {
+      app.listStaff = origList; config.dataMode = prev75; mock.resetArtistCache();
+    }
   }
   console.log('');
 

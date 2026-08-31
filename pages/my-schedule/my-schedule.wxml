@@ -1,0 +1,58 @@
+<!--pages/my-schedule/my-schedule.wxml - 我的排班（只读）+ 请假申请-->
+<view class="page-ms">
+
+  <view class="note">排班由店长统一安排。要调整请提交请假申请，店长批了才生效。</view>
+
+  <!-- 一周排班（只读） -->
+  <view class="week">
+    <view class="day" wx:for="{{days}}" wx:key="date">
+      <view class="day-head">
+        <view class="day-label">{{item.label}} <text class="day-wd">{{item.weekday}}</text></view>
+        <view class="day-right">
+          <text class="day-count">{{item.count}} 格</text>
+          <view class="day-leave" wx:if="{{item.count > 0}}" data-date="{{item.date}}" bindtap="onLeaveTap">请假</view>
+        </view>
+      </view>
+      <view class="cells" wx:if="{{item.count > 0}}">
+        <view class="cell {{c.booked ? 'cell-booked' : ''}}" wx:for="{{item.cells}}" wx:for-item="c" wx:key="time">{{c.time}}</view>
+      </view>
+      <view class="day-off" wx:else>休息</view>
+    </view>
+  </view>
+
+  <!-- 我的请假记录 -->
+  <view class="section" wx:if="{{leaves.length}}">
+    <view class="section-title">我的请假</view>
+    <view class="leave" wx:for="{{leaves}}" wx:key="id">
+      <view class="leave-top">
+        <text class="leave-date">{{item.date}}</text>
+        <text class="leave-status" style="color:{{item.statusColor}}">{{item.statusText}}</text>
+      </view>
+      <view class="leave-slots">{{item.slotsText}}</view>
+      <view class="leave-reason" wx:if="{{item.reason}}">理由：{{item.reason}}</view>
+      <view class="leave-reject" wx:if="{{item.rejectReason}}">店长回复：{{item.rejectReason}}</view>
+    </view>
+  </view>
+
+  <!-- 选时段弹层 -->
+  <view class="mask" wx:if="{{picking}}" bindtap="onCancelPick"></view>
+  <view class="sheet" wx:if="{{picking}}">
+    <view class="sheet-title">{{pickDate}} 请假</view>
+    <view class="sheet-tip">点选要请假的时段。灰色的已经被约了，点不动——那几单要让店长改派或取消。</view>
+    <view class="cells" wx:for="{{days}}" wx:for-item="d" wx:key="date">
+      <block wx:if="{{d.date === pickDate}}">
+        <view
+          class="cell {{c.booked ? 'cell-booked' : (pickSlots.indexOf(c.time) >= 0 ? 'cell-on' : '')}}"
+          wx:for="{{d.cells}}" wx:for-item="c" wx:key="time"
+          data-time="{{c.time}}" data-booked="{{c.booked}}"
+          bindtap="onPickSlot"
+        >{{c.time}}</view>
+      </block>
+    </view>
+    <input class="input" value="{{reason}}" bindinput="onReasonInput" maxlength="100" placeholder="理由（选填）" />
+    <view class="sheet-ops">
+      <view class="btn btn-ghost" bindtap="onCancelPick">取消</view>
+      <view class="btn btn-main" bindtap="onSubmitLeave">提交申请</view>
+    </view>
+  </view>
+</view>

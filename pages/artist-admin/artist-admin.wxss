@@ -132,3 +132,5 @@
 .row-bind { font-size: 21rpx; font-weight: 400; color: #C0654A; background: #F7F2EB;
   padding: 3rpx 12rpx; border-radius: 14rpx; white-space: nowrap; flex-shrink: 0; }
 .row-bind.bound-on { color: #52C41A; }
+/* 店长本人：不是待办，别用警示色勾她去点（红色和「未到店」同源，读起来像有事要处理） */
+.row-bind.bound-na { color: #8C8378; background: #F1EADF; }

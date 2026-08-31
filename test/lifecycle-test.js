@@ -5463,6 +5463,10 @@ async function main() {
     assertTrue('能解绑（化妆师离职）', /unbindArtistWechat/.test(aaJs), '缺解绑');
     assertTrue('🔴 绑定要输 openid，用可编辑弹窗（老板拿到的就是这串字符）',
       /editable: true/.test(aaJs), '没给输入方式');
+    // 🔴 最终判据在服务端按 openid 判，不是端上按 title 猜：
+    //    端上那档只是降低提示权重，真拦住是这一条
+    assertTrue('🔴 服务端按 openid 拒掉「把店长绑成化妆师」',
+      /isBoss\(target\)/.test(rd('cloudfunctions/staff/index.js')), '云函数没拦，端上猜错就真绑上了');
 
     const prev75 = config.dataMode;
     config.dataMode = 'local';
@@ -5477,6 +5481,28 @@ async function main() {
       const row1 = (p75.data.list || []).find(x => Number(x.artistId || x.id) === 1);
       assertTrue('绑过的化妆师标成已绑', !!row2 && row2.bound === true, JSON.stringify(row2 && row2.bound));
       assertTrue('没绑的标成未绑', !!row1 && row1.bound === false, JSON.stringify(row1 && row1.bound));
+
+      // 🔴 用户 2026-08-31 指出：涵涵自己那行也标着红色「未绑微信」，
+      //    但她绑了没用（whoami boss 优先，服务端 bindArtist 也会拒），
+      //    她看着以为有事要办。店长那行单独一档。
+      assertTrue('🔴 店长那行标成 isOwner（她绑了没用，不该拿待办色勾她去点）',
+        !!row1 && row1.isOwner === true, '涵涵 title=' + (row1 && row1.title) + ' isOwner=' + (row1 && row1.isOwner));
+      assertTrue('普通化妆师不是 isOwner', !!row2 && row2.isOwner !== true, JSON.stringify(row2 && row2.isOwner));
+      // 文案只写「无需绑定」四个字：职称行已经写着「店长」，标签里再重复一遍
+      // 会把名字挤掉——「店长·无需绑定」把「涵涵」截成了「涵」（08-31 截图实测）
+      assertTrue('店长那行文案是「无需绑定」而不是「未绑微信」',
+        /无需绑定/.test(aaWxml) && /isOwner/.test(aaWxml), 'WXML 没分这一档');
+      assertTrue('这个标签不许再加「店长」二字（职称行已有，会挤掉名字）',
+        !/店长·无需绑定|店长无需绑定/.test(aaWxml), '文案又变长了');
+      assertTrue('店长那档用中性色，不用「未到店」那个警示红',
+        /bound-na[\s\S]{0,120}#8C8378/.test(rd('pages/artist-admin/artist-admin.wxss')), '还在用警示色');
+
+      // ⚠️ 只换标签、不藏按钮：判据是 title（展示头衔），不是权限身份。
+      //    万一涵涵给小敏挂了「店长」头衔，藏掉入口就把小敏的绑定也弄没了。
+      assertTrue('🔴 店长那行仍然点得到绑定入口（title 是展示头衔，藏了会误伤被挂头衔的人）',
+        !/wx:if="\{\{!item\.isOwner\}\}"/.test(aaWxml) && !/hidden="\{\{item\.isOwner\}\}"/.test(aaWxml),
+        '按钮被 isOwner 藏起来了');
+      assertTrue('店长点绑定先解释为什么不需要', /不需要绑|本来就能看到全店/.test(aaJs), '缺解释文案');
     } finally {
       app.listStaff = origList; config.dataMode = prev75; mock.resetArtistCache();
     }

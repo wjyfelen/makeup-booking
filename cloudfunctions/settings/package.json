@@ -1,0 +1,9 @@
+{
+  "name": "settings",
+  "version": "1.0.0",
+  "description": "店铺设置：时段规则（加价/定金）+ 定金上限与取消截止",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

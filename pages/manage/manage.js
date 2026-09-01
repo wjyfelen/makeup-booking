@@ -25,6 +25,7 @@ Page({
       { text: '服务管理', desc: '改价、上下架、换照片、新增项目', page: '/pages/service-admin/service-admin' },
       { text: '标签管理', desc: '维护店里统一的「擅长项目」标签', page: '/pages/tag-admin/tag-admin' },
       { text: '请假审批', desc: '化妆师提交的请假申请，批了就从排班里去掉', page: '/pages/leave-review/leave-review' },
+      { text: '收费设置', desc: '分时段设定金与加价，晚上可以设成不用交定金', page: '/pages/settings-admin/settings-admin' },
       { text: '开启接单提醒', desc: '来新订单时收到微信通知', page: 'subscribe' }
     ];
   },

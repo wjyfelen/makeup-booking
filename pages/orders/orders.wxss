@@ -95,3 +95,28 @@
 .filter-value { font-weight: 600; }
 .filter-count { color: #A2664A; font-variant-numeric: tabular-nums; }
 .filter-caret { margin-left: auto; color: #A89C8D; font-size: 22rpx; }
+
+/* ===== 金额明细与收款流水（doc/金额与时段规则方案.md）===== */
+.money-total { border-top: 1rpx solid #EAE0D2; margin-top: 8rpx; padding-top: 10rpx; }
+.money-sub.sur { color: #C0654A; }
+
+.pay-row { display: flex; align-items: center; flex-wrap: wrap; margin-top: 8rpx; }
+.pay-amt { font-size: 25rpx; font-weight: 700; color: #52C41A; flex-shrink: 0; }
+/* 免收不是收入 —— 用中性色，别和真收到的钱一个颜色（涵涵看营收会看错） */
+.pay-amt.pay-waived { color: #8C8378; }
+.pay-meta { font-size: 22rpx; color: #A89C8D; margin-left: 12rpx; }
+.pay-note { font-size: 21rpx; color: #8C8378; width: 100%; margin-top: 2rpx; }
+
+.money-due { margin-top: 8rpx; }
+.money-value.due { color: #C0654A; font-weight: 700; }
+
+.settled {
+  margin-top: 10rpx; font-size: 22rpx; color: #52C41A;
+  background: #F2FBF0; border-radius: 12rpx; padding: 6rpx 14rpx; align-self: flex-start;
+}
+.unsettled {
+  margin-top: 10rpx; font-size: 22rpx; color: #C0654A;
+  background: #FCF3F0; border-radius: 12rpx; padding: 6rpx 14rpx; align-self: flex-start;
+}
+
+.action-btn.boss-settle { background: #A2664A; color: #FFF; }

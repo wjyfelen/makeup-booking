@@ -5630,6 +5630,78 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试77: 收费设置页与订单金额明细 =====
+  console.log('\n测试77: 收费设置页与订单金额明细');
+  {
+    const fs77 = require('fs');
+    const rd77 = (f) => fs77.readFileSync(__dirname + '/../' + f, 'utf8');
+    const saJs = rd77('pages/settings-admin/settings-admin.js');
+    const saWxml = rd77('pages/settings-admin/settings-admin.wxml');
+    const ordJs = rd77('pages/orders/orders.js');
+    const ordWxml = rd77('pages/orders/orders.wxml');
+    const appJson77 = JSON.parse(rd77('app.json'));
+
+    // --- 页面注册与入口 ---
+    assertTrue('收费设置页已注册',
+      appJson77.pages.indexOf('pages/settings-admin/settings-admin') >= 0, '没注册');
+    assertTrue('收费设置不是 tab 页', !appJson77.tabBar.list.some(t => t.pagePath === 'pages/settings-admin/settings-admin'), '被加进 tabBar');
+    assertTrue('门店管理里有「收费设置」入口',
+      /收费设置/.test(rd77('pages/manage/manage.js')), '缺入口');
+
+    // --- 🔴 只让填时间点，不让填区间 ---
+    assertTrue('🔴 界面只提供「加时间点」，不让直接填区间（填区间会出空洞和重叠）',
+      /加时间点/.test(saWxml) && !/from.*bindinput|bindinput.*from/.test(saWxml), '出现了可编辑的区间输入');
+    assertTrue('段数由 rebuild 一处维护（别处手动改必然对不上）',
+      /rebuild\(/.test(saJs), '缺 rebuild');
+    assertTrue('🔴 设成 0 定金要先弹说明（防跑单的门槛不能悄悄去掉）',
+      /不收定金|不用交钱就能约上/.test(saJs), '没有提醒');
+    assertTrue('保存后拿服务端归一化结果刷新（时间点会被排序，显示原始值等于骗她）',
+      /this\.refresh\(\)/.test(saJs), '保存后没刷新');
+    assertTrue('input 给了显式 height（否则真机文字裁一半）',
+      /\.seg-input[\s\S]{0,200}height:/.test(rd77('pages/settings-admin/settings-admin.wxss')), '缺 height');
+
+    // --- 订单明细 ---
+    assertTrue('订单卡显示项目小计', /项目小计/.test(ordWxml), '缺小计');
+    assertTrue('订单卡显示应收合计', /应收合计/.test(ordWxml), '缺合计');
+    assertTrue('有加价才显示加价行（没加价不显示「加收 ¥0」）',
+      /item\.bill\.surcharge > 0/.test(ordWxml), '加价行没做条件');
+    assertTrue('订单卡显示收款流水', /payRows/.test(ordWxml), '缺流水');
+    assertTrue('🔴 免收用中性色，不和真收到的钱一个颜色（否则看营收会看错）',
+      /pay-waived[\s\S]{0,120}#8C8378/.test(rd77('pages/orders/orders.wxss')), '免收用了收入色');
+
+    // --- 🔴 头部那行不许再写金额（和明细重复，且对免定金的单说法是错的）---
+    // 断言只看**会渲染出来的内容**：把 WXML 注释剥掉再查。
+    // 上一版直接扫全文，把「为什么删掉这句」的注释也当成命中了（自己写的注释把自己判红）。
+    const ordWxmlNoComment = ordWxml.replace(/<!--[\s\S]*?-->/g, '');
+    assertTrue('🔴 卡片头不再写「定金抵扣后尾款」（免定金的单没有定金可抵扣）',
+      !/定金抵扣后尾款/.test(ordWxmlNoComment), '那句误导文案还在');
+
+    // --- 按钮 ---
+    assertTrue('顾客能付尾款', /onPayBalance/.test(ordJs) && /onPayBalance/.test(ordWxml), '缺付尾款');
+    assertTrue('老板能登记收款', /onSettleTap/.test(ordJs) && /onSettleTap/.test(ordWxml), '缺登记');
+    assertTrue('🔴 付尾款按钮只给顾客（老板不代顾客付款）',
+      /!isBoss && st\.due > 0/.test(ordJs), '老板也能点付尾款');
+    assertTrue('🔴 登记收款只给老板', /isBoss && st\.due > 0/.test(ordJs), '顾客也能登记');
+    assertTrue('免收必须写原因', /免收要写原因/.test(ordJs), '免收没要原因');
+    assertTrue('实收≠应收必须写原因', /差额要写原因|和应收不一样/.test(ordJs), '差额没要原因');
+    assertTrue('尾款未结要标出来（不强制结清才能完成，但得看得见）',
+      /showUnsettled/.test(ordJs) && /尾款未结/.test(ordWxml), '未结不可见');
+
+    // --- 🔴 端上不许自己决定付多少 ---
+    assertTrue('🔴 付尾款不传金额（服务端算「还差多少」，传 1 分钱就能结掉 170 的尾款）',
+      /payBalance\(id\)/.test(ordJs), '端上传了金额');
+    const upSrc = rd77('cloudfunctions/updateBooking/index.js');
+    assertTrue('🔴 服务端付尾款金额取 st.due，不采信 event',
+      /const amount = st\.due/.test(upSrc), '服务端用了端上传的金额');
+    assertTrue('🔴 payments 落库用 _.set 整体替换（否则第二笔按下标覆盖第一笔）',
+      /dbPatch\.payments = _\.set/.test(upSrc), '数组会被合并');
+    assertTrue('🔴 settings 写操作仅店长',
+      /仅店长可改店铺设置/.test(rd77('cloudfunctions/settings/index.js')), '顾客能改收费规则');
+    assertTrue('settings 读是公开的（顾客下单要看该付多少）',
+      /if \(action === 'get'\)[\s\S]{0,400}isBoss/.test(rd77('cloudfunctions/settings/index.js')) === false, 'get 被鉴权挡住了');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

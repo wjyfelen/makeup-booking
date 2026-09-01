@@ -3,6 +3,7 @@
 // 定金为主金额（¥50 · 未支付/已支付/已退还/未退还），尾款到店付
 const app = getApp();
 const util = require('../../utils/util.js');
+const amount = require('../../utils/amount.js');   // 金额明细 / 收款流水
 const mock = require('../../data/mock.js');   // 改派要列在职化妆师
 const config = require('../../config.js');   // 改约要读可约天数
 const refund = require('../../utils/refund.js');
@@ -107,10 +108,145 @@ Page({
       servicesText: util.orderServicesText(b),
       serviceItems: util.orderServices(b),
       orderAmount: util.orderAmount(b),
-      balanceDue: util.orderBalanceDue(b)
+      balanceDue: util.orderBalanceDue(b),
+      // 卡片头那行只说项目本身。金额一律看下面的明细块 ——
+      // 原来这里写「订单金额 ¥X · 定金抵扣后尾款 ¥Y」，既和明细重复，
+      // 又对免定金的单表述错误（没有定金可抵扣）。08-31 截图实测发现。
+      headSub: (util.orderServices(b) || []).length > 1
+        ? (util.orderServices(b).length + ' 个项目 · 共 ' + (b.totalDuration || 0) + ' 分钟')
+        : ((b.totalDuration || 0) + ' 分钟'),
+      // 金额明细与收款流水（doc/金额与时段规则方案.md）。
+      // 老单没有 bill 字段，amountOf 会现推一份兜底，不回写老数据。
+      ...this.moneyOf(b)
     }));
 
     return { bookings: list, artistOptions: this.buildArtistOptions(all) };
+  },
+
+  /**
+   * 一单的钱：明细 + 收了几笔 + 还差多少。
+   *
+   * 🔴 「免定金」和「未支付」要分清楚：前者不用交钱（灰色），
+   *    后者是待办（红色）。混在一起会让顾客以为自己欠钱、
+   *    或者让涵涵以为顾客还没付。
+   */
+  moneyOf(b) {
+    const dep = (app.globalData.shopBasic && app.globalData.shopBasic.depositAmount) || config.deposit.amount;
+    const bill = amount.amountOf(b, dep);
+    const st = amount.settlementOf(b, dep);
+    const isBoss = app.isBoss();
+
+    return {
+      bill: bill,
+      paidTotal: st.paid,
+      waivedTotal: st.waived,
+      dueTotal: st.due,
+      isSettled: st.isSettled,
+      // 流水给人看的形态
+      payRows: (b.payments || []).map(p => ({
+        amount: p.amount,
+        label: this.methodLabel(p.method) + (p.by === 'boss' ? '（店长登记）' : ''),
+        note: p.note || '',
+        at: util.formatDateTime ? util.formatDateTime(p.at) : String(p.at || '').slice(5, 16).replace('T', ' '),
+        isWaived: p.method === 'waived'
+      })),
+      // 顾客：还差钱且单没取消 → 能付尾款。免定金的单一开始就能付（她想提前付清）
+      canPayBalance: !isBoss && st.due > 0 && ['pending', 'confirmed', 'completed'].indexOf(b.status) >= 0,
+      // 老板：还差钱 → 能登记到店收的
+      canSettle: isBoss && st.due > 0 && ['pending', 'confirmed', 'completed', 'no_show'].indexOf(b.status) >= 0,
+      // 尾款未结的提示：不强制结清才能完成（涵涵可能先点完成再补登记），
+      // 但得让她看得见，否则「不强制」等于「永远不登记」
+      showUnsettled: st.due > 0 && ['completed', 'no_show'].indexOf(b.status) >= 0
+    };
+  },
+
+  methodLabel(m) {
+    return { wechat: '微信支付', simulate: '模拟支付', cash: '现金', transfer: '转账', waived: '免收' }[m] || '收款';
+  },
+
+  /** 顾客付尾款 */
+  onPayBalance(e) {
+    const id = e.currentTarget.dataset.id;
+    const row = (this.data.bookings || []).find(b => b.id === id);
+    if (!row) return;
+    wx.showModal({
+      title: '付尾款',
+      content: '还差 ¥' + row.dueTotal + '，现在付掉？',
+      confirmText: '去支付',
+      success: (res) => {
+        if (!res.confirm) return;
+        app.payBalance(id)
+          .then(() => { util.showToast('已付清', 'success'); this.loadBookings(); })
+          .catch((err) => util.showToast((err && err.message) || '支付失败'));
+      }
+    });
+  },
+
+  /**
+   * 老板登记到店收的钱。
+   * 先选方式，再确认金额 —— 大多数时候就是「还差多少」原样收掉，
+   * 所以默认值给足，少让她打字。
+   */
+  onSettleTap(e) {
+    const id = e.currentTarget.dataset.id;
+    const row = (this.data.bookings || []).find(b => b.id === id);
+    if (!row) return;
+    const due = row.dueTotal;
+
+    wx.showActionSheet({
+      itemList: ['收现金 ¥' + due, '扫码/转账 ¥' + due, '收了别的金额…', '这单免收 ¥' + due],
+      success: (res) => {
+        const i = res.tapIndex;
+        if (i === 0) return this.doSettle(id, 'cash', due, '');
+        if (i === 1) return this.doSettle(id, 'transfer', due, '');
+        if (i === 3) {
+          wx.showModal({
+            title: '免收 ¥' + due,
+            content: '这单不收了，写一句原因（对账时要用）',
+            editable: true,
+            placeholderText: '比如：老客送的 / 做坏了',
+            success: (r) => {
+              if (!r.confirm) return;
+              const note = String(r.content || '').trim();
+              if (!note) { util.showToast('免收要写原因'); return; }
+              this.doSettle(id, 'waived', due, note);
+            }
+          });
+          return;
+        }
+        // 收了别的金额：金额和原因分两步问（一个弹窗塞不下两个输入框）
+        wx.showModal({
+          title: '实收多少',
+          content: '应收 ¥' + due + '，实际收了多少？',
+          editable: true,
+          placeholderText: '只填数字',
+          success: (r) => {
+            if (!r.confirm) return;
+            const v = Number(String(r.content || '').replace(/[^\d.]/g, ''));
+            if (!isFinite(v) || v <= 0) { util.showToast('金额要填数字'); return; }
+            if (v === due) return this.doSettle(id, 'cash', v, '');
+            wx.showModal({
+              title: '和应收不一样',
+              content: '应收 ¥' + due + '，实收 ¥' + v + '。写一句原因，不然以后对不上账。',
+              editable: true,
+              placeholderText: '比如：抹零 / 老客优惠 / 补收',
+              success: (r2) => {
+                if (!r2.confirm) return;
+                const note = String(r2.content || '').trim();
+                if (!note) { util.showToast('差额要写原因'); return; }
+                this.doSettle(id, 'cash', v, note);
+              }
+            });
+          }
+        });
+      }
+    });
+  },
+
+  doSettle(id, method, amt, note) {
+    return app.settleBalance(id, method, amt, note)
+      .then(() => { util.showToast('已登记', 'success'); this.loadBookings(); })
+      .catch((err) => util.showToast((err && err.message) || '登记失败'));
   },
 
   /**

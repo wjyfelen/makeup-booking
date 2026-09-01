@@ -33,7 +33,10 @@
         <text class="svc-icon">{{item.serviceItems[0].image}}</text>
         <view class="svc-info">
           <text class="svc-name">{{item.servicesText}}</text>
-          <text class="svc-sub">订单金额 ¥{{item.orderAmount}} · 定金抵扣后尾款 ¥{{item.balanceDue}}</text>
+          <!-- 只留项目本身的信息。金额一律看下面那块明细 ——
+               这里原来写「订单金额 ¥X · 定金抵扣后尾款 ¥Y」，和明细重复，
+               而且免定金的单没有定金可抵扣，那句话是错的（08-31 截图实测发现） -->
+          <text class="svc-sub">{{item.headSub}}</text>
         </view>
       </view>
       <view class="order-items" wx:if="{{item.serviceItems.length > 1}}">
@@ -47,16 +50,34 @@
         <view class="meta-row"><text class="meta-label">时间</text><text>{{item.dateLabel}} {{item.startTime}}~{{item.endTime}}</text></view>
       </view>
 
-      <!-- 定金（主金额） + 尾款（PRD 5.4：定金抵扣尾款）-->
+      <!-- 金额明细（doc/金额与时段规则方案.md）：一单收了几笔、还差多少，一眼看清 -->
       <view class="order-money">
         <view class="money-row">
-          <text class="money-label">定金</text>
-          <text class="money-value" style="color:{{item.depositColor}}">¥{{item.deposit || 50}} · {{item.depositText}}</text>
+          <text class="money-label">项目小计</text>
+          <text class="money-sub">¥{{item.bill.itemsSubtotal}}</text>
         </view>
-        <view class="money-row">
-          <text class="money-label">尾款</text>
-          <text class="money-sub">¥{{item.balanceDue}} 到店付</text>
+        <view class="money-row" wx:if="{{item.bill.surcharge > 0}}">
+          <text class="money-label">时段加价</text>
+          <text class="money-sub sur">+¥{{item.bill.surcharge}} · {{item.bill.surchargeNote}}</text>
         </view>
+        <view class="money-row money-total">
+          <text class="money-label">应收合计</text>
+          <text class="money-value">¥{{item.bill.total}}</text>
+        </view>
+
+        <!-- 收款流水：顾客线上付的和到店给的现金都在这里，一单一份账 -->
+        <view class="pay-row" wx:for="{{item.payRows}}" wx:for-item="p" wx:key="at">
+          <text class="pay-amt {{p.isWaived ? 'pay-waived' : ''}}">{{p.isWaived ? '免收' : '已收'}} ¥{{p.amount}}</text>
+          <text class="pay-meta">{{p.label}} · {{p.at}}</text>
+          <text class="pay-note" wx:if="{{p.note}}">{{p.note}}</text>
+        </view>
+
+        <view class="money-row money-due" wx:if="{{item.dueTotal > 0}}">
+          <text class="money-label">{{item.bill.noPrepay && item.payRows.length === 0 ? '到店付' : '还差'}}</text>
+          <text class="money-value due">¥{{item.dueTotal}}</text>
+        </view>
+        <view class="settled" wx:if="{{item.isSettled && item.payRows.length > 0}}">已结清</view>
+        <view class="unsettled" wx:if="{{item.showUnsettled}}">尾款未结 ¥{{item.dueTotal}}</view>
       </view>
 
       <!-- 退款说明（已取消订单，PRD 3.6） -->
@@ -67,6 +88,10 @@
 
       <!-- 操作按钮 -->
       <view class="order-actions">
+        <!-- 顾客：还差钱 → 付尾款。免定金的单一开始就能付（她想提前付清） -->
+        <view wx:if="{{item.canPayBalance}}" hover-class="press" hover-stay-time="80" class="action-btn pay" data-id="{{item.id}}" bindtap="onPayBalance">付尾款 ¥{{item.dueTotal}}</view>
+        <!-- 老板：登记到店收的钱（现金 / 扫码 / 别的金额 / 免收） -->
+        <view wx:if="{{item.canSettle}}" hover-class="press" hover-stay-time="80" class="action-btn boss-settle" data-id="{{item.id}}" bindtap="onSettleTap">登记收款</view>
         <!-- 顾客：待支付 → 去支付（红） -->
         <view wx:if="{{item.status === 'unpaid' && !isBoss}}" hover-class="press" hover-stay-time="80" class="action-btn pay" data-id="{{item.id}}" bindtap="onPayBooking">去支付</view>
 

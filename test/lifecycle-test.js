@@ -118,6 +118,14 @@ function assertTrue(name, cond, detail) {
   else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
 }
 
+/**
+ * 数值/字面量相等。失败时自动打出「期望 X 实际 Y」——
+ * 金额断言全用它：assertTrue 失败只说「不成立」，钱错了看不出错多少。
+ */
+function assertEqual(name, actual, expected) {
+  assertTrue(name, actual === expected, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+
 // 构造下单数据（单选服务）
 function makeBooking(overrides) {
   return Object.assign({
@@ -5506,6 +5514,119 @@ async function main() {
     } finally {
       app.listStaff = origList; config.dataMode = prev75; mock.resetArtistCache();
     }
+  }
+  console.log('');
+
+  // ===== 测试76: 时段规则与金额明细（doc/金额与时段规则方案.md）=====
+  // 用户 2026-09-01 三条追加需求合并：时段加价 + 时段定金 + 一单多笔收款明细
+  console.log('\n测试76: 时段规则与金额明细');
+  {
+    const amt = require('../utils/amount.js');
+
+    // 用户给的例子：「9 点到 18 点定金 50，18 点之后定金 0」
+    const R = { breakpoints: ['09:00', '18:00'],
+      segments: [{ deposit: 50, surcharge: 0 }, { deposit: 50, surcharge: 0 }, { deposit: 0, surcharge: 0 }] };
+
+    // --- 分段命中：左闭右开 ---
+    assertEqual('08:59 落在第 1 段（00:00~09:00）', amt.segmentOf('08:59', R).index, 0);
+    assertEqual('🔴 09:00 整落在第 2 段——涵涵说「9 点到 18 点定金 50」，9 点整那单要收 50',
+      amt.segmentOf('09:00', R).index, 1);
+    assertEqual('17:59 还在第 2 段', amt.segmentOf('17:59', R).index, 1);
+    assertEqual('🔴 18:00 整落在第 3 段（18 点之后免定金）', amt.segmentOf('18:00', R).index, 2);
+    assertEqual('23:30 在第 3 段', amt.segmentOf('23:30', R).index, 2);
+
+    // --- 用户的核心场景：200 元，定金 50，尾款 150 ---
+    const day = amt.computeAmount(200, '10:00', R, 50);
+    assertEqual('白天 200 元的单合计 200', day.total, 200);
+    assertEqual('白天预收定金 50', day.prepaid, 50);
+    assertEqual('尾款应收 150', day.balanceDue, 150);
+    assertTrue('白天的单不是免定金', day.noPrepay === false, JSON.stringify(day.noPrepay));
+
+    // --- 18 点后免定金 ---
+    const night = amt.computeAmount(200, '19:00', R, 50);
+    assertEqual('🔴 18 点后预收 0（用户要的「预约是 0」）', night.prepaid, 0);
+    assertEqual('免定金的单尾款就是全款', night.balanceDue, 200);
+    assertTrue('🔴 免定金要打 noPrepay 标记——端上靠它决定不走「待支付」', night.noPrepay === true, '缺标记');
+
+    // --- min(定金, 合计) 必须保留（2026-08-28 拍板，09-01 用户确认保留）---
+    const cheap = amt.computeAmount(38, '10:00', R, 50);
+    assertEqual('🔴 ¥38 的卷发不收 ¥50 定金，全额预收 38', cheap.prepaid, 38);
+    assertEqual('全额预收后没有尾款', cheap.balanceDue, 0);
+    assertTrue('打 fullPrepay 标记（文案要说「全额预付」不是「定金」）', cheap.fullPrepay === true, '缺标记');
+
+    // --- 时段加价 ---
+    const S = { breakpoints: ['08:00', '09:00'],
+      segments: [{ deposit: 50, surcharge: 100 }, { deposit: 50, surcharge: 50 }, { deposit: 50, surcharge: 0 }] };
+    const early = amt.computeAmount(200, '07:30', S, 50);
+    assertEqual('早 7:30 加收 100', early.surcharge, 100);
+    assertEqual('合计 = 小计 + 加价', early.total, 300);
+    assertTrue('加价要有给人看的说明', /加收/.test(early.surchargeNote), early.surchargeNote);
+    assertEqual('没加价的段说明留空（别显示「加收 ¥0」）', amt.computeAmount(200, '10:00', S, 50).surchargeNote, '');
+
+    // 🔴 一单只命中一段，不按覆盖时段叠加
+    assertEqual('🔴 09:30 起做到 11:00 的单只命中 09:00 那段，加价不叠加',
+      amt.computeAmount(200, '09:30', S, 50).surcharge, 0);
+
+    // --- 规则校验：段数必须比分割点多一个 ---
+    assertTrue('🔴 段数不对要拒——少一段就有时段算不出钱',
+      amt.normalizeRules({ breakpoints: ['09:00', '18:00'], segments: [{ deposit: 50, surcharge: 0 }] }, 50).ok === false,
+      '段数对不上竟然通过了');
+    assertTrue('分割点乱序要拒',
+      amt.normalizeRules({ breakpoints: ['18:00', '09:00'], segments: [{}, {}, {}] }, 50).ok === false, '乱序通过了');
+    assertTrue('负数定金要拒',
+      amt.normalizeRules({ breakpoints: [], segments: [{ deposit: -1, surcharge: 0 }] }, 50).ok === false, '负数通过了');
+    assertTrue('没配过规则时退回全天一档，行为等于现在',
+      amt.normalizeRules(null, 50).rules.segments[0].deposit === 50, '默认值不对');
+
+    // --- 多笔收款：用户问「怎么在 0 元或 50 元基础上继续付款」 ---
+    const order = { totalPrice: 200, bill: day, payments: [] };
+    assertEqual('刚下单还差全款', amt.settlementOf(order, 50).due, 200);
+    order.payments.push({ amount: 50, method: 'wechat', by: 'customer', type: 'deposit' });
+    assertEqual('付了定金 50 还差 150', amt.settlementOf(order, 50).due, 150);
+    order.payments.push({ amount: 150, method: 'wechat', by: 'customer', type: 'balance' });
+    const s1 = amt.settlementOf(order, 50);
+    assertEqual('🔴 点「付尾款」后结清，两笔都在同一个订单上', s1.due, 0);
+    assertEqual('已收合计 200', s1.paid, 200);
+    assertEqual('两笔收款记录', s1.count, 2);
+    assertTrue('标记已结清', s1.isSettled === true, '没标结清');
+
+    // 现金和线上进同一个数组
+    const mixed = { totalPrice: 200, bill: day, payments: [
+      { amount: 50, method: 'wechat', by: 'customer' },
+      { amount: 150, method: 'cash', by: 'boss' }
+    ] };
+    assertTrue('🔴 线上付的和到店给的现金进同一份账', amt.settlementOf(mixed, 50).isSettled === true, '账没合上');
+
+    // --- 免收要和已收分开：合在一起会把送出去的当成收到的 ---
+    const waived = { totalPrice: 200, bill: day, payments: [
+      { amount: 50, method: 'wechat', by: 'customer' },
+      { amount: 130, method: 'cash', by: 'boss' },
+      { amount: 20, method: 'waived', by: 'boss', note: '老客抹零' }
+    ] };
+    const s2 = amt.settlementOf(waived, 50);
+    assertEqual('🔴 免收的 20 不算「已收」——否则营收虚高', s2.paid, 180);
+    assertEqual('免收单独记 20', s2.waived, 20);
+    assertTrue('但这单算结清了（不欠了）', s2.isSettled === true, '免收没让单结清');
+
+    // --- 存量数据：老订单没有 amount 字段 ---
+    const legacy = { totalPrice: 88, deposit: 50 };
+    const la = amt.amountOf(legacy, 50);
+    assertEqual('老单兜底算出合计 88', la.total, 88);
+    assertEqual('老单兜底算出预收 50', la.prepaid, 50);
+    assertEqual('老单兜底算出尾款 38', la.balanceDue, 38);
+    assertTrue('老单要打 legacy 标记（这是推出来的不是下单时算的）', la.legacy === true, '缺 legacy 标记');
+    assertTrue('🔴 有 bill 的单不许被兜底覆盖',
+      amt.amountOf({ totalPrice: 999, deposit: 1, bill: day }, 50) === day, '把真快照覆盖了');
+    // 🔴 字段名不许再叫 amount——order.amount 是「订单金额」数字，撞了会让 util.js:125 返回对象
+    assertTrue('🔴 明细字段叫 bill 不叫 amount（amount 已被占用为订单金额数字）',
+      /order\.bill/.test(require('fs').readFileSync(__dirname + '/../utils/amount.js', 'utf8')),
+      '又用回 amount 了');
+
+    // --- 端云同源守护：云函数有一份实现，不能漂 ---
+    const fs76 = require('fs');
+    const cbSrc = fs76.readFileSync(__dirname + '/../cloudfunctions/createBooking/index.js', 'utf8');
+    assertTrue('🔴 云函数里有时段规则的同源实现（端上算的不算数，服务端必须自己算）',
+      /segmentOf|computeAmount|breakpoints/.test(cbSrc), '云函数还没接时段规则——顾客改端上参数就能免定金');
   }
   console.log('');
 

@@ -25,6 +25,83 @@ function calcDeposit (totalAmount) {
   if (amt <= 0) return 0
   return Math.min(DEPOSIT, amt)
 }
+
+// ===== 时段规则（doc/金额与时段规则方案.md）=====
+// 🔴 与端上 utils/amount.js 必须同源。云函数不能 require ../../utils，只能各写一份；
+//    一致性由 test/lifecycle-test.js 测试76 的「云函数里有时段规则的同源实现」守着。
+//
+// 🔴 为什么服务端必须自己算：端上传来的任何金额字段一律不信。
+//    否则顾客改一个参数就能把定金改成 0、把加价抹掉。
+
+function ruleMinutes (hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim())
+  if (!m) return -1
+  const h = Number(m[1]); const mi = Number(m[2])
+  if (h < 0 || h > 24 || mi < 0 || mi > 59) return -1
+  return h * 60 + mi
+}
+
+/** 读涵涵配的时段规则。没配过 / 配坏了都退回「全天一档、定金 DEPOSIT、不加价」= 现有行为 */
+async function loadTimeRules () {
+  const fallback = { breakpoints: [], segments: [{ deposit: DEPOSIT, surcharge: 0 }] }
+  try {
+    const res = await db.collection('settings').doc('timeRules').get()
+    const d = res && res.data
+    if (!d || !Array.isArray(d.breakpoints) || !Array.isArray(d.segments)) return fallback
+    // 段数必须比分割点恰好多一个，否则有时段算不出钱 —— 宁可退回默认，不能算错钱
+    if (d.segments.length !== d.breakpoints.length + 1) return fallback
+    return { breakpoints: d.breakpoints, segments: d.segments }
+  } catch (e) {
+    // 集合不存在 / 文档不存在都会抛 —— 涵涵还没配过，走默认
+    return fallback
+  }
+}
+
+/**
+ * 按**订单开始时间**命中哪一段。左闭右开：分割点 09:00 那一单归后段
+ * （涵涵说「9 点到 18 点定金 50」，9:00 整要收 50）。一单只命中一段，不叠加。
+ */
+function segmentOf (startTime, rules) {
+  const t = ruleMinutes(startTime)
+  const bps = rules.breakpoints || []
+  const segs = rules.segments || [{ deposit: DEPOSIT, surcharge: 0 }]
+  let idx = 0
+  if (t >= 0) {
+    for (let i = 0; i < bps.length; i++) {
+      if (t >= ruleMinutes(bps[i])) idx = i + 1
+    }
+  }
+  if (idx >= segs.length) idx = segs.length - 1
+  const seg = segs[idx] || {}
+  const dep = Number(seg.deposit); const sur = Number(seg.surcharge)
+  return {
+    from: idx === 0 ? '00:00' : bps[idx - 1],
+    to: idx === bps.length ? '24:00' : bps[idx],
+    deposit: (isFinite(dep) && dep >= 0) ? Math.round(dep) : DEPOSIT,
+    surcharge: (isFinite(sur) && sur >= 0) ? Math.round(sur) : 0
+  }
+}
+
+/** 算一单的完整明细。落到订单的 bill 字段作快照——之后改规则不影响已下的单 */
+function computeBill (itemsSubtotal, startTime, rules) {
+  const sub = Math.max(0, Math.round(Number(itemsSubtotal) || 0))
+  const seg = segmentOf(startTime, rules)
+  const total = sub + seg.surcharge
+  // min(定金, 合计)：¥38 的卷发不收 ¥50 定金（2026-08-28 拍板，09-01 用户确认保留）
+  const prepaid = Math.max(0, Math.min(seg.deposit, total))
+  return {
+    itemsSubtotal: sub,
+    surcharge: seg.surcharge,
+    surchargeNote: seg.surcharge > 0 ? (seg.from + '~' + seg.to + ' 加收 ¥' + seg.surcharge) : '',
+    total: total,
+    prepaid: prepaid,
+    balanceDue: total - prepaid,
+    depositRule: seg.deposit,
+    ruleSegment: seg.from + '-' + seg.to,
+    noPrepay: prepaid === 0,
+    fullPrepay: prepaid > 0 && prepaid >= total
+  }
+}
 const SLOT_MINUTES = 30
 const OPEN_MINUTES = 0           // 00:00（全时段开放，可约与否由排班决定）
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
@@ -184,6 +261,11 @@ exports.main = async (event) => {
   if (clash) return { code: -1, msg: '该时段刚被约走，请重新选择' }
 
   const now = new Date()
+
+  // 🔴 服务端自己算金额。端上传来的任何金额字段一律不采信。
+  const rules = await loadTimeRules()
+  const bill = computeBill(totalAmount, minutesToSlot(startMin), rules)
+
   const order = {
     id: 'BK' + now.getTime() + String(Math.floor(Math.random() * 900) + 100),
     _openid: OPENID,
@@ -203,14 +285,24 @@ exports.main = async (event) => {
     // 一屏订单全是「化妆师：涵涵」，她根本不知道哪张是谁的（2026-08-30 用户报障）。
     // 选填：不能因为没填称呼就把生意拦下来。
     customerName: String(customerName || '').trim().slice(0, 20),
-    deposit: calcDeposit(totalAmount),
-    depositStatus: 'unpaid',
-    amount: totalAmount,
-    balanceDue: Math.max(0, totalAmount - calcDeposit(totalAmount)),
+    // 顶层这几个字段是**旧口径**，保留不动：utils/util.js:125、utils/refund.js:37,49
+    // 都在读它们。由本函数保证与 bill 同值（单测守护），不要另算一遍。
+    deposit: bill.prepaid,
+    depositStatus: bill.noPrepay ? 'none' : 'unpaid',
+    amount: bill.total,
+    balanceDue: bill.balanceDue,
+    // 金额明细快照。改规则、改价都不影响已下的单（与「改价只影响新单」同源）
+    bill: bill,
+    // 收款流水。「付尾款」就是往这里加一笔；到店给现金由涵涵登记，也进这里。
+    // 一单一份账，不管钱从线上还是线下进来。
+    payments: [],
     refundRecord: null,
     cancelBy: null,
     cancelReason: null,
-    status: 'unpaid',
+    // 🔴 免定金的单直接进「待确认」，跳过「待支付」。
+    //    否则会被 listBookings 的 3 分钟超时清理误杀（那条判据只看 status==='unpaid'），
+    //    顾客约上 3 分钟后单就没了，理由还写着「超过 3 分钟未支付定金」。
+    status: bill.noPrepay ? 'pending' : 'unpaid',
     payMode: null,             // 支付时由 updateBooking 记录 simulate/cloud，退款据此走模拟或真退
     createdAt: now.toISOString()
   }

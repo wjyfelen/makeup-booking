@@ -42,7 +42,7 @@
 
   <!-- 步骤2：选化妆师 -->
   <view class="sel-summary" wx:if="{{step === 1 && selectedServiceIds.length > 0}}">
-    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{totalAmount}} ｜ {{fullPrepay ? '全额预付' : '定金'}} ¥{{deposit}}
+    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{surcharge > 0 ? payableTotal : totalAmount}} ｜ {{noPrepay ? '不用交定金' : (fullPrepay ? '全额预付 ¥' + deposit : '定金 ¥' + deposit)}}
   </view>
 
   <!-- 步骤2：选时间（日期条 + 档期网格同屏，点完日期直接在下方点时段） -->
@@ -134,19 +134,38 @@
       </view>
       <view class="summary-row"><text class="sum-label">化妆师</text><text>{{selectedArtist.name}}（{{selectedArtist.title}}）</text></view>
       <view class="summary-row"><text class="sum-label">时间</text><text>{{selectedDateLabel}} {{selectedTime}} ~ {{endTime}}</text></view>
-      <view class="summary-row"><text class="sum-label">订单金额</text><text>¥{{totalAmount}}</text></view>
-      <!-- 金额 ≤ 定金上限时是全额预收，说「定金抵扣尾款」会让顾客以为到店还要付钱 -->
-      <view class="summary-row"><text class="sum-label">{{fullPrepay ? '全额预付' : '定金（抵扣尾款）'}}</text><text class="sum-deposit">¥{{deposit}}</text></view>
-      <view class="summary-row" wx:if="{{!fullPrepay}}"><text class="sum-label">尾款（到店付）</text><text class="sum-deposit">¥{{balanceDue}}</text></view>
-      <view class="summary-row" wx:else><text class="sum-label">到店还需支付</text><text class="sum-deposit">¥0</text></view>
+      <view class="summary-row"><text class="sum-label">项目小计</text><text>¥{{totalAmount}}</text></view>
+      <!-- 🔴 加价必须在这里告诉顾客。她在项目页看到 ¥88，如果付款时变 ¥108
+           而中间没有任何提示，那是欺骗（价目表注 4 的早/晚时段加收） -->
+      <view class="summary-row" wx:if="{{surcharge > 0}}">
+        <text class="sum-label">时段加价</text><text class="sum-sur">+¥{{surcharge}}（{{surchargeNote}}）</text>
+      </view>
+      <view class="summary-row" wx:if="{{surcharge > 0}}"><text class="sum-label">应收合计</text><text>¥{{payableTotal}}</text></view>
+      <!-- 三档：免定金 / 全额预收 / 收定金。金额 ≤ 定金上限时是全额预收，
+           说「定金抵扣尾款」会让顾客以为到店还要付钱 -->
+      <view class="summary-row" wx:if="{{noPrepay}}"><text class="sum-label">现在支付</text><text class="sum-deposit">¥0 · 不用交定金</text></view>
+      <view class="summary-row" wx:if="{{noPrepay}}"><text class="sum-label">到店支付</text><text class="sum-deposit">¥{{payableTotal}}</text></view>
+      <view class="summary-row" wx:if="{{!noPrepay}}"><text class="sum-label">{{fullPrepay ? '全额预付' : '定金（抵扣尾款）'}}</text><text class="sum-deposit">¥{{deposit}}</text></view>
+      <view class="summary-row" wx:if="{{!noPrepay && !fullPrepay}}"><text class="sum-label">尾款（到店付）</text><text class="sum-deposit">¥{{balanceDue}}</text></view>
+      <view class="summary-row" wx:if="{{!noPrepay && fullPrepay}}"><text class="sum-label">到店还需支付</text><text class="sum-deposit">¥0</text></view>
       <view class="summary-row" wx:if="{{remark}}"><text class="sum-label">备注</text><text class="sum-remark">{{remark}}</text></view>
     </view>
     <view class="pay-card">
-            <view class="pay-title">{{fullPrepay ? '确认预约并支付全款' : '确认预约并支付定金'}}</view>
-      <view class="pay-amount">¥{{deposit}}</view>
-      <view class="pay-note">{{fullPrepay ? '本单金额 ¥' + totalAmount + '，已全额预付，到店无需再付' : '定金 ¥' + deposit + ' 抵扣尾款，到店应付 ¥' + balanceDue}}</view>
+      <!-- 免定金那档不能说「支付定金」：她不用付钱，点下去也不会弹支付 -->
+      <view class="pay-title" wx:if="{{noPrepay}}">确认预约（这个时段不用交定金）</view>
+      <view class="pay-title" wx:else>{{fullPrepay ? '确认预约并支付全款' : '确认预约并支付定金'}}</view>
+      <view class="pay-amount" wx:if="{{noPrepay}}">¥0</view>
+      <view class="pay-amount" wx:else>¥{{deposit}}</view>
+      <view class="pay-note" wx:if="{{noPrepay}}">现在不用付钱，约上就行。到店付 ¥{{payableTotal}}</view>
+      <view class="pay-note" wx:else>{{fullPrepay ? '本单金额 ¥' + payableTotal + '，已全额预付，到店无需再付' : '定金 ¥' + deposit + ' 抵扣尾款，到店应付 ¥' + balanceDue}}</view>
     </view>
-    <view class="pay-tips">
+    <!-- 免定金那档的提示要另说：她没付钱，「已付金额不退」对她没有意义 -->
+    <view class="pay-tips" wx:if="{{noPrepay}}">
+      <view class="pay-tip">· 提交后订单进入「待确认」，老板确认后生效</view>
+      <view class="pay-tip">· 这个时段不用交定金，取消也不涉及退款</view>
+      <view class="pay-tip">· 到店支付全款 ¥{{payableTotal}}</view>
+    </view>
+    <view class="pay-tips" wx:else>
       <view class="pay-tip">· 支付定金后订单进入「待确认」，老板确认后生效</view>
       <view class="pay-tip">· 提前 2 小时以上取消，已付金额全额自动退还</view>
       <view class="pay-tip">· 临期（不足 2 小时）取消，已付金额不退</view>

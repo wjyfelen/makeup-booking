@@ -72,7 +72,11 @@ function getDepositText(status, payMode) {
     paid: '已支付',
     refunding: '退款中',
     refunded: '已退还',
-    unrefunded: '未退还'
+    unrefunded: '未退还',
+    // 🔴 免定金的时段（涵涵在收费设置里把某段定金设成 0）。
+    //    没有这一档时 getDepositText('none') 返回「未知」—— 顾客看到
+    //    「定金 ¥0 · 未知」会以为出错了（2026-09-01 实测确认）。
+    none: '无需支付'
   };
   return map[status] || '未知';
 }
@@ -80,6 +84,7 @@ function getDepositText(status, payMode) {
 function getDepositColor(status, payMode) {
   var map = {
     unpaid: '#FF4D4F',
+    none: '#8C8378',   // 免定金不是待办，别用警示色
     paid: '#52C41A',
     refunding: '#A87F3D',
     refunded: '#52C41A',
@@ -97,6 +102,9 @@ function getRefundDesc(order) {
   }
   if (order.depositStatus === 'refunding') return '⏳ 定金退款中（微信处理中，请稍后查看）';
   if (order.depositStatus === 'unrefunded') return '⚠️ 定金未退还（临期取消不退）';
+  // 免定金的单压根没收过钱 —— 说「未涉及退款」是对的，但要讲明白为什么，
+  // 否则顾客会以为自己的钱不见了
+  if (order.depositStatus === 'none') return 'ℹ️ 这单没交定金，不涉及退款';
   return 'ℹ️ 未涉及退款';
 }
 

@@ -12,6 +12,7 @@
     "pages/manage/manage",
     "pages/tag-admin/tag-admin",
     "pages/service-admin/service-admin",
+    "pages/settings-admin/settings-admin",
     "pages/today/today",
     "pages/my-schedule/my-schedule",
     "pages/leave-review/leave-review"

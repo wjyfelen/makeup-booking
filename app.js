@@ -4,6 +4,7 @@ const mock = require('./data/mock.js');
 const config = require('./config.js');
 const pay = require('./utils/pay.js');
 const util = require('./utils/util.js');
+const amount = require('./utils/amount.js');   // 算钱：时段规则 / 金额明细 / 收款流水
 
 // 待支付订单锁定档期的兜底时长（config 未配置时使用）
 const DEFAULT_UNPAID_EXPIRE_MINUTES = 3;
@@ -20,6 +21,8 @@ App({
     // 化妆师绑定的 artistId（0 = 不是化妆师）。由 staff.whoami 从服务端取，
     // 🔴 端上只是缓存显示用，所有「只看自己的」过滤都在服务端做（PRD §2.5）
     artistId: 0,
+    timeRules: null,      // 时段规则（加价 + 定金），null = 还没拉过
+    shopBasic: null,      // 定金上限 / 取消截止小时
     pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
@@ -350,6 +353,105 @@ App({
 
   // ===== 化妆师视图（doc/化妆师视图方案.md）=====
   /** 标记顾客已到店。状态不变——到店不等于做完 */
+  // ===== 收款与时段规则（doc/金额与时段规则方案.md）=====
+
+  /**
+   * 顾客在小程序里付尾款。
+   * 🔴 金额不由端上决定 —— 服务端按 settlementOf 算「还差多少」。
+   *    端上传 1 分钱就能把 ¥170 的尾款结掉，所以这里连金额参数都不传。
+   */
+  payBalance(id, payMode) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', {
+        id: id, action: 'payBalance', payMode: payMode || config.payMode
+      }).then((r) => this.patchCache(r.order));
+    }
+    // 本地演示模式：同样往流水里追加一笔，页面逻辑与云端一致
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    const st = amount.settlementOf(item, config.deposit.amount);
+    if (st.due <= 0) return Promise.reject(new Error('这单已经结清了'));
+    item.payments = (item.payments || []).concat([{
+      amount: st.due, method: 'simulate', type: 'balance',
+      by: 'customer', at: new Date().toISOString()
+    }]);
+    if (item.depositStatus === 'none') item.depositStatus = 'paid';
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /**
+   * 老板登记到店收的钱。和顾客线上付的进同一个数组 —— 一单一份账。
+   * @param {string} method 'cash' | 'transfer' | 'wechat' | 'waived'
+   * @param {number} amt 不传就按「还差多少」
+   * @param {string} note 实收 ≠ 应收时必填（抹零 / 老客优惠 / 补收）
+   */
+  settleBalance(id, method, amt, note) {
+    if (this.isCloudData()) {
+      return this.callData('updateBooking', {
+        id: id, action: 'settleBalance', method: method, amount: amt, note: note
+      }).then((r) => this.patchCache(r.order));
+    }
+    const item = this.globalData.bookings.find(b => b.id === id);
+    if (!item) return Promise.reject(new Error('订单不存在'));
+    const st = amount.settlementOf(item, config.deposit.amount);
+    let v = Number(amt);
+    if (!isFinite(v)) v = st.due;
+    if (v <= 0) return Promise.reject(new Error('金额要填正数'));
+    if (v !== st.due && !String(note || '').trim()) {
+      return Promise.reject(new Error('这笔和还差的 ¥' + st.due + ' 不一样，写一句原因'));
+    }
+    item.payments = (item.payments || []).concat([{
+      amount: v, method: method, type: 'balance', by: 'boss',
+      note: String(note || '').trim(), at: new Date().toISOString()
+    }]);
+    if (item.depositStatus === 'none' && method !== 'waived') item.depositStatus = 'paid';
+    wx.setStorageSync('bookings', this.globalData.bookings);
+    return Promise.resolve(item);
+  },
+
+  /** 读时段规则。顾客下单要看这段时间加不加价、该付多少，所以是公开的 */
+  loadTimeRules() {
+    if (this.isCloudData()) {
+      return this.callData('settings', { action: 'get' })
+        .then((r) => {
+          this.globalData.timeRules = r.rules;
+          this.globalData.shopBasic = r.basic;
+          return r;
+        });
+    }
+    const local = wx.getStorageSync('timeRules') || amount.defaultRules(config.deposit.amount);
+    this.globalData.timeRules = local;
+    return Promise.resolve({
+      rules: local,
+      basic: { depositAmount: config.deposit.amount, cancelDeadlineHours: config.deposit.cancelDeadlineHours }
+    });
+  },
+
+  /** 存时段规则（仅老板）。服务端会再校验一遍并返回归一化结果 */
+  saveTimeRules(rules) {
+    const norm = amount.normalizeRules(rules, config.deposit.amount);
+    if (!norm.ok) return Promise.reject(new Error(norm.msg));
+    if (this.isCloudData()) {
+      return this.callData('settings', { action: 'save', rules: norm.rules })
+        .then((r) => { this.globalData.timeRules = r.rules; return r.rules; });
+    }
+    wx.setStorageSync('timeRules', norm.rules);
+    this.globalData.timeRules = norm.rules;
+    return Promise.resolve(norm.rules);
+  },
+
+  /** 存定金上限与取消截止（仅老板） */
+  saveShopBasic(basic) {
+    if (this.isCloudData()) {
+      return this.callData('settings', { action: 'saveBasic', basic: basic })
+        .then((r) => { this.globalData.shopBasic = r.basic; return r.basic; });
+    }
+    wx.setStorageSync('shopBasic', basic);
+    this.globalData.shopBasic = basic;
+    return Promise.resolve(basic);
+  },
+
   markArrived(id) {
     if (this.isCloudData()) {
       return this.callData('updateBooking', { id: id, action: 'arrived' })

@@ -1,0 +1,60 @@
+.page { min-height: 100vh; background: #F7F2EB; padding: 24rpx 24rpx 60rpx; box-sizing: border-box; }
+
+.tip { font-size: 24rpx; color: #8C8378; line-height: 1.7; padding: 4rpx 8rpx 20rpx; }
+.loading { text-align: center; color: #8C8378; font-size: 26rpx; padding: 80rpx 0; }
+
+.card { background: #FFF; border-radius: 20rpx; padding: 24rpx; margin-bottom: 24rpx; }
+.card-title { font-size: 28rpx; font-weight: 700; color: #2B2724; margin-bottom: 18rpx; }
+
+.seg { background: #FBF8F3; border-radius: 14rpx; padding: 18rpx; margin-bottom: 16rpx; }
+.seg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14rpx; }
+.seg-range { font-size: 28rpx; font-weight: 700; color: #A2664A; }
+.seg-del { font-size: 22rpx; color: #C0654A; padding: 4rpx 14rpx; background: #F7F2EB; border-radius: 12rpx; }
+
+.seg-row { display: flex; align-items: center; margin-top: 10rpx; }
+.seg-label { font-size: 25rpx; color: #2B2724; width: 76rpx; flex-shrink: 0; }
+/* 🔴 input 必须给显式 height：box-sizing:border-box + 上下 padding 会把默认高度挤没，
+   真机上文字裁一半（参照 pages/booking/booking.wxss 的 .remark-input） */
+.seg-input {
+  width: 120rpx; height: 64rpx; line-height: 64rpx; box-sizing: border-box;
+  background: #FFF; border: 1rpx solid #EAE0D2; border-radius: 10rpx;
+  padding: 0 14rpx; font-size: 26rpx; color: #2B2724; text-align: center;
+}
+.seg-unit { font-size: 24rpx; color: #8C8378; margin-left: 8rpx; flex-shrink: 0; }
+.seg-hint { font-size: 21rpx; color: #A89C8D; margin-left: 16rpx; flex: 1; }
+.seg-hint.hint-warn { color: #C0654A; }
+
+.add-btn {
+  margin-top: 8rpx; text-align: center; font-size: 26rpx; color: #A2664A;
+  padding: 20rpx; border: 1rpx dashed #EAE0D2; border-radius: 14rpx;
+}
+
+.basic-row { display: flex; align-items: center; margin-top: 14rpx; }
+.basic-label { font-size: 26rpx; color: #2B2724; width: 140rpx; flex-shrink: 0; }
+.basic-input {
+  width: 140rpx; height: 64rpx; line-height: 64rpx; box-sizing: border-box;
+  background: #FBF8F3; border: 1rpx solid #EAE0D2; border-radius: 10rpx;
+  padding: 0 14rpx; font-size: 26rpx; color: #2B2724; text-align: center;
+}
+.basic-note { font-size: 21rpx; color: #A89C8D; line-height: 1.6; margin: 8rpx 0 4rpx 140rpx; }
+
+.save-btn {
+  margin-top: 12rpx; background: #A2664A; color: #FFF; text-align: center;
+  font-size: 30rpx; font-weight: 700; padding: 28rpx; border-radius: 16rpx;
+}
+.save-btn.save-off { opacity: .55; }
+
+.mask { position: fixed; inset: 0; background: rgba(43,39,36,.45); z-index: 10; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 11;
+  background: #FFF; border-radius: 24rpx 24rpx 0 0; padding: 28rpx 24rpx 40rpx;
+}
+.sheet-title { font-size: 30rpx; font-weight: 700; color: #2B2724; text-align: center; margin-bottom: 12rpx; }
+.pv { height: 320rpx; }
+.pv-item { line-height: 80rpx; text-align: center; font-size: 30rpx; color: #2B2724; }
+.sheet-ops { display: flex; gap: 20rpx; margin-top: 20rpx; }
+.sheet-btn {
+  flex: 1; text-align: center; padding: 24rpx; border-radius: 14rpx;
+  font-size: 28rpx; background: #F1EADF; color: #2B2724;
+}
+.sheet-btn.sheet-ok { background: #A2664A; color: #FFF; font-weight: 700; }

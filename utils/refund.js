@@ -27,11 +27,14 @@ function hoursToStart(order, now) {
  * @returns {Object} { refundable, amount, reason }
  *   refundable: 是否全额退
  *   amount: 退款金额（元）
- *   reason: already(已退) | unpaid(未付) | auto(规则内全额退) | deadline(临期不退)
+ *   reason: already(已退) | unpaid(未付) | no_deposit(免定金时段，没交过) | auto(规则内全额退) | deadline(临期不退)
  */
 function calcRefund(order, now) {
   if (!order) return { refundable: false, amount: 0, reason: 'none' };
   if (order.depositStatus === 'refunded') return { refundable: false, amount: 0, reason: 'already' };
+  // 免定金的单没有可退的钱。原因码单列 —— 调用方要据此说「没交定金」
+  // 而不是「尚未支付」（后者暗示她还欠钱）
+  if (order.depositStatus === 'none') return { refundable: false, amount: 0, reason: 'no_deposit' };
   if (order.depositStatus !== 'paid') return { refundable: false, amount: 0, reason: 'unpaid' };
   if (hoursToStart(order, now) >= config.deposit.cancelDeadlineHours) {
     return { refundable: true, amount: order.deposit || config.deposit.amount, reason: 'auto' };
@@ -69,6 +72,16 @@ function buildCancelTips(order) {
       content: remainText + '，已不足 ' + deadlineHours + ' 小时，取消后定金 ¥' + deposit + ' 不退。确定仍要取消吗？',
       actionText: '仍要取消',
       danger: true
+    };
+  }
+  // 🔴 免定金的时段：她**没付过钱**，说「定金不退」或「尚未支付」都不对。
+  //    （涵涵在收费设置里把某段定金设成 0，那些单 depositStatus === 'none'）
+  if (order.depositStatus === 'none') {
+    return {
+      title: '取消预约',
+      content: '这单没交定金，取消不涉及退款。确定取消吗？',
+      actionText: '确认取消',
+      danger: false
     };
   }
   if (order.depositStatus === 'unpaid') {

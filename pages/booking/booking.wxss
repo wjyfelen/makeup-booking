@@ -183,3 +183,6 @@
   color: #8C8378;
   text-align: center;
 }
+
+/* 时段加价：要显眼，不能让顾客付款时才发现（价目表注 4） */
+.sum-sur { color: #C0654A; font-weight: 600; }

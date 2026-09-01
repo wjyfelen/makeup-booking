@@ -1,0 +1,73 @@
+<view class="page">
+  <view class="tip" wx:if="{{ready}}">
+    加时间点把一天切成几段，每段单独设收费。顾客按下单的开始时间落在哪一段，就按那段算。
+  </view>
+
+  <view class="card" wx:if="{{ready}}">
+    <view class="card-title">分时段收费</view>
+
+    <view class="seg" wx:for="{{segments}}" wx:key="index">
+      <view class="seg-head">
+        <text class="seg-range">{{item.from}} ~ {{item.to}}</text>
+        <view class="seg-del" wx:if="{{index > 0}}" data-at="{{index - 1}}" bindtap="onRemoveTap">删时间点</view>
+      </view>
+      <view class="seg-row">
+        <text class="seg-label">定金</text>
+        <input class="seg-input" type="number" value="{{item.deposit}}"
+               data-i="{{index}}" data-field="deposit" bindinput="onSegInput"></input>
+        <text class="seg-unit">元</text>
+        <text class="seg-hint {{item.deposit === 0 ? 'hint-warn' : ''}}">{{item.deposit === 0 ? '不用交钱直接约' : '订单不足这个数就全额预收'}}</text>
+      </view>
+      <view class="seg-row">
+        <text class="seg-label">加价</text>
+        <input class="seg-input" type="number" value="{{item.surcharge}}"
+               data-i="{{index}}" data-field="surcharge" bindinput="onSegInput"></input>
+        <text class="seg-unit">元</text>
+        <text class="seg-hint">{{item.surcharge === 0 ? '不加价' : '这段时间每单加收'}}</text>
+      </view>
+    </view>
+
+    <view class="add-btn" bindtap="onAddTap">+ 加时间点</view>
+  </view>
+
+  <view class="card" wx:if="{{ready}}">
+    <view class="card-title">其他</view>
+    <view class="basic-row">
+      <text class="basic-label">定金上限</text>
+      <input class="basic-input" type="digit" value="{{depositAmount}}"
+             data-field="depositAmount" bindinput="onBasicInput"></input>
+      <text class="seg-unit">元</text>
+    </view>
+    <view class="basic-note">上面每段填的定金不会超过这个数；订单金额低于它就全额预收</view>
+    <view class="basic-row">
+      <text class="basic-label">取消截止</text>
+      <input class="basic-input" type="digit" value="{{cancelDeadlineHours}}"
+             data-field="cancelDeadlineHours" bindinput="onBasicInput"></input>
+      <text class="seg-unit">小时</text>
+    </view>
+    <view class="basic-note">距开始不足这么久，顾客取消不退定金。改了只影响新单</view>
+  </view>
+
+  <view class="save-btn {{saving ? 'save-off' : ''}}" wx:if="{{ready}}" bindtap="onSaveTap">
+    {{saving ? '保存中…' : '保存'}}
+  </view>
+
+  <view class="loading" wx:if="{{!ready}}">读取中…</view>
+
+  <view class="mask" wx:if="{{pickerVisible}}" bindtap="onPickerCancel"></view>
+  <view class="sheet" wx:if="{{pickerVisible}}">
+    <view class="sheet-title">加一个时间点</view>
+    <picker-view class="pv" indicator-style="height: 80rpx;" value="{{pickerValue}}" bindchange="onPickerChange">
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{hourRange}}" wx:key="*this">{{item}} 点</view>
+      </picker-view-column>
+      <picker-view-column>
+        <view class="pv-item" wx:for="{{minuteRange}}" wx:key="*this">{{item}} 分</view>
+      </picker-view-column>
+    </picker-view>
+    <view class="sheet-ops">
+      <view class="sheet-btn" bindtap="onPickerCancel">取消</view>
+      <view class="sheet-btn sheet-ok" bindtap="onPickerConfirm">加上</view>
+    </view>
+  </view>
+</view>

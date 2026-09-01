@@ -4,6 +4,8 @@
 // 状态机与端上 app.js 同口径：unpaid → pending → confirmed → completed / cancelled。
 // 钱的顺序不变：先退款成功、再落「已取消」（退款走已有 refund 云函数）。
 // 调用：wx.cloud.callFunction({ name: 'updateBooking', data: { id, action, reason } })
+//   action: 'payBalance'    顾客本人，在小程序里付尾款（金额由服务端算，端上传的不采信）
+//   action: 'settleBalance' 仅老板，登记到店收的钱（现金/转账/抹零免收）
 //   action: 'pay'      顾客本人，unpaid → pending（真实支付场景由 payCallback 置 paid，
 //                      此动作供 simulate 收款模式在云数据下同步状态）
 //           'accept'   老板，pending → confirmed
@@ -303,6 +305,61 @@ async function doRefund(order, by) {
   }
 }
 
+// ===== 收款流水（doc/金额与时段规则方案.md）=====
+// 用户 2026-09-01：「200 元定金 50，之后付款 150 要在一个订单上，记清楚明细」。
+// 一单一份账：顾客线上付的、到店给的现金、抹零免收的，全进 order.payments。
+//
+// 🔴 与端上 utils/amount.js 同源（云函数不能 require ../../utils），单测守着两处一致。
+
+const DEPOSIT_FALLBACK = 50   // 老单没 bill 时兜底用，与 config.js deposit.amount 一致
+
+/** 老订单没有 bill 字段（本功能上线前下的单），从既有字段现推一份。不回写老数据 */
+function billOf (order) {
+  if (order && order.bill && typeof order.bill === 'object') return order.bill
+  const total = Math.max(0, Math.round(Number(order && (order.amount || order.totalAmount)) || 0))
+  let prepaid = Number(order && order.deposit)
+  if (!isFinite(prepaid) || prepaid < 0) prepaid = Math.min(DEPOSIT_FALLBACK, total)
+  if (prepaid > total) prepaid = total
+  return {
+    itemsSubtotal: total, surcharge: 0, surchargeNote: '', total: total,
+    prepaid: prepaid, balanceDue: total - prepaid,
+    depositRule: prepaid, ruleSegment: '',
+    noPrepay: prepaid === 0, fullPrepay: prepaid > 0 && prepaid >= total,
+    legacy: true
+  }
+}
+
+/** 这单收了几笔、还差多少。免收（waived）单独记——合进已收会让营收虚高 */
+function settlementOf (order) {
+  const bill = billOf(order)
+  const list = Array.isArray(order && order.payments) ? order.payments : []
+  let paid = 0; let waived = 0
+  for (const p of list) {
+    const v = Number(p && p.amount) || 0
+    if (v <= 0) continue
+    if (p.method === 'waived') waived += v
+    else paid += v
+  }
+  const settled = paid + waived
+  return {
+    total: bill.total, paid: paid, waived: waived, settled: settled,
+    due: Math.max(0, bill.total - settled),
+    isSettled: settled >= bill.total,
+    overpaid: Math.max(0, settled - bill.total)
+  }
+}
+
+/**
+ * 往流水里追加一笔，返回**整个新数组**。
+ * 🔴 必须整体替换（配合 _.set）：云数据库对数组同样是合并语义，
+ *    直接传数组会出现「按下标合并」的诡异结果（refundRecord 那处踩过同类坑）。
+ */
+function appendPayment (order, entry) {
+  const list = Array.isArray(order && order.payments) ? order.payments.slice() : []
+  list.push(entry)
+  return list
+}
+
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
   const { id, action, reason } = event || {}
@@ -335,6 +392,15 @@ exports.main = async (event) => {
     }
     patch.depositStatus = 'paid'
     patch.status = 'pending'
+    // 🔴 定金也要进流水。不记的话订单上「已收 ¥50」无据可查，
+    //    涵涵看到的就只有一个 depositStatus，对不出这单一共收了多少。
+    patch.payments = appendPayment(order, {
+      amount: billOf(order).prepaid,
+      method: event.payMode === 'cloud' ? 'wechat' : 'simulate',
+      type: 'deposit',
+      by: 'customer',
+      at: new Date().toISOString()
+    })
     // 记录收款方式，退款按它决定真退还是模拟退（只认两个枚举值）
     patch.payMode = event.payMode === 'cloud' ? 'cloud' : 'simulate'
     // 默认不自动确认：支付后进入「待确认」，等店长接单（见 AUTO_CONFIRM 注释）
@@ -528,6 +594,73 @@ exports.main = async (event) => {
       return { code: -1, msg: e.message || '退款失败' }
     }
 
+  } else if (action === 'payBalance') {
+    // 顾客在小程序里把尾款付掉（用户 2026-09-01 问的「怎么在 50 元基础上继续付款」）。
+    // 走的是和定金同一套支付通道，所以真实微信支付接上后这里自动就是真收钱。
+    if (!owner) return { code: -1, msg: '只能支付自己的订单' }
+    if (order.status === 'cancelled') return { code: -1, msg: '订单已取消' }
+
+    const st = settlementOf(order)
+    if (st.due <= 0) return { code: -1, msg: '这单已经结清了' }
+
+    // 🔴 金额由服务端算，不采信端上传来的数
+    //    （端上传 1 分钱就能把 170 的尾款结掉）
+    const amount = st.due
+
+    // 🔴 资金红线：与 action 'pay' 同口径 —— 真实收款以 payCallback 落的
+    //    payBalanceVerified 为准，客户端声称付了不算数
+    if (event.payMode === 'cloud' && !order.payBalanceVerified) {
+      return { code: -1, msg: '未查到支付记录，请稍后重试（支付回调可能尚未到达）' }
+    }
+    if (event.payMode !== 'cloud' && process.env.ALLOW_SIMULATE_PAY === '0') {
+      return { code: -1, msg: '当前不支持模拟支付' }
+    }
+
+    patch.payments = appendPayment(order, {
+      amount: amount,
+      method: event.payMode === 'cloud' ? 'wechat' : 'simulate',
+      type: 'balance',
+      by: 'customer',
+      at: new Date().toISOString()
+    })
+    // 免定金的单在这里第一次收到钱，定金状态跟着走
+    if (order.depositStatus === 'none') patch.depositStatus = 'paid'
+
+  } else if (action === 'settleBalance') {
+    // 涵涵登记到店收的钱（现金 / 扫她个人码 / 抹零免收）。
+    // 和顾客线上付的进**同一个数组**，所以账只有一份。
+    if (!boss) return { code: -1, msg: '仅老板可登记收款' }
+    if (order.status === 'cancelled') return { code: -1, msg: '订单已取消' }
+
+    const METHODS = ['cash', 'transfer', 'wechat', 'waived']
+    const method = String(event.method || '')
+    if (METHODS.indexOf(method) < 0) return { code: -1, msg: '收款方式不对' }
+
+    const st2 = settlementOf(order)
+    let amount = Number(event.amount)
+    if (!isFinite(amount)) amount = st2.due       // 不传就按还差多少
+    amount = Math.round(amount * 100) / 100
+    if (amount <= 0) return { code: -1, msg: '金额要填正数' }
+    if (amount > st2.total) return { code: -1, msg: '这笔比订单总额还大（订单 ¥' + st2.total + '），是不是填错了' }
+
+    // 🔴 实收 ≠ 应收时必须填原因。现场抹零、老客优惠是真实存在的，
+    //    但事后对不上账时得知道为什么 —— 不填就等于账上凭空少一笔。
+    const note = String(event.note || '').trim().slice(0, 100)
+    if (amount !== st2.due && !note) {
+      return { code: -1, msg: '这笔和还差的 ¥' + st2.due + ' 不一样，写一句原因（抹零 / 老客优惠 / 补收）' }
+    }
+
+    patch.payments = appendPayment(order, {
+      amount: amount,
+      method: method,
+      type: 'balance',
+      by: 'boss',
+      byOpenid: OPENID,
+      note: note || '',
+      at: new Date().toISOString()
+    })
+    if (order.depositStatus === 'none' && method !== 'waived') patch.depositStatus = 'paid'
+
   } else {
     return { code: -1, msg: '未知操作：' + action }
   }
@@ -537,6 +670,8 @@ exports.main = async (event) => {
   // （2026-08-28 真机取消已支付订单必崩）。整对象字段必须用 _.set() 替换。
   const dbPatch = Object.assign({}, patch)
   if (dbPatch.refundRecord) dbPatch.refundRecord = _.set(dbPatch.refundRecord)
+  // 数组同理：不用 _.set 会按下标合并，第二笔收款会覆盖第一笔而不是追加
+  if (dbPatch.payments) dbPatch.payments = _.set(dbPatch.payments)
   await db.collection('bookings').doc(order._id).update({ data: dbPatch })
   return { code: 0, order: Object.assign({}, order, patch) }
 }

@@ -118,6 +118,14 @@ function assertTrue(name, cond, detail) {
   else { fail++; results.push(`  ❌ ${name} — ${detail || ''}`); }
 }
 
+/**
+ * 数值/字面量相等。失败时自动打出「期望 X 实际 Y」——
+ * 金额断言全用它：assertTrue 失败只说「不成立」，钱错了看不出错多少。
+ */
+function assertEqual(name, actual, expected) {
+  assertTrue(name, actual === expected, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
+}
+
 // 构造下单数据（单选服务）
 function makeBooking(overrides) {
   return Object.assign({
@@ -5506,6 +5514,242 @@ async function main() {
     } finally {
       app.listStaff = origList; config.dataMode = prev75; mock.resetArtistCache();
     }
+  }
+  console.log('');
+
+  // ===== 测试76: 时段规则与金额明细（doc/金额与时段规则方案.md）=====
+  // 用户 2026-09-01 三条追加需求合并：时段加价 + 时段定金 + 一单多笔收款明细
+  console.log('\n测试76: 时段规则与金额明细');
+  {
+    const amt = require('../utils/amount.js');
+
+    // 用户给的例子：「9 点到 18 点定金 50，18 点之后定金 0」
+    const R = { breakpoints: ['09:00', '18:00'],
+      segments: [{ deposit: 50, surcharge: 0 }, { deposit: 50, surcharge: 0 }, { deposit: 0, surcharge: 0 }] };
+
+    // --- 分段命中：左闭右开 ---
+    assertEqual('08:59 落在第 1 段（00:00~09:00）', amt.segmentOf('08:59', R).index, 0);
+    assertEqual('🔴 09:00 整落在第 2 段——涵涵说「9 点到 18 点定金 50」，9 点整那单要收 50',
+      amt.segmentOf('09:00', R).index, 1);
+    assertEqual('17:59 还在第 2 段', amt.segmentOf('17:59', R).index, 1);
+    assertEqual('🔴 18:00 整落在第 3 段（18 点之后免定金）', amt.segmentOf('18:00', R).index, 2);
+    assertEqual('23:30 在第 3 段', amt.segmentOf('23:30', R).index, 2);
+
+    // --- 用户的核心场景：200 元，定金 50，尾款 150 ---
+    const day = amt.computeAmount(200, '10:00', R, 50);
+    assertEqual('白天 200 元的单合计 200', day.total, 200);
+    assertEqual('白天预收定金 50', day.prepaid, 50);
+    assertEqual('尾款应收 150', day.balanceDue, 150);
+    assertTrue('白天的单不是免定金', day.noPrepay === false, JSON.stringify(day.noPrepay));
+
+    // --- 18 点后免定金 ---
+    const night = amt.computeAmount(200, '19:00', R, 50);
+    assertEqual('🔴 18 点后预收 0（用户要的「预约是 0」）', night.prepaid, 0);
+    assertEqual('免定金的单尾款就是全款', night.balanceDue, 200);
+    assertTrue('🔴 免定金要打 noPrepay 标记——端上靠它决定不走「待支付」', night.noPrepay === true, '缺标记');
+
+    // --- min(定金, 合计) 必须保留（2026-08-28 拍板，09-01 用户确认保留）---
+    const cheap = amt.computeAmount(38, '10:00', R, 50);
+    assertEqual('🔴 ¥38 的卷发不收 ¥50 定金，全额预收 38', cheap.prepaid, 38);
+    assertEqual('全额预收后没有尾款', cheap.balanceDue, 0);
+    assertTrue('打 fullPrepay 标记（文案要说「全额预付」不是「定金」）', cheap.fullPrepay === true, '缺标记');
+
+    // --- 时段加价 ---
+    const S = { breakpoints: ['08:00', '09:00'],
+      segments: [{ deposit: 50, surcharge: 100 }, { deposit: 50, surcharge: 50 }, { deposit: 50, surcharge: 0 }] };
+    const early = amt.computeAmount(200, '07:30', S, 50);
+    assertEqual('早 7:30 加收 100', early.surcharge, 100);
+    assertEqual('合计 = 小计 + 加价', early.total, 300);
+    assertTrue('加价要有给人看的说明', /加收/.test(early.surchargeNote), early.surchargeNote);
+    assertEqual('没加价的段说明留空（别显示「加收 ¥0」）', amt.computeAmount(200, '10:00', S, 50).surchargeNote, '');
+
+    // 🔴 一单只命中一段，不按覆盖时段叠加
+    assertEqual('🔴 09:30 起做到 11:00 的单只命中 09:00 那段，加价不叠加',
+      amt.computeAmount(200, '09:30', S, 50).surcharge, 0);
+
+    // --- 规则校验：段数必须比分割点多一个 ---
+    assertTrue('🔴 段数不对要拒——少一段就有时段算不出钱',
+      amt.normalizeRules({ breakpoints: ['09:00', '18:00'], segments: [{ deposit: 50, surcharge: 0 }] }, 50).ok === false,
+      '段数对不上竟然通过了');
+    assertTrue('分割点乱序要拒',
+      amt.normalizeRules({ breakpoints: ['18:00', '09:00'], segments: [{}, {}, {}] }, 50).ok === false, '乱序通过了');
+    assertTrue('负数定金要拒',
+      amt.normalizeRules({ breakpoints: [], segments: [{ deposit: -1, surcharge: 0 }] }, 50).ok === false, '负数通过了');
+    assertTrue('没配过规则时退回全天一档，行为等于现在',
+      amt.normalizeRules(null, 50).rules.segments[0].deposit === 50, '默认值不对');
+
+    // --- 多笔收款：用户问「怎么在 0 元或 50 元基础上继续付款」 ---
+    const order = { totalPrice: 200, bill: day, payments: [] };
+    assertEqual('刚下单还差全款', amt.settlementOf(order, 50).due, 200);
+    order.payments.push({ amount: 50, method: 'wechat', by: 'customer', type: 'deposit' });
+    assertEqual('付了定金 50 还差 150', amt.settlementOf(order, 50).due, 150);
+    order.payments.push({ amount: 150, method: 'wechat', by: 'customer', type: 'balance' });
+    const s1 = amt.settlementOf(order, 50);
+    assertEqual('🔴 点「付尾款」后结清，两笔都在同一个订单上', s1.due, 0);
+    assertEqual('已收合计 200', s1.paid, 200);
+    assertEqual('两笔收款记录', s1.count, 2);
+    assertTrue('标记已结清', s1.isSettled === true, '没标结清');
+
+    // 现金和线上进同一个数组
+    const mixed = { totalPrice: 200, bill: day, payments: [
+      { amount: 50, method: 'wechat', by: 'customer' },
+      { amount: 150, method: 'cash', by: 'boss' }
+    ] };
+    assertTrue('🔴 线上付的和到店给的现金进同一份账', amt.settlementOf(mixed, 50).isSettled === true, '账没合上');
+
+    // --- 免收要和已收分开：合在一起会把送出去的当成收到的 ---
+    const waived = { totalPrice: 200, bill: day, payments: [
+      { amount: 50, method: 'wechat', by: 'customer' },
+      { amount: 130, method: 'cash', by: 'boss' },
+      { amount: 20, method: 'waived', by: 'boss', note: '老客抹零' }
+    ] };
+    const s2 = amt.settlementOf(waived, 50);
+    assertEqual('🔴 免收的 20 不算「已收」——否则营收虚高', s2.paid, 180);
+    assertEqual('免收单独记 20', s2.waived, 20);
+    assertTrue('但这单算结清了（不欠了）', s2.isSettled === true, '免收没让单结清');
+
+    // --- 存量数据：老订单没有 amount 字段 ---
+    const legacy = { totalPrice: 88, deposit: 50 };
+    const la = amt.amountOf(legacy, 50);
+    assertEqual('老单兜底算出合计 88', la.total, 88);
+    assertEqual('老单兜底算出预收 50', la.prepaid, 50);
+    assertEqual('老单兜底算出尾款 38', la.balanceDue, 38);
+    assertTrue('老单要打 legacy 标记（这是推出来的不是下单时算的）', la.legacy === true, '缺 legacy 标记');
+    assertTrue('🔴 有 bill 的单不许被兜底覆盖',
+      amt.amountOf({ totalPrice: 999, deposit: 1, bill: day }, 50) === day, '把真快照覆盖了');
+    // 🔴 字段名不许再叫 amount——order.amount 是「订单金额」数字，撞了会让 util.js:125 返回对象
+    assertTrue('🔴 明细字段叫 bill 不叫 amount（amount 已被占用为订单金额数字）',
+      /order\.bill/.test(require('fs').readFileSync(__dirname + '/../utils/amount.js', 'utf8')),
+      '又用回 amount 了');
+
+    // --- 端云同源守护：云函数有一份实现，不能漂 ---
+    const fs76 = require('fs');
+    const cbSrc = fs76.readFileSync(__dirname + '/../cloudfunctions/createBooking/index.js', 'utf8');
+    assertTrue('🔴 云函数里有时段规则的同源实现（端上算的不算数，服务端必须自己算）',
+      /segmentOf|computeAmount|breakpoints/.test(cbSrc), '云函数还没接时段规则——顾客改端上参数就能免定金');
+  }
+  console.log('');
+
+  // ===== 测试77: 收费设置页与订单金额明细 =====
+  console.log('\n测试77: 收费设置页与订单金额明细');
+  {
+    const fs77 = require('fs');
+    const rd77 = (f) => fs77.readFileSync(__dirname + '/../' + f, 'utf8');
+    const saJs = rd77('pages/settings-admin/settings-admin.js');
+    const saWxml = rd77('pages/settings-admin/settings-admin.wxml');
+    const ordJs = rd77('pages/orders/orders.js');
+    const ordWxml = rd77('pages/orders/orders.wxml');
+    const appJson77 = JSON.parse(rd77('app.json'));
+
+    // --- 页面注册与入口 ---
+    assertTrue('收费设置页已注册',
+      appJson77.pages.indexOf('pages/settings-admin/settings-admin') >= 0, '没注册');
+    assertTrue('收费设置不是 tab 页', !appJson77.tabBar.list.some(t => t.pagePath === 'pages/settings-admin/settings-admin'), '被加进 tabBar');
+    assertTrue('门店管理里有「收费设置」入口',
+      /收费设置/.test(rd77('pages/manage/manage.js')), '缺入口');
+
+    // --- 🔴 只让填时间点，不让填区间 ---
+    assertTrue('🔴 界面只提供「加时间点」，不让直接填区间（填区间会出空洞和重叠）',
+      /加时间点/.test(saWxml) && !/from.*bindinput|bindinput.*from/.test(saWxml), '出现了可编辑的区间输入');
+    assertTrue('段数由 rebuild 一处维护（别处手动改必然对不上）',
+      /rebuild\(/.test(saJs), '缺 rebuild');
+    assertTrue('🔴 设成 0 定金要先弹说明（防跑单的门槛不能悄悄去掉）',
+      /不收定金|不用交钱就能约上/.test(saJs), '没有提醒');
+    assertTrue('保存后拿服务端归一化结果刷新（时间点会被排序，显示原始值等于骗她）',
+      /this\.refresh\(\)/.test(saJs), '保存后没刷新');
+    assertTrue('input 给了显式 height（否则真机文字裁一半）',
+      /\.seg-input[\s\S]{0,200}height:/.test(rd77('pages/settings-admin/settings-admin.wxss')), '缺 height');
+
+    // --- 订单明细 ---
+    assertTrue('订单卡显示项目小计', /项目小计/.test(ordWxml), '缺小计');
+    assertTrue('订单卡显示应收合计', /应收合计/.test(ordWxml), '缺合计');
+    assertTrue('有加价才显示加价行（没加价不显示「加收 ¥0」）',
+      /item\.bill\.surcharge > 0/.test(ordWxml), '加价行没做条件');
+    assertTrue('订单卡显示收款流水', /payRows/.test(ordWxml), '缺流水');
+    assertTrue('🔴 免收用中性色，不和真收到的钱一个颜色（否则看营收会看错）',
+      /pay-waived[\s\S]{0,120}#8C8378/.test(rd77('pages/orders/orders.wxss')), '免收用了收入色');
+
+    // --- 🔴 头部那行不许再写金额（和明细重复，且对免定金的单说法是错的）---
+    // 断言只看**会渲染出来的内容**：把 WXML 注释剥掉再查。
+    // 上一版直接扫全文，把「为什么删掉这句」的注释也当成命中了（自己写的注释把自己判红）。
+    const ordWxmlNoComment = ordWxml.replace(/<!--[\s\S]*?-->/g, '');
+    assertTrue('🔴 卡片头不再写「定金抵扣后尾款」（免定金的单没有定金可抵扣）',
+      !/定金抵扣后尾款/.test(ordWxmlNoComment), '那句误导文案还在');
+
+    // --- 按钮 ---
+    assertTrue('顾客能付尾款', /onPayBalance/.test(ordJs) && /onPayBalance/.test(ordWxml), '缺付尾款');
+    assertTrue('老板能登记收款', /onSettleTap/.test(ordJs) && /onSettleTap/.test(ordWxml), '缺登记');
+    assertTrue('🔴 付尾款按钮只给顾客（老板不代顾客付款）',
+      /!isBoss && st\.due > 0/.test(ordJs), '老板也能点付尾款');
+    assertTrue('🔴 登记收款只给老板', /isBoss && st\.due > 0/.test(ordJs), '顾客也能登记');
+    assertTrue('免收必须写原因', /免收要写原因/.test(ordJs), '免收没要原因');
+    assertTrue('实收≠应收必须写原因', /差额要写原因|和应收不一样/.test(ordJs), '差额没要原因');
+    assertTrue('尾款未结要标出来（不强制结清才能完成，但得看得见）',
+      /showUnsettled/.test(ordJs) && /尾款未结/.test(ordWxml), '未结不可见');
+
+    // --- 🔴 端上不许自己决定付多少 ---
+    assertTrue('🔴 付尾款不传金额（服务端算「还差多少」，传 1 分钱就能结掉 170 的尾款）',
+      /payBalance\(id\)/.test(ordJs), '端上传了金额');
+    const upSrc = rd77('cloudfunctions/updateBooking/index.js');
+    assertTrue('🔴 服务端付尾款金额取 st.due，不采信 event',
+      /const amount = st\.due/.test(upSrc), '服务端用了端上传的金额');
+    assertTrue('🔴 payments 落库用 _.set 整体替换（否则第二笔按下标覆盖第一笔）',
+      /dbPatch\.payments = _\.set/.test(upSrc), '数组会被合并');
+    assertTrue('🔴 settings 写操作仅店长',
+      /仅店长可改店铺设置/.test(rd77('cloudfunctions/settings/index.js')), '顾客能改收费规则');
+    assertTrue('settings 读是公开的（顾客下单要看该付多少）',
+      /if \(action === 'get'\)[\s\S]{0,400}isBoss/.test(rd77('cloudfunctions/settings/index.js')) === false, 'get 被鉴权挡住了');
+  }
+  console.log('');
+
+  // ===== 测试78: 顾客侧的免定金与加价（本轮补的四处真 bug）=====
+  console.log('\n测试78: 顾客侧免定金与加价');
+  {
+    const fs78 = require('fs');
+    const rd78 = (f) => fs78.readFileSync(__dirname + '/../' + f, 'utf8');
+    const bkJs = rd78('pages/booking/booking.js');
+    const bkWxml = rd78('pages/booking/booking.wxml');
+
+    // --- ① depositStatus 'none' 必须有文案（原来返回「未知」）---
+    assertEqual('🔴 免定金的定金状态文案（原来是「未知」，顾客会以为出错了）',
+      util.getDepositText('none'), '无需支付');
+    assertTrue('🔴 免定金用中性色不用「未支付」的警示红（它不是待办）',
+      util.getDepositColor('none') !== util.getDepositColor('unpaid'),
+      '和未支付同色：' + util.getDepositColor('none'));
+
+    // --- ② 免定金的单取消不该说「定金不退」（她没付过钱）---
+    const noneOrder = { depositStatus: 'none', date: '2099-01-01', startTime: '10:00', deposit: 0, totalAmount: 88 };
+    const tips = refund.buildCancelTips(noneOrder);
+    assertTrue('🔴 免定金取消文案不提「不退」', !/不退/.test(tips.content), tips.content);
+    assertTrue('免定金取消文案说明没交过定金', /没交定金/.test(tips.content), tips.content);
+    assertTrue('免定金取消不标危险色（没有钱会损失）', tips.danger === false, 'danger=' + tips.danger);
+    assertEqual('🔴 免定金的退款原因码单列，不混进 unpaid（后者暗示她还欠钱）',
+      refund.calcRefund(noneOrder).reason, 'no_deposit');
+    assertTrue('免定金的已取消单退款说明讲清楚为什么',
+      /没交定金/.test(util.getRefundDesc({ status: 'cancelled', depositStatus: 'none' })),
+      util.getRefundDesc({ status: 'cancelled', depositStatus: 'none' }));
+
+    // --- ③ 🔴 加价必须在下单前告诉顾客 ---
+    assertTrue('🔴 预约页显示时段加价（顾客在项目页看到 ¥88，付款时变 ¥108 而无提示 = 欺骗）',
+      /时段加价/.test(bkWxml) && /surcharge > 0/.test(bkWxml), '加价不可见');
+    assertTrue('有加价才显示应收合计行', /payableTotal/.test(bkWxml), '缺应收合计');
+    assertTrue('🔴 加价在选完时间后才算（加价由时段决定，选项目时还不知道约几点）',
+      /moneyForTime/.test(bkJs) && /applyPick[\s\S]{0,400}moneyForTime/.test(bkJs),
+      '没在选时间后重算');
+    assertTrue('换项目要把上次时段的加价清掉（否则显示的是上一个时段的）',
+      /surchargeNote: '',/.test(bkJs), '换项目没清');
+    assertTrue('时段规则拉取不阻塞首屏（规则拉不到不能让顾客约不了单）',
+      /loadTimeRules\(\)[\s\S]{0,200}catch/.test(bkJs), '没做兜底');
+
+    // --- ④ 🔴 免定金的单不许拉支付 ---
+    assertTrue('🔴 免定金不弹「支付定金锁定档期」（0 元订单真实微信支付会直接拒，'
+      + '点「放弃」还会把已经约上的单删掉）',
+      /noPrepay[\s\S]{0,200}showCancel: false|已约上/.test(bkJs), '还在无条件拉支付');
+    assertTrue('免定金下单后也要跳订单页（否则她不知道约上没有）',
+      /afterBooked/.test(bkJs), '缺跳转');
+    assertTrue('支付卡对免定金不说「支付定金」', /不用交定金/.test(bkWxml), '文案没分档');
+    assertTrue('🔴 三条提示对免定金另说（「已付金额不退」对没付钱的人没意义）',
+      /noPrepay[\s\S]{0,300}取消也不涉及退款/.test(bkWxml), '提示没分档');
   }
   console.log('');
 

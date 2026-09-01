@@ -2,6 +2,7 @@
 const mock = require('../../data/mock.js');
 const config = require('../../config.js');
 const util = require('../../utils/util.js');
+const amount = require('../../utils/amount.js');   // 定金上限跟涵涵配的走
 
 Page({
   data: {
@@ -12,6 +13,37 @@ Page({
     recommendArtists: [],
     deposit: config.deposit.amount,   // onLoad 里按该项目价格重算（低价全额预收）
     fullPrepay: false
+  },
+
+  /** 涵涵配的定金上限；她没配过就用 config 的默认值 */
+  depositCap() {
+    const basic = app.globalData.shopBasic;
+    const v = basic && Number(basic.depositAmount);
+    return (v > 0) ? v : config.deposit.amount;
+  },
+
+  /** 该项目的预收：min(上限, 项目价) —— 与 utils/amount.js 同口径 */
+  depositCapOf(price) {
+    const p = Number(price) || 0;
+    if (p <= 0) return 0;
+    return Math.min(this.depositCap(), p);
+  },
+
+  /**
+   * 定金上限可能被涵涵改过，进页面时拉一次。
+   * 🔴 不阻塞渲染：拉到了再刷那一个数字。规则拉不到不能让顾客看不了详情。
+   */
+  onShow() {
+    app.loadTimeRules()
+      .then(() => {
+        const svc = this.data.service;
+        if (!svc) return;
+        this.setData({
+          deposit: this.depositCapOf(svc.price),
+          fullPrepay: svc.price > 0 && svc.price <= this.depositCap()
+        });
+      })
+      .catch(() => {});
   },
 
   onLoad(options) {
@@ -31,9 +63,13 @@ Page({
     this.setData({
       service,
       offline,
-      // 低价项目收 ¥50 定金比项目还贵 → 全额预收（口径见 utils/util.js calcDeposit）
-      deposit: util.calcDeposit(service.price),
-      fullPrepay: util.isFullPrepay(service.price),
+      // 低价项目收定金比项目还贵 → 全额预收（口径见 utils/util.js calcDeposit）
+      // 🔴 定金上限取涵涵配的值，不是 config 里写死的 50 —— 她在收费设置里
+      //    改成 30 之后，详情页还显示 50 就是错的（2026-09-01 核对清单时发现）。
+      //    ⚠️ 这里只能显示**上限**：详情页还没选时间，时段定金算不出来。
+      //    真正收多少在预约页选完时间后才定（pages/booking moneyForTime）。
+      deposit: this.depositCapOf(service.price),
+      fullPrepay: service.price > 0 && service.price <= this.depositCap(),
       categoryName,
       durationText: mock.formatDuration(service.duration),
       recommendArtists: this.matchArtists(service, categoryName)

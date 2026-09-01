@@ -2332,9 +2332,16 @@ async function main() {
     const bkWxml = require('fs').readFileSync(__dirname + '/../pages/booking/booking.wxml', 'utf8');
     assertTrue('预约页文案区分全额预付', (bkWxml.match(/fullPrepay/g) || []).length >= 4,
       '全额预收时仍写「定金抵扣尾款」，顾客会以为到店还要付钱');
+    // 2026-09-01 判据更新：原来断言的是 `util.calcDeposit(service.price)`，
+    // 那个实现读 config 里写死的 ¥50。定金上限改成可配后，涵涵把它设成 30、
+    // 详情页还显示 50 就是错的。意图没变（按单项价格算预收），判据往前进了一步。
+    const detailSrc = require('fs').readFileSync(__dirname + '/../pages/detail/detail.js', 'utf8');
     assertTrue('详情页按单项算预收',
-      require('fs').readFileSync(__dirname + '/../pages/detail/detail.js', 'utf8')
-        .indexOf('util.calcDeposit(service.price)') >= 0, 'detail.js 仍写死定金上限');
+      /depositCapOf\(service\.price\)/.test(detailSrc), 'detail.js 没按单项算');
+    assertTrue('🔴 详情页的定金上限取涵涵配的值，不是 config 写死的 50',
+      /shopBasic[\s\S]{0,200}depositAmount/.test(detailSrc), '还在读 config 写死的上限');
+    assertTrue('详情页进页面时拉一次规则（上限可能被改过）',
+      /onShow\(\)[\s\S]{0,200}loadTimeRules/.test(detailSrc), '不会跟随配置变化');
     assertTrue('本地下单也按新口径',
       require('fs').readFileSync(__dirname + '/../app.js', 'utf8')
         .indexOf('util.calcDeposit(booking.amount)') >= 0, 'app.js 本地模式仍写死定金上限');

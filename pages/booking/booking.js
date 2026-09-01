@@ -10,6 +10,7 @@
 const mock = require('../../data/mock.js');
 const config = require('../../config.js');
 const util = require('../../utils/util.js');
+const amount = require('../../utils/amount.js');   // 时段加价与定金
 const app = getApp();
 
 // 三步：日期与档期网格同屏（选完日期直接在下方点时段，省一次「下一步」）
@@ -47,7 +48,14 @@ Page({
     totalAmount: 0,          // 订单金额 = 所选项目价格之和
     totalDuration: 0,        // 总时长（分钟）
     totalSlotCount: 0,       // 总占格数 = 各项目占格之和
-    balanceDue: 0,           // 尾款 = 订单金额 − 预收（PRD 5.4 定金抵扣）
+    balanceDue: 0,           // 尾款 = 应收合计 − 预收（PRD 5.4 定金抵扣）
+    // 时段规则算出来的（doc/金额与时段规则方案.md）。
+    // 🔴 加价取决于**选的时间**，所以这几个值必须在选完时间后才算得准，
+    //    选项目时算不出来（那时还不知道约几点）。
+    surcharge: 0,
+    surchargeNote: '',
+    payableTotal: 0,         // 应收合计 = 项目小计 + 时段加价
+    noPrepay: false,         // 这个时段免定金：不弹支付，直接约上
     fullPrepay: false,       // 金额 ≤ 定金上限 → 全额预收，文案改说「全额预付」
     // 化妆师
     // 注：全量化妆师名单不进 data —— 本页 wxml 渲染的是 pickerArtists（选人行），
@@ -84,6 +92,14 @@ Page({
    * 官方《合理使用 setData》§2 要求「对连续的 setData 调用尽可能的进行合并」。
    */
   onLoad(opts) {
+    // 拉时段规则。🔴 不阻塞首屏 —— 拉到之前按 config 的默认值显示（等于旧行为），
+    //    拉到后如果时间已选就重算一次。规则拉不到不能让顾客约不了单。
+    app.loadTimeRules()
+      .then(() => {
+        if (this.data.selectedTime) this.setData(this.moneyForTime(this.data.selectedTime));
+      })
+      .catch(() => {});
+
     const dates = util.getFutureDates(config.booking.futureDays);
     const first = dates[0] || {};
     const initial = {
@@ -196,7 +212,12 @@ Page({
       // 项目变了 → 占格数变了 → 已选时间与化妆师全部作废，必须重选
       selectedTime: '',
       endTime: '',
-      autoAssigned: false
+      autoAssigned: false,
+      // 时间作废了，时段相关的金额也一起清 —— 留着会显示上一次选的时段的加价
+      surcharge: 0,
+      surchargeNote: '',
+      payableTotal: totalAmount,
+      noPrepay: false
     };
   },
 
@@ -400,13 +421,37 @@ Page({
 
   applyPick(artistId, time, auto) {
     const slotCount = this.data.totalSlotCount || 1;
-    this.setData({
+    this.setData(Object.assign({
       selectedArtistId: artistId,
       selectedArtist: mock.getArtists().find(a => a.id === artistId) || null,
       selectedTime: time,
       endTime: mock.calcEndTime(time, slotCount),
       autoAssigned: !!auto
-    });
+    }, this.moneyForTime(time)));
+  },
+
+  /**
+   * 按选定时间重算金额。
+   *
+   * 🔴 必须在选完时间之后算：加价和定金都由时段决定（涵涵在收费设置里配的），
+   *    选项目那一步压根不知道要约几点。
+   * 🔴 这里算只为了**给顾客看**。真正落库的金额由 createBooking 服务端重算，
+   *    端上这份不作为依据（否则改端上参数就能免定金、免加价）。
+   */
+  moneyForTime(time) {
+    const rules = app.globalData.timeRules;
+    const basic = app.globalData.shopBasic;
+    const depFallback = (basic && Number(basic.depositAmount)) || config.deposit.amount;
+    const bill = amount.computeAmount(this.data.totalAmount, time, rules, depFallback);
+    return {
+      surcharge: bill.surcharge,
+      surchargeNote: bill.surchargeNote,
+      payableTotal: bill.total,
+      deposit: bill.prepaid,
+      balanceDue: bill.balanceDue,
+      fullPrepay: bill.fullPrepay,
+      noPrepay: bill.noPrepay
+    };
   },
 
   // ===== 步骤4：备注 =====
@@ -482,6 +527,27 @@ Page({
       util.hideLoading();
       this.invalidateOccupancy(date.date);   // 这天多了一单，缓存作废
 
+      // 🔴 免定金的时段（涵涵在收费设置里把那段定金设成 0）：**不拉支付**。
+      //    服务端已经把它建成「待确认」，这里再弹「支付定金锁定档期」会
+      //    ① 让她去支付一个 0 元订单（真实微信支付会直接拒）
+      //    ② 点「放弃」还会把单删掉 —— 而她明明已经约上了
+      if (saved.bill ? saved.bill.noPrepay : Number(saved.deposit) === 0) {
+        wx.showModal({
+          title: '已约上',
+          content: '这个时段不用交定金。\n'
+            + util.orderServicesText(saved) + ' · ' + saved.artistName + '\n'
+            + saved.dateLabel + ' ' + saved.startTime + '~' + saved.endTime
+            + '\n\n到店支付 ¥' + ((saved.bill && saved.bill.total) || saved.totalAmount)
+            + '。等店长确认后生效。',
+          showCancel: false,
+          confirmText: '知道了',
+          confirmColor: '#A2664A',
+          success: () => this.afterBooked(saved),
+          fail: () => this.afterBooked(saved)
+        });
+        return;
+      }
+
       // 弹起定金支付。
       // 🔴 口径（2026-08-28 用户拍板）：**必须交钱才能占用档期**——没有「稍后支付」，
       // 点「放弃」或支付失败一律立即删单释放档期，不给未付款的单留占位权。
@@ -517,6 +583,14 @@ Page({
     const tmpl = config.subscribeTmpl && config.subscribeTmpl.confirm;
     if (!tmpl || !wx.requestSubscribeMessage) return;
     wx.requestSubscribeMessage({ tmplIds: [tmpl], complete: () => {} });
+  },
+
+  /**
+   * 下单完成后跳订单页。免定金的单不经过支付，也要走这条路 ——
+   * 否则她点完「知道了」停在预约页，不知道自己到底约上没有。
+   */
+  afterBooked() {
+    this._timer = setTimeout(() => { wx.switchTab({ url: '/pages/orders/orders' }); }, 900);
   },
 
   doPay(order) {

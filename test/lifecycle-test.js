@@ -5702,6 +5702,57 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试78: 顾客侧的免定金与加价（本轮补的四处真 bug）=====
+  console.log('\n测试78: 顾客侧免定金与加价');
+  {
+    const fs78 = require('fs');
+    const rd78 = (f) => fs78.readFileSync(__dirname + '/../' + f, 'utf8');
+    const bkJs = rd78('pages/booking/booking.js');
+    const bkWxml = rd78('pages/booking/booking.wxml');
+
+    // --- ① depositStatus 'none' 必须有文案（原来返回「未知」）---
+    assertEqual('🔴 免定金的定金状态文案（原来是「未知」，顾客会以为出错了）',
+      util.getDepositText('none'), '无需支付');
+    assertTrue('🔴 免定金用中性色不用「未支付」的警示红（它不是待办）',
+      util.getDepositColor('none') !== util.getDepositColor('unpaid'),
+      '和未支付同色：' + util.getDepositColor('none'));
+
+    // --- ② 免定金的单取消不该说「定金不退」（她没付过钱）---
+    const noneOrder = { depositStatus: 'none', date: '2099-01-01', startTime: '10:00', deposit: 0, totalAmount: 88 };
+    const tips = refund.buildCancelTips(noneOrder);
+    assertTrue('🔴 免定金取消文案不提「不退」', !/不退/.test(tips.content), tips.content);
+    assertTrue('免定金取消文案说明没交过定金', /没交定金/.test(tips.content), tips.content);
+    assertTrue('免定金取消不标危险色（没有钱会损失）', tips.danger === false, 'danger=' + tips.danger);
+    assertEqual('🔴 免定金的退款原因码单列，不混进 unpaid（后者暗示她还欠钱）',
+      refund.calcRefund(noneOrder).reason, 'no_deposit');
+    assertTrue('免定金的已取消单退款说明讲清楚为什么',
+      /没交定金/.test(util.getRefundDesc({ status: 'cancelled', depositStatus: 'none' })),
+      util.getRefundDesc({ status: 'cancelled', depositStatus: 'none' }));
+
+    // --- ③ 🔴 加价必须在下单前告诉顾客 ---
+    assertTrue('🔴 预约页显示时段加价（顾客在项目页看到 ¥88，付款时变 ¥108 而无提示 = 欺骗）',
+      /时段加价/.test(bkWxml) && /surcharge > 0/.test(bkWxml), '加价不可见');
+    assertTrue('有加价才显示应收合计行', /payableTotal/.test(bkWxml), '缺应收合计');
+    assertTrue('🔴 加价在选完时间后才算（加价由时段决定，选项目时还不知道约几点）',
+      /moneyForTime/.test(bkJs) && /applyPick[\s\S]{0,400}moneyForTime/.test(bkJs),
+      '没在选时间后重算');
+    assertTrue('换项目要把上次时段的加价清掉（否则显示的是上一个时段的）',
+      /surchargeNote: '',/.test(bkJs), '换项目没清');
+    assertTrue('时段规则拉取不阻塞首屏（规则拉不到不能让顾客约不了单）',
+      /loadTimeRules\(\)[\s\S]{0,200}catch/.test(bkJs), '没做兜底');
+
+    // --- ④ 🔴 免定金的单不许拉支付 ---
+    assertTrue('🔴 免定金不弹「支付定金锁定档期」（0 元订单真实微信支付会直接拒，'
+      + '点「放弃」还会把已经约上的单删掉）',
+      /noPrepay[\s\S]{0,200}showCancel: false|已约上/.test(bkJs), '还在无条件拉支付');
+    assertTrue('免定金下单后也要跳订单页（否则她不知道约上没有）',
+      /afterBooked/.test(bkJs), '缺跳转');
+    assertTrue('支付卡对免定金不说「支付定金」', /不用交定金/.test(bkWxml), '文案没分档');
+    assertTrue('🔴 三条提示对免定金另说（「已付金额不退」对没付钱的人没意义）',
+      /noPrepay[\s\S]{0,300}取消也不涉及退款/.test(bkWxml), '提示没分档');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

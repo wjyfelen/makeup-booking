@@ -10,6 +10,15 @@
 
   <!-- ===== 列表态 ===== -->
   <block wx:if="{{mode === 'list'}}">
+    <!-- 首页排版：她在这里排项目顺序，顺手就能调两块的前后（用户 2026-09-02） -->
+    <view class="home-order">
+      <view class="home-order-main">
+        <view class="home-order-title">化妆师放在项目前面</view>
+        <view class="home-order-sub">顾客打开首页先看到化妆师，再往下是项目</view>
+      </view>
+      <switch checked="{{homeArtistsFirst}}" color="#A2664A" bindchange="onHomeOrderChange"></switch>
+    </view>
+    <view class="order-tip">下面用 ↑↓ 排项目顺序，顾客首页和服务页都按这个顺序出</view>
     <view class="list">
       <view class="row {{item.enabled === false ? 'row-off' : ''}}" wx:for="{{list}}" wx:key="serviceId">
         <image class="row-photo" src="{{item.photo}}" mode="aspectFill"></image>
@@ -22,6 +31,11 @@
           <view class="row-desc">{{item.desc}}</view>
         </view>
         <view class="row-ops">
+          <!-- 上下移调顾客那边的展示顺序（用户 2026-09-02） -->
+          <view class="op-move">
+            <view class="op-arrow" data-id="{{item.serviceId}}" data-dir="up" bindtap="onMove">↑</view>
+            <view class="op-arrow" data-id="{{item.serviceId}}" data-dir="down" bindtap="onMove">↓</view>
+          </view>
           <view class="op-btn" data-id="{{item.serviceId}}" bindtap="onEditTap">编辑</view>
           <view class="op-btn op-danger" data-id="{{item.serviceId}}" bindtap="onToggleEnabled">
             {{item.enabled === false ? '上架' : '下架'}}

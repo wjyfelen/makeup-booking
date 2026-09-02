@@ -3,6 +3,7 @@
 //   { action: 'get' }              任何人：读规则（顾客下单要看加价和该付多少）
 //   { action: 'save', rules }      仅店长：存时段规则
 //   { action: 'saveBasic', basic }  仅店长：定金上限、取消截止小时
+//   { action: 'saveHome', sections } 仅店长：首页模块顺序（化妆师 / 项目 谁在上面）
 //
 // 🔴 读是公开的、写只有店长。规则决定收多少钱，顾客能改就等于自己定价。
 //
@@ -17,6 +18,13 @@ const CANCEL_HOURS_DEFAULT = 2    // 与 config.js deposit.cancelDeadlineHours �
 
 const RULES_ID = 'timeRules'
 const BASIC_ID = 'basic'
+const HOME_ID = 'homeLayout'
+
+// 首页可排的模块。🔴 白名单写死在服务端 —— 端上传个不认识的 key 进来，
+// 首页会渲染出一块空白，而且没人知道为什么（用户 2026-09-02 要的是
+// 「把化妆师提到项目上面」，两块的顺序可换，不是任意模块任意排）
+const HOME_SECTIONS = ['services', 'artists']
+const HOME_DEFAULT = ['services', 'artists']   // 现状：项目在上、化妆师在下
 
 /** 角色判定：与 cloudfunctions/staff 同口径（业务字段 openid 优先，兼容历史 _openid） */
 async function isBoss (openid) {
@@ -37,6 +45,23 @@ function toMinutes (hhmm) {
 function toHHMM (mins) {
   const h = Math.floor(mins / 60); const m = mins % 60
   return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m
+}
+
+/**
+ * 归一化首页模块顺序。
+ * 🔴 缺的补回来、不认识的丢掉 —— 存量数据只有两块，以后加了第三块模块时，
+ *    老配置里没有它，不补的话新模块在涵涵改过顺序的店里永远不显示。
+ */
+function normalizeHome (raw) {
+  const out = []
+  if (Array.isArray(raw)) {
+    for (const k of raw) {
+      const key = String(k || '')
+      if (HOME_SECTIONS.indexOf(key) >= 0 && out.indexOf(key) < 0) out.push(key)
+    }
+  }
+  for (const k of HOME_DEFAULT) if (out.indexOf(k) < 0) out.push(k)
+  return out
 }
 
 const defaultRules = () => ({ breakpoints: [], segments: [{ deposit: DEPOSIT_DEFAULT, surcharge: 0 }] })
@@ -119,6 +144,7 @@ exports.main = async (event) => {
     // 公开：顾客下单要看这段时间加不加价、该付多少
     const r = await readDoc(RULES_ID)
     const b = await readDoc(BASIC_ID)
+    const h = await readDoc(HOME_ID)
     const norm = r ? normalizeRules(r) : { ok: false }
     return {
       code: 0,
@@ -128,7 +154,10 @@ exports.main = async (event) => {
       basic: {
         depositAmount: (b && Number(b.depositAmount) > 0) ? Number(b.depositAmount) : DEPOSIT_DEFAULT,
         cancelDeadlineHours: (b && Number(b.cancelDeadlineHours) >= 0) ? Number(b.cancelDeadlineHours) : CANCEL_HOURS_DEFAULT
-      }
+      },
+      // 首页模块顺序。配坏了退默认 —— 顺序错了顶多不好看，
+      // 但少一块 / 多一块空白会让顾客以为页面挂了
+      home: normalizeHome(h && h.sections)
     }
   }
 
@@ -158,6 +187,19 @@ exports.main = async (event) => {
     }
     await writeDoc(BASIC_ID, data)
     return { code: 0, basic: { depositAmount: data.depositAmount, cancelDeadlineHours: data.cancelDeadlineHours } }
+  }
+
+  if (action === 'saveHome') {
+    const sections = normalizeHome(event.sections)
+    // normalizeHome 会把不认识的丢掉、缺的补回来，所以这里不会存出坏数据。
+    // 但要挡住「传了个完全无效的数组」——那说明端上有 bug，别静默存成默认值
+    if (!Array.isArray(event.sections) || event.sections.length === 0) {
+      return { code: -1, msg: '首页模块顺序不能为空' }
+    }
+    await writeDoc(HOME_ID, {
+      sections: sections, updatedBy: OPENID, updatedAt: new Date().toISOString()
+    })
+    return { code: 0, home: sections }
   }
 
   return { code: -1, msg: '未知操作：' + action }

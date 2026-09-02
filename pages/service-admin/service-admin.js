@@ -37,13 +37,23 @@ Page({
     editable: true,
     needSeed: false,
     newContent: '',
-    newNotice: ''
+    newNotice: '',
+    // 首页排版：化妆师放在项目前面吗（用户 2026-09-02）
+    homeArtistsFirst: false,
+    savingHome: false
   },
 
   onShow() {
     // 分类是固定的 6 类（0=全部不算真分类）
     const cats = mock.categories.filter(c => c.id !== 0);
     this.setData({ editable: config.dataMode === 'cloud', categories: cats });
+    // 首页排版开关的当前值
+    app.loadTimeRules()
+      .then(() => {
+        const secs = app.globalData.homeSections || [];
+        this.setData({ homeArtistsFirst: secs.indexOf('artists') === 0 });
+      })
+      .catch(() => {});
     return this.refreshList();
   },
 
@@ -69,6 +79,48 @@ Page({
    *    化妆师管理列表的头像踩过一模一样的坑，这里是第二次 —— 云函数返回的记录
    *    一律要在页面侧补一层回退，别指望它跟端上的归一化结果同形状。
    */
+  /**
+   * 调项目展示顺序（用户 2026-09-02：「涵涵可以编辑项目的展示顺序」）。
+   *
+   * 🔴 传**全量** id 数组，不是「把这两个换一下」：云函数按数组顺序写 sort=1..n，
+   *    只传一部分会让没列出来的项目留着旧 sort 和新写的撞号，
+   *    最终顺序取决于并列时谁在前 —— 那是没定义的行为
+   *    （cloudfunctions/services reorder 里也拦了这一条）。
+   *
+   * ⚠️ 传的是**列表当前的视觉顺序**（sortForBoss 把已下架的排在后面）。
+   *    所以下架项目的 sort 也会被一起重写到后面 —— 这是想要的：
+   *    重新上架时它排在末尾，而不是突然插回中间。
+   */
+  onMove(e) {
+    const id = Number(e.currentTarget.dataset.id);
+    const dir = e.currentTarget.dataset.dir;
+    const ids = this.data.list.map(x => Number(x.serviceId || x.id));
+    const i = ids.indexOf(id);
+    const j = dir === 'up' ? i - 1 : i + 1;
+    if (i < 0 || j < 0 || j >= ids.length) return Promise.resolve();   // 已在两端，不发请求
+    ids[i] = ids[j];
+    ids[j] = id;
+    return app.reorderServices(ids)
+      .then(() => this.refreshList())
+      .catch((err) => util.showToast('调整顺序失败：' + ((err && err.message) || '请重试')));
+  },
+
+  /** 首页排版：化妆师和项目谁在上面 */
+  onHomeOrderChange(e) {
+    if (this.data.savingHome) return Promise.resolve();
+    const artistsFirst = !!e.detail.value;
+    const sections = artistsFirst ? ['artists', 'services'] : ['services', 'artists'];
+    this.setData({ homeArtistsFirst: artistsFirst, savingHome: true });
+    return app.saveHomeSections(sections)
+      .then(() => util.showToast(artistsFirst ? '化妆师已放到前面' : '项目已放到前面', 'success'))
+      .catch((err) => {
+        // 存失败要把开关拨回去 —— 停在新位置会让她以为已经改了
+        this.setData({ homeArtistsFirst: !artistsFirst });
+        util.showToast((err && err.message) || '保存失败');
+      })
+      .then(() => this.setData({ savingHome: false }));
+  },
+
   sortForBoss(rows) {
     return rows.slice()
       .map((s) => {

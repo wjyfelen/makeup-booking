@@ -5760,6 +5760,65 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试79: 首页不截断 + 项目顺序 + 模块顺序（用户 2026-09-02）=====
+  console.log('\n测试79: 首页排版与项目顺序');
+  {
+    const fs79 = require('fs');
+    const rd79 = (f) => fs79.readFileSync(__dirname + '/../' + f, 'utf8');
+    const idxJs = rd79('pages/index/index.js');
+    const idxWxml = rd79('pages/index/index.wxml');
+    const saJs = rd79('pages/service-admin/service-admin.js');
+    const saWxml = rd79('pages/service-admin/service-admin.wxml');
+    const svcCf = rd79('cloudfunctions/services/index.js');
+    const setCf = rd79('cloudfunctions/settings/index.js');
+
+    // --- ① 首页项目不许再截断 ---
+    // 🔴 查「代码里还有没有」必须先剥注释。09-01 已经因为这个自己判红过一次
+    //    （扫全文查一句要删的文案，把「为什么删掉它」的注释算成了命中），
+    //    这是第二次 —— 所以下面统一用剥过注释的源码。
+    const stripJs = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    const idxJsCode = stripJs(idxJs);
+    assertTrue('🔴 首页不再只出 4 个项目（原来 hot.slice(0, 4)，顾客翻不到第 5 个，'
+      + '涵涵调了顺序也看不出效果）',
+      !/slice\(0,\s*4\)/.test(idxJsCode), '还在截断');
+    assertTrue('首页列全部上架项目', /filter\(s => s\.hot\)\.concat/.test(idxJsCode), '没列全');
+    assertTrue('标题不再叫「热门服务」（现在是全部项目，还叫热门会让人以为只挑了几个）',
+      !/热门服务/.test(idxWxml.replace(/<!--[\s\S]*?-->/g, '')), '标题还是热门服务');
+
+    // --- ② 项目顺序可编辑 ---
+    assertTrue('服务管理有上下移', /onMove/.test(saJs) && /onMove/.test(saWxml), '缺上下移');
+    assertTrue('云函数有 reorder', /action === 'reorder'/.test(svcCf), '缺 reorder');
+    assertTrue('🔴 reorder 要求全量（只排一部分会和旧 sort 撞号，顺序变成未定义行为）',
+      /排序需要包含全部项目/.test(svcCf), '没拦部分排序');
+    assertTrue('reorder 查重复 id', /排序里有重复的项目/.test(svcCf), '没查重');
+    assertTrue('reorder 先整体校验再写（写一半会留下半套顺序）',
+      /先整体校验再写/.test(svcCf), '缺校验顺序');
+    assertTrue('reorder 仅店长（顾客能排序等于自己决定首页看到什么）',
+      /仅店长可管理项目[\s\S]*action === 'reorder'/.test(svcCf), 'reorder 在鉴权之前');
+    assertTrue('两端不发请求（已在第一个还点↑）',
+      /已在两端，不发请求/.test(saJs), '会发无效请求');
+
+    // --- ③ 首页模块顺序 ---
+    assertTrue('🔴 首页两块按配置循环渲染，不是写死顺序',
+      /wx:for="\{\{homeSections\}\}"/.test(idxWxml), '还是写死的');
+    assertTrue('循环里按 key 分派', /sec === 'services'/.test(idxWxml) && /sec === 'artists'/.test(idxWxml), '缺分派');
+    assertTrue('服务管理有排版开关', /onHomeOrderChange/.test(saJs) && /onHomeOrderChange/.test(saWxml), '缺开关');
+    assertTrue('🔴 服务端有模块白名单（端上传不认识的 key 会渲染出空白块，'
+      + '而且没人知道为什么）',
+      /HOME_SECTIONS = \['services', 'artists'\]/.test(setCf), '缺白名单');
+    assertTrue('🔴 归一化会补回缺的模块（以后加第三块时，老配置里没有它，'
+      + '不补的话新模块在改过顺序的店里永远不显示）',
+      /for \(const k of HOME_DEFAULT\) if \(out\.indexOf\(k\) < 0\) out\.push\(k\)/.test(setCf),
+      '不补缺失模块');
+    assertTrue('saveHome 仅店长',
+      /仅店长可改店铺设置[\s\S]*action === 'saveHome'/.test(setCf), 'saveHome 在鉴权之前');
+    assertTrue('存失败要把开关拨回去（停在新位置会让她以为改成了）',
+      /存失败要把开关拨回去/.test(saJs), '失败不回滚 UI');
+    assertTrue('首页拉配置失败不影响渲染（拉不到用现状，不能让首页开不出来）',
+      /loadTimeRules\(\)\.catch\(\(\) => \{\}\)/.test(idxJs), '没兜底');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

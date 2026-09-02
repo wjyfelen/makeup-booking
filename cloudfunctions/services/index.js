@@ -235,5 +235,36 @@ exports.main = async (event) => {
     return { code: 0, enabled: event.enabled === true }
   }
 
+  if (action === 'reorder') {
+    // 涵涵调项目在顾客那边的展示顺序（用户 2026-09-02）。
+    // 🔴 与 cloudfunctions/artists 的 reorder 同口径 —— 那边的判据全部适用，
+    //    改一处要想到另一处（两边都是「全量排序 + 先校验再写」）。
+    const order = event.order
+    if (!Array.isArray(order) || order.length === 0) return { code: -1, msg: '排序参数非法' }
+    const ids = order.map(Number)
+    if (ids.some(id => !Number.isInteger(id) || id <= 0)) return { code: -1, msg: '排序参数非法' }
+    if (new Set(ids).size !== ids.length) return { code: -1, msg: '排序里有重复的项目' }
+
+    const rows = await fetchAll()
+    const byId = {}
+    rows.forEach(d => { byId[d.serviceId] = d })
+    // 先整体校验再写：写一半失败会留下半套顺序，比一条都不写更难排查
+    for (const id of ids) if (!byId[id]) return { code: -1, msg: '项目不存在：' + id }
+    // 必须给全量排序。只排一部分的话，没列出来的项目还留着旧 sort，会和新写入的
+    // 1..n 撞号，最终顺序取决于并列时谁在前 —— 那是没定义的行为。
+    // 管理页本来就是拿整个列表调的（onMove 传全量 ids）。
+    if (ids.length !== rows.length) {
+      return { code: -1, msg: '排序需要包含全部项目（' + rows.length + ' 个）' }
+    }
+
+    const now = new Date().toISOString()
+    for (let i = 0; i < ids.length; i++) {
+      await db.collection('services').doc(byId[ids[i]]._id).update({ data: {
+        sort: i + 1, updatedAt: now, updatedBy: OPENID
+      } })
+    }
+    return { code: 0, reordered: ids.length }
+  }
+
   return { code: -1, msg: '未知操作：' + action }
 }

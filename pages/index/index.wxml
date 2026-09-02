@@ -35,45 +35,58 @@
     <view class="main-cta" hover-class="press" hover-stay-time="80" bindtap="goBooking">立即预约</view>
   </view>
 
-  <!-- ===== 热门服务推荐（4 个，含价格/销量/标签）===== -->
-  <view class="section">
-    <view class="section-header">
-      <text class="section-title">热门服务</text>
-      <text class="section-more" bindtap="viewAllServices">查看全部 ›</text>
-    </view>
-    <view class="hot-grid">
-      <view class="hot-card" hover-class="press" hover-stay-time="80" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="onServiceTap">
-        <image wx:if="{{item.photo}}" class="hot-photo" src="{{item.photo}}" mode="aspectFill" />
-        <view wx:else class="hot-icon"><image wx:if="{{item.imageIcon}}" class="hot-icon-img" src="{{item.imageIcon}}" mode="aspectFit" /><text wx:else>{{item.image}}</text></view>
-        <view class="hot-tags" wx:if="{{item.tags.length > 0}}">
-          <text class="hot-tag" wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
-        </view>
-        <view class="hot-name">{{item.name}}</view>
-        <view class="hot-price">¥{{item.price}}</view>
-        <view class="hot-meta">{{item.sales}} 人约过 · {{item.rating}} 分</view>
-      </view>
-    </view>
-  </view>
+  <!-- ===== 两块可换顺序（用户 2026-09-02：「可以把首页的化妆师提到项目上面」）=====
+       🔴 微信 WXML 没有动态组件，所以按配置数组循环、块内用 wx:if 分派。
+          顺序由 homeSections 决定，改那个数组就换了版面。
+          服务端有白名单（cloudfunctions/settings HOME_SECTIONS），
+          传进来不认识的 key 会被丢掉，不会渲染出空白块。 -->
+  <block wx:for="{{homeSections}}" wx:for-item="sec" wx:key="*this">
 
-  <!-- ===== 化妆师推荐（横向滚动，含「店长」标识）===== -->
-  <view class="section">
-    <view class="section-header">
-      <text class="section-title">推荐化妆师</text>
-      <text class="section-more" bindtap="viewAllArtists">查看全部 ›</text>
-    </view>
-    <scroll-view scroll-x class="artist-scroll" enhanced show-scrollbar="{{false}}">
-      <view class="artist-scroll-item" wx:for="{{featuredArtists}}" wx:key="id">
-        <view class="mini-artist-card" hover-class="press" hover-stay-time="80" data-id="{{item.id}}" bindtap="onArtistBook">
-          <image wx:if="{{item.avatarImage}}" class="mini-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
-          <view wx:else class="mini-avatar" style="background:{{item.avatarColor}}">{{item.avatar}}</view>
-          <view class="mini-boss-tag" wx:if="{{item.isBoss}}">店长</view>
-          <text class="mini-name">{{item.name}}</text>
-          <text class="mini-title">{{item.title}}</text>
-          <text class="mini-rating">{{item.rating}} 分</text>
+    <block wx:if="{{sec === 'services'}}">
+    <view class="section">
+      <view class="section-header">
+        <!-- 不再叫「热门服务」：现在是全部上架项目、按涵涵排的顺序出，
+             还叫「热门」会让人以为只挑了几个（用户 2026-09-02 要「一直往下滑」）-->
+        <text class="section-title">全部项目</text>
+        <text class="section-more" bindtap="viewAllServices">按分类看 ›</text>
+      </view>
+      <view class="hot-grid">
+        <view class="hot-card" hover-class="press" hover-stay-time="80" wx:for="{{hotServices}}" wx:key="id" data-id="{{item.id}}" bindtap="onServiceTap">
+          <image wx:if="{{item.photo}}" class="hot-photo" src="{{item.photo}}" mode="aspectFill" />
+          <view wx:else class="hot-icon"><image wx:if="{{item.imageIcon}}" class="hot-icon-img" src="{{item.imageIcon}}" mode="aspectFit" /><text wx:else>{{item.image}}</text></view>
+          <view class="hot-tags" wx:if="{{item.tags.length > 0}}">
+            <text class="hot-tag" wx:for="{{item.tags}}" wx:for-item="tag" wx:key="*this">{{tag}}</text>
+          </view>
+          <view class="hot-name">{{item.name}}</view>
+          <view class="hot-price">¥{{item.price}}</view>
+          <view class="hot-meta">{{item.sales}} 人约过 · {{item.rating}} 分</view>
         </view>
       </view>
-    </scroll-view>
-  </view>
+    </view>
+    </block>
+
+    <block wx:if="{{sec === 'artists'}}">
+    <view class="section">
+      <view class="section-header">
+        <text class="section-title">推荐化妆师</text>
+        <text class="section-more" bindtap="viewAllArtists">查看全部 ›</text>
+      </view>
+      <scroll-view scroll-x class="artist-scroll" enhanced show-scrollbar="{{false}}">
+        <view class="artist-scroll-item" wx:for="{{featuredArtists}}" wx:key="id">
+          <view class="mini-artist-card" hover-class="press" hover-stay-time="80" data-id="{{item.id}}" bindtap="onArtistBook">
+            <image wx:if="{{item.avatarImage}}" class="mini-avatar" src="{{item.avatarImage}}" mode="aspectFill" />
+            <view wx:else class="mini-avatar" style="background:{{item.avatarColor}}">{{item.avatar}}</view>
+            <view class="mini-boss-tag" wx:if="{{item.isBoss}}">店长</view>
+            <text class="mini-name">{{item.name}}</text>
+            <text class="mini-title">{{item.title}}</text>
+            <text class="mini-rating">{{item.rating}} 分</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+    </block>
+
+  </block>
 
   <view style="height: 40rpx;"></view>
 </view>

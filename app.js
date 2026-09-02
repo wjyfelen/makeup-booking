@@ -23,6 +23,7 @@ App({
     artistId: 0,
     timeRules: null,      // 时段规则（加价 + 定金），null = 还没拉过
     shopBasic: null,      // 定金上限 / 取消截止小时
+    homeSections: ['services', 'artists'],   // 首页模块顺序（涵涵可调）
     pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
@@ -417,11 +418,15 @@ App({
         .then((r) => {
           this.globalData.timeRules = r.rules;
           this.globalData.shopBasic = r.basic;
+          // 首页模块顺序和收费规则同一个云函数取回来，省一次调用
+          if (r.home && r.home.length) this.globalData.homeSections = r.home;
           return r;
         });
     }
     const local = wx.getStorageSync('timeRules') || amount.defaultRules(config.deposit.amount);
     this.globalData.timeRules = local;
+    const localHome = wx.getStorageSync('homeSections');
+    if (Array.isArray(localHome) && localHome.length) this.globalData.homeSections = localHome;
     return Promise.resolve({
       rules: local,
       basic: { depositAmount: config.deposit.amount, cancelDeadlineHours: config.deposit.cancelDeadlineHours }
@@ -439,6 +444,35 @@ App({
     wx.setStorageSync('timeRules', norm.rules);
     this.globalData.timeRules = norm.rules;
     return Promise.resolve(norm.rules);
+  },
+
+  /**
+   * 存首页模块顺序（仅老板）。用户 2026-09-02：「可以把首页的化妆师提到项目上面」。
+   * 🔴 服务端有白名单，端上传不认识的 key 会被丢掉 —— 首页渲染不出空白块。
+   */
+  saveHomeSections(sections) {
+    if (!Array.isArray(sections) || sections.length === 0) {
+      return Promise.reject(new Error('首页模块顺序不能为空'));
+    }
+    if (this.isCloudData()) {
+      return this.callData('settings', { action: 'saveHome', sections: sections })
+        .then((r) => { this.globalData.homeSections = r.home; return r.home; });
+    }
+    wx.setStorageSync('homeSections', sections);
+    this.globalData.homeSections = sections;
+    return Promise.resolve(sections);
+  },
+
+  /** 调项目展示顺序（仅老板）。order = 全量 serviceId 数组 */
+  reorderServices(order) {
+    if (this.isCloudData()) {
+      return this.callData('services', { action: 'reorder', order: order })
+        .then(() => this.loadServices(true));
+    }
+    // 本地演示模式：写进 storage 的顺序表，mock 读它排序
+    wx.setStorageSync('serviceOrder', order);
+    mock.resetServiceCache && mock.resetServiceCache();
+    return Promise.resolve(order);
   },
 
   /** 存定金上限与取消截止（仅老板） */

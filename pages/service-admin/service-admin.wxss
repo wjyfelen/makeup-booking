@@ -60,3 +60,20 @@
 .btn-ghost { background: #F1EADF; color: #2B2724; margin-right: 20rpx; }
 .btn-primary { background: #A2664A; color: #fff; }
 .btn-disabled { opacity: .6; }
+
+/* 上下移箭头（与 pages/artist-admin 同款，两处都是排展示顺序） */
+.op-move { display: flex; flex-direction: column; margin-right: 12rpx; }
+.op-arrow {
+  font-size: 26rpx; color: #A89C8D; line-height: 1.2;
+  padding: 4rpx 10rpx; background: #F7F2EB; border-radius: 8rpx; margin: 2rpx 0;
+}
+
+/* 首页排版开关 */
+.home-order {
+  display: flex; align-items: center; justify-content: space-between;
+  background: #FFF; border-radius: 16rpx; padding: 22rpx 24rpx; margin-bottom: 16rpx;
+}
+.home-order-main { flex: 1; min-width: 0; margin-right: 16rpx; }
+.home-order-title { font-size: 28rpx; font-weight: 600; color: #2B2724; }
+.home-order-sub { font-size: 22rpx; color: #8C8378; margin-top: 4rpx; line-height: 1.5; }
+.order-tip { font-size: 22rpx; color: #8C8378; padding: 0 8rpx 16rpx; line-height: 1.6; }

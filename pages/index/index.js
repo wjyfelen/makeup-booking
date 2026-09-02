@@ -9,6 +9,8 @@ Page({
     banners: [],
     categories: [],
     hotServices: [],
+    // 首页模块顺序。WXML 按它循环渲染，所以改这个数组就换了版面顺序
+    homeSections: ['services', 'artists'],
     featuredArtists: []
   },
 
@@ -29,7 +31,9 @@ Page({
     //    用非强制版：已经拉到过就直接返回，不会每次进页面都打云函数。
     Promise.all([
       app.loadArtists().catch(() => {}),
-      app.loadServices().catch(() => {})
+      app.loadServices().catch(() => {}),
+      // 首页模块顺序也一起拉。拉不到就用现状（项目在上），不能让首页开不出来
+      app.loadTimeRules().catch(() => {})
     ]).then(() => this.loadData());
   },
 
@@ -40,16 +44,18 @@ Page({
     const artists = mock.getArtists();
     const categories = mock.getActiveCategories();
     const services = mock.getServices();
-    // 热门服务：hot=true 的优先，不足 4 个补满
-    const hot = services.filter(s => s.hot);
-    let list = hot.slice(0, 4);
-    if (list.length < 4) {
-      const rest = services.filter(s => !s.hot);
-      list = list.concat(rest.slice(0, 4 - list.length));
-    }
+    // 🔴 全部上架项目都列出来，不截断（用户 2026-09-02：「项目需要一直可以往下滑」）。
+    //    原来是 hot.slice(0, 4) —— 只出 4 个，涵涵调了项目顺序也看不出效果，
+    //    而且顾客在首页翻不到第 5 个项目。
+    // 顺序：hot 的排前面，其余按涵涵在服务管理里排的 sort 走
+    //    （mock.getServices() 已按 sort 排好，见 data/mock.js:377）
+    const list = services.filter(s => s.hot).concat(services.filter(s => !s.hot));
     this.setData({
       banners,
       categories,
+      // 首页模块顺序（化妆师 / 项目 谁在上面）。取涵涵配的，她没配过就是现状
+      homeSections: (app.globalData.homeSections && app.globalData.homeSections.length)
+        ? app.globalData.homeSections : ['services', 'artists'],
       hotServices: list.map(s => ({
         id: s.id, name: s.name, price: s.price, sales: s.sales, tags: s.tags, image: s.image, photo: s.photo,
         durationText: mock.formatDuration(s.duration), rating: s.rating

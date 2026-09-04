@@ -126,6 +126,26 @@ function assertEqual(name, actual, expected) {
   assertTrue(name, actual === expected, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
 }
 
+/**
+ * 🔴 读源码做「代码里还有没有 X」这类断言时，一律用这个读，不要用 fs 直接读。
+ *
+ * 因为注释里往往正好写着 X ——「原来是 hot.slice(0, 4)」「不用 getPhoneNumber，
+ * 那个要企业主体」——这些是**解释为什么改**的说明，不是代码。
+ * 直接扫全文会把它们算成命中，于是断言自己判自己红。
+ *
+ * 已经犯过三次（2026-09-01 WXML 注释 / 09-02 JS 注释 / 09-04 又一次），
+ * 所以做成工具而不是靠每次记得剥。
+ *
+ * @param {string} f 相对仓库根的路径
+ * @returns {string} 剥掉注释的源码（JS 的 // 与 块注释、WXML 的 <!-- -->）
+ */
+function readCode(f) {
+  return require('fs').readFileSync(__dirname + '/../' + f, 'utf8')
+    .replace(/<!--[\s\S]*?-->/g, '')      // WXML 注释
+    .replace(/\/\*[\s\S]*?\*\//g, '')    // JS 块注释
+    .replace(/^\s*\/\/.*$/gm, '');       // JS 行注释（整行的；行尾的留着，够用）
+}
+
 // 构造下单数据（单选服务）
 function makeBooking(overrides) {
   return Object.assign({
@@ -5773,11 +5793,8 @@ async function main() {
     const setCf = rd79('cloudfunctions/settings/index.js');
 
     // --- ① 首页项目不许再截断 ---
-    // 🔴 查「代码里还有没有」必须先剥注释。09-01 已经因为这个自己判红过一次
-    //    （扫全文查一句要删的文案，把「为什么删掉它」的注释算成了命中），
-    //    这是第二次 —— 所以下面统一用剥过注释的源码。
-    const stripJs = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    const idxJsCode = stripJs(idxJs);
+    // 🔴 查「代码里还有没有」必须先剥注释 —— 用顶部的 readCode
+    const idxJsCode = readCode('pages/index/index.js');
     assertTrue('🔴 首页不再只出 4 个项目（原来 hot.slice(0, 4)，顾客翻不到第 5 个，'
       + '涵涵调了顺序也看不出效果）',
       !/slice\(0,\s*4\)/.test(idxJsCode), '还在截断');
@@ -5816,6 +5833,68 @@ async function main() {
       /存失败要把开关拨回去/.test(saJs), '失败不回滚 UI');
     assertTrue('首页拉配置失败不影响渲染（拉不到用现状，不能让首页开不出来）',
       /loadTimeRules\(\)\.catch\(\(\) => \{\}\)/.test(idxJs), '没兜底');
+  }
+  console.log('');
+
+  // ===== 测试80: 顾客手机号（用户 2026-09-04）=====
+  console.log('\n测试80: 顾客手机号');
+  {
+    const fs80 = require('fs');
+    const rd80 = (f) => fs80.readFileSync(__dirname + '/../' + f, 'utf8');
+    // 🔴 一律用 readCode（剥注释）——注释里常写着要查的那个词，见其定义处
+    const bkJs = readCode('pages/booking/booking.js');
+    const bkWxml = readCode('pages/booking/booking.wxml');
+    const ordJs = readCode('pages/orders/orders.js');
+    const ordWxml = readCode('pages/orders/orders.wxml');
+    const appSrc = readCode('app.js');
+    const cbSrc = readCode('cloudfunctions/createBooking/index.js');
+
+    // --- 🔴 本轮抓出的真 bug：端上 → 云函数漏传字段 ---
+    // 08-30 做的「订单认人」在云模式下从来没生效：customerName 没往上传，
+    // 老板看到的全是「顾客 xxxxxx」。当时只测了云函数本身，没测这一段链路。
+    assertTrue('🔴 saveBooking 云端分支要传 customerName（漏了它，「订单认人」在云模式下等于没做）',
+      /customerName: booking\.customerName/.test(appSrc), 'app.js 又漏传了');
+    assertTrue('🔴 saveBooking 云端分支要传 customerPhone',
+      /customerPhone: booking\.customerPhone/.test(appSrc), 'app.js 漏传手机号');
+    // 机械化判据：预约页收集的每个顾客字段，都必须出现在云端分支的入参里
+    ['customerName', 'customerPhone', 'remark'].forEach((f) => {
+      assertTrue('云端分支传了 ' + f + '（端上收了不传 = 白收）',
+        new RegExp(f + ':\\s*booking\\.' + f).test(appSrc), f + ' 没传给云函数');
+    });
+
+    // --- 输入与校验 ---
+    assertTrue('预约页有手机号输入', /customerPhone/.test(bkWxml), '缺输入框');
+    assertTrue('🔴 手输不用 open-type="getPhoneNumber"（那个要企业主体，涵涵是个人号）',
+      !/getPhoneNumber/.test(bkWxml), '用了个人号调不出来的接口');
+    assertTrue('只留数字（顾客常粘进带空格或 +86 的串）',
+      /replace\(\/\\D\/g, ''\)/.test(bkJs), '没清非数字');
+    // 判据看**代码行为**，不是去注释里找「选填」两个字（剥注释后找不到，
+    // 而且注释写什么都不代表代码是什么）：空手机号不许进任何 return 分支。
+    assertTrue('🔴 选填 —— 不能因为没填手机号就把生意拦下来（与称呼同口径）',
+      /if \(cphone && !\//.test(bkJs), '空号也走了校验分支 = 变成必填');
+    assertTrue('🔴 但填了就必须有效：存个错号比不存更坏（涵涵以为能联系上，'
+      + '真要改时间时才发现打不通）',
+      /1\[3-9\]/.test(bkJs) && /手机号填错了/.test(bkJs), '没校验格式');
+    assertTrue('校验不通过要跳回填写那一步（不然她不知道要改哪里）',
+      /phoneInvalid: true, step: 3/.test(bkJs), '没跳回去');
+    assertTrue('回头客免填', /setStorageSync\('customerPhone'/.test(bkJs), '不记住');
+    assertTrue('输入过程中不早报红（填够 11 位才提示）',
+      /v\.length === 11/.test(bkJs), '一输第一个数字就报错');
+
+    // --- 服务端也要校验，端上的校验不算数 ---
+    assertTrue('🔴 云函数自己校验手机号格式（端上绕过就存进脏号）',
+      /1\[3-9\]/.test(cbSrc), '云函数没校验');
+
+    // --- 显示与拨号 ---
+    assertTrue('订单卡显示手机号', /customerPhone/.test(ordWxml), '不显示');
+    assertTrue('有一键拨号', /onCallCustomer/.test(ordJs) && /makePhoneCall/.test(ordJs), '缺拨号');
+    assertTrue('🔴 拨号按钮用 catchtap 不用 bindtap（bindtap 会冒泡到卡片，'
+      + '点「打电话」同时触发卡片的点击）',
+      /catchtap="onCallCustomer"/.test(ordWxml), '会误触卡片');
+    assertTrue('只在老板/化妆师视角显示（showCustomer 门禁）',
+      /showCustomer && item\.customerPhone/.test(ordWxml), '顾客也看得到');
+    assertTrue('没留手机号是常态，用中性色不是错误色',
+      /\.nophone[\s\S]{0,80}#A89C8D/.test(rd80('pages/orders/orders.wxss')), '把选填当错误');
   }
   console.log('');
 

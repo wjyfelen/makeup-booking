@@ -186,3 +186,6 @@
 
 /* 时段加价：要显眼，不能让顾客付款时才发现（价目表注 4） */
 .sum-sur { color: #C0654A; font-weight: 600; }
+
+/* 手机号格式提示 */
+.phone-warn { font-size: 22rpx; color: #C0654A; margin-top: 8rpx; }

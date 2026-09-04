@@ -4,7 +4,8 @@
 //   2. 金额/时长/占格按服务端价目表计算，不信任端上传参。
 //      价目表权威源是云集合 services（老板可改），services-data.js 是它读不到时的安全网
 // 调用：wx.cloud.callFunction({ name: 'createBooking', data: {
-//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } })
+//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark,
+//   customerName, customerPhone } })
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
 const SERVICES = require('./services-data.js')
@@ -169,7 +170,7 @@ async function loadPriceTable() {
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
-  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } = event || {}
+  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName, customerPhone } = event || {}
 
   const idErr = validateServiceIds(serviceIds)
   if (idErr) return { code: -1, msg: idErr }
@@ -285,6 +286,15 @@ exports.main = async (event) => {
     // 一屏订单全是「化妆师：涵涵」，她根本不知道哪张是谁的（2026-08-30 用户报障）。
     // 选填：不能因为没填称呼就把生意拦下来。
     customerName: String(customerName || '').trim().slice(0, 20),
+    // 手机号。选填（不能因为没填就把生意拦下来），但填了必须是有效的大陆号码
+    // —— 存个错号比不存更坏：涵涵以为能联系上，真要改时间时才发现打不通。
+    // 🔴 个人信息：不进日志、不返给别人。数据隔离靠 listBookings 的角色三档
+    //    （老板看全表 / 化妆师只看指派给自己的 / 顾客只看自己的），
+    //    手机号跟着订单走，不需要单独再过滤一层。
+    customerPhone: (function (v) {
+      const d = String(v || '').replace(/\D/g, '')
+      return /^1[3-9]\d{9}$/.test(d) ? d : ''
+    })(customerPhone),
     // 顶层这几个字段是**旧口径**，保留不动：utils/util.js:125、utils/refund.js:37,49
     // 都在读它们。由本函数保证与 bill 同值（单测守护），不要另算一遍。
     deposit: bill.prepaid,

@@ -122,6 +122,16 @@
              placeholder="填个称呼，方便店里认出您" />
     </view>
 
+    <view class="section-tip">手机号</view>
+    <view class="remark-card">
+      <!-- 🔴 手输，不用 open-type="getPhoneNumber"：那个要企业主体的小程序，
+           个人主体调不出来（涵涵这个是个人号）。 -->
+      <input class="customer-input" type="number" value="{{customerPhone}}"
+             bindinput="onCustomerPhoneInput" maxlength="11"
+             placeholder="留个手机号，时间有变动能联系到您" />
+      <view class="phone-warn" wx:if="{{phoneInvalid}}">手机号是 11 位数字，再检查一下</view>
+    </view>
+
     <view class="section-tip">备注（选填，如妆面风格、特殊需求）</view>
     <view class="remark-card">
       <textarea class="remark-input" placeholder="例如：烟熏妆 / 领证妆 / 到店 / 上门 / 自带睫毛（注明款式）..." value="{{remark}}" bindinput="onRemarkInput" maxlength="200" />

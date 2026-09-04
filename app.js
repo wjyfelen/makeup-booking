@@ -689,7 +689,14 @@ App({
         date: booking.date,
         dateLabel: booking.dateLabel,
         startTime: booking.startTime,
-        remark: booking.remark
+        remark: booking.remark,
+        // 🔴 这两个字段原来**漏传了**：customerName 是 08-30 加的「订单认人」，
+        //    但云端分支一直没往上传，所以云模式下老板看到的全是「顾客 xxxxxx」
+        //    （openid 尾号）—— 那个功能在真实链路上从来没生效过。
+        //    当时只测了 createBooking 云函数本身（直接调它、参数是手写的），
+        //    没测「端上 → 云函数」这一段。测函数 ≠ 测链路。
+        customerName: booking.customerName,
+        customerPhone: booking.customerPhone
       }).then((r) => {
         this.globalData.bookings.unshift(r.order);
         return r.order;

@@ -2965,8 +2965,42 @@ async function main() {
     assertTrue('门店管理里有「化妆师管理」入口', manageSrc48.indexOf('化妆师管理') >= 0, '未加入口');
     assertTrue('「我的」的门店管理入口标了 isTab: false',
       /门店管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
-    assertTrue('门店管理入口在 isBoss 分支里（顾客不该看到）',
-      profileSrc.indexOf('门店管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
+    // 🔴 判据改成看**行为**，不是比源码里两个字符串谁在前。
+    //    原来是 indexOf('门店管理') > indexOf('if (isBoss)') —— 只要在文件更靠前的地方
+    //    出现一个 `if (isBoss)`（2026-09-04 加身份显示时就发生了），断言立刻误红，
+    //    而入口该不该给顾客看根本没变。位置不是判据，谁能看到才是。
+    (() => {
+      const prevRole = app.globalData.realRole;
+      const prevVer = app.globalData.roleVerified;
+      const pg = requirePage('../pages/profile/profile.js');
+      try {
+        app.globalData.realRole = 'customer'; app.globalData.roleVerified = true; app.setRole('customer');
+        pg.data = pg.data || {};
+        const asCustomer = pg.buildMenu ? pg.buildMenu(false) : null;
+        if (asCustomer) {
+          assertTrue('🔴 顾客的「我的」里没有门店管理',
+            !asCustomer.some(m => m.text === '门店管理'), JSON.stringify(asCustomer.map(m => m.text)));
+        }
+        app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+        const asBoss = pg.buildMenu ? pg.buildMenu(true) : null;
+        if (asBoss) {
+          assertTrue('🔴 老板的「我的」里有门店管理',
+            asBoss.some(m => m.text === '门店管理'), JSON.stringify(asBoss.map(m => m.text)));
+        }
+        if (!asCustomer || !asBoss) {
+          // 退回源码判据：门店管理必须挂在 showBossMenu 门禁下。
+          // 🔴 门禁是 showBossMenu 而不是 isBoss —— 后者是本机开关，冷启动那几秒
+          //    还没问到服务端，顾客残留的「老板模式」会把入口露出来（2026-08-30 抓到）。
+          assertTrue('🔴 门店管理挂在 showBossMenu 门禁下（不能只看本机的 isBoss）',
+            /showBossMenu[\s\S]{0,900}门店管理/.test(profileSrc), '入口没挂在服务端确认过的门禁下');
+          assertTrue('showBossMenu = 服务端确认 && isBoss',
+            /showBossMenu = app\.isVerifiedBoss\(\) && isBoss/.test(profileSrc), '门禁定义变了');
+        }
+      } finally {
+        app.globalData.realRole = prevRole; app.globalData.roleVerified = prevVer;
+        app.setRole(prevRole === 'boss' ? 'boss' : 'customer');
+      }
+    })();
 
     // --- 防回退：2026-08-28 吃过两次 tab 跳转静默失败 ---
     const adminSrc = fs48.readFileSync(__dirname + '/../pages/artist-admin/artist-admin.js', 'utf8');

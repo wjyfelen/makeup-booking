@@ -9,7 +9,12 @@ Page({
   // role 与 shopInfo 不进 data：wxml 判角色用 isBoss，门店信息在弹窗里直接读 mock.shopInfo
   // （官方《合理使用 setData》§4「避免在 data 中包含 WXML 中用不到的数据字段」）。
   data: {
-    userInfo: null,
+    // 头像与名字。🔴 不再用 wx.getUserProfile —— 那个接口 2022 年就被微信回收了，
+    // 只返「微信用户」+ 灰头像，等于假装能登录（booking.js 的注释里早就写过这事，
+    // 但这页一直没跟着改，2026-09-04 截图才发现：明明已经是老板了还显示「点击登录」）。
+    displayName: '',
+    avatarWord: '客',
+    avatarUrl: '',
     isBoss: false,
     // 是不是化妆师视图（第三种角色）。她的菜单与老板/顾客都不同
     isArtist: false,
@@ -23,6 +28,7 @@ Page({
   },
 
   onShow() {
+    this.refreshIdentity();
     // tabBar 选中态按**路径**同步（三种角色的 tab 顺序不同，写死下标必然错位）
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().refresh();
@@ -102,11 +108,48 @@ Page({
     });
   },
 
-  onLogin() {
-    wx.getUserProfile({
-      desc: '用于完善用户资料',
-      success: (res) => { this.setData({ userInfo: res.userInfo }); app.globalData.userInfo = res.userInfo; },
-      fail: () => { this.setData({ userInfo: { nickName: '美妆用户', avatarUrl: '' } }); }
+  /**
+   * 算头像与名字。优先级：老板/化妆师的身份名 → 下单时填过的称呼 → 引导去填。
+   * 🔴 一个字都不用 wx.getUserProfile（已被回收），全部用手上已有的信息。
+   */
+  refreshIdentity() {
+    const isBoss = app.isVerifiedBoss() && app.isBoss();
+    const isArtist = app.isArtist && app.isArtist();
+    const saved = String(wx.getStorageSync('customerName') || '').trim();
+
+    let name = '';
+    if (isBoss) name = '涵涵';               // 老板名单里就她和 Felen，显示店主名
+    else if (isArtist) name = saved || '化妆师';
+    else name = saved;
+
+    this.setData({
+      displayName: name || '还没留称呼',
+      avatarWord: name ? name.slice(-1) : '客',
+      avatarUrl: '',
+      isArtist: !!isArtist
+    });
+  },
+
+  /**
+   * 点名字。没有称呼时引导去改 —— 而不是弹一个假的「登录」。
+   * 称呼在下单第 3 步填，填过就一直带着（storage）。
+   */
+  onNameTap() {
+    const saved = String(wx.getStorageSync('customerName') || '').trim();
+    wx.showModal({
+      title: '怎么称呼你',
+      content: saved ? '现在是「' + saved + '」，改一个？' : '留个称呼，店里好认人。下单时也会用到。',
+      editable: true,
+      placeholderText: saved || '比如：张小姐',
+      confirmText: '保存',
+      success: (res) => {
+        if (!res.confirm) return;
+        const v = String(res.content || '').trim().slice(0, 20);
+        if (!v) return;
+        wx.setStorageSync('customerName', v);
+        this.refreshIdentity();
+        util.showToast('已保存', 'success');
+      }
     });
   },
 

@@ -81,7 +81,7 @@ exports.main = async (event) => {
       updatedAt: new Date().toISOString(), updatedBy: OPENID
     }
     // upsert：有则更新，无则新增（每化妆师一条）
-    try {
+    const doSave = async () => {
       const existed = await db.collection('schedules').where({ artistId: artistId }).get()
       if (existed.data.length > 0) {
         // week 必须 _.set 整体替换：update 的合并语义会让「取消某天排班」不生效
@@ -91,13 +91,28 @@ exports.main = async (event) => {
       } else {
         await db.collection('schedules').add({ data: data })
       }
+    }
+    try {
+      await doSave()
     } catch (e) {
-      // 集合必须先在云开发控制台建好（云数据库不会自动建集合），给出可操作的提示
-      const code = e.errCode || e.code || ''
-      if (String(code).indexOf('502005') >= 0 || String(e.message || '').indexOf('not exist') >= 0) {
-        return { code: -1, msg: '排班表尚未创建，请在云开发控制台新建集合 schedules 后重试' }
+      const code = String(e.errCode || e.code || '')
+      const msg = String(e.message || '')
+      // 🔴 集合不存在就**自己建**，别让涵涵去云开发控制台点。
+      //    原来这里只返回「请在控制台新建集合 schedules 后重试」——
+      //    她保存排班一直是失败的，而顾客侧当然也就没变化
+      //    （2026-09-04 用户报障「调整了排班之后首页没有改过来」；
+      //    当天实测云端 schedules 集合确实不存在，说明从来没写成功过）。
+      //    artists / services / settings 三个云函数早就是自建的，只有这里没跟上。
+      if (code.indexOf('502005') >= 0 || msg.indexOf('not exist') >= 0) {
+        try { await db.createCollection('schedules') } catch (ignore) { /* 并发下可能已被建好 */ }
+        try {
+          await doSave()
+          return { code: 0, saved: true, createdCollection: true }
+        } catch (e2) {
+          return { code: -1, msg: '保存失败：' + (e2.message || e2.errCode || '') }
+        }
       }
-      return { code: -1, msg: '保存失败：' + (e.message || code) }
+      return { code: -1, msg: '保存失败：' + (msg || code) }
     }
     return { code: 0, saved: true }
   }

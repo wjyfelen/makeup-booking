@@ -6050,6 +6050,43 @@ async function main() {
   }
   console.log('');
 
+  // ===== 测试82: 排班保存必须能自建集合（用户 2026-09-04 报障）=====
+  // 「调整了排班之后首页没有改过来」——根因是保存一直失败：
+  // schedules 云函数不自建集合，只返回「请在云开发控制台新建集合 schedules 后重试」。
+  // 而 artists / services / settings 三个云函数早就是自建的，只有它没跟上。
+  // 实测当天云端 schedules 集合确实不存在（-502005），说明从来没写成功过。
+  console.log('\n测试82: 排班保存自建集合');
+  {
+    const schedSrc = readCode('cloudfunctions/schedules/index.js');
+
+    assertTrue('🔴 集合不存在时自己建，不让涵涵去云开发控制台点',
+      /createCollection\('schedules'\)/.test(schedSrc), '还在要求手工建集合');
+    assertTrue('🔴 不再返回「请在云开发控制台新建集合」这种要她操作后台的话',
+      !/请在云开发控制台新建集合/.test(schedSrc), '那句话还在');
+    assertTrue('建完要重试一次保存（只建集合不重试等于还是没存上）',
+      /await doSave\(\)[\s\S]{0,200}createdCollection: true/.test(schedSrc), '建完没重试');
+    assertTrue('重试仍失败要如实报错，不能假装成功',
+      /return \{ code: -1, msg: '保存失败：' \+ \(e2/.test(schedSrc), '重试失败被吞了');
+
+    // 与其他云函数一致：它们都自建
+    ['artists', 'services', 'settings'].forEach((f) => {
+      assertTrue('cloudfunctions/' + f + ' 也是自建集合（保持一致）',
+        /createCollection/.test(readCode('cloudfunctions/' + f + '/index.js')), f + ' 不自建');
+    });
+
+    // list 侧不能因为集合不存在就报错 —— 顾客要能正常浏览
+    assertTrue('list 读不到集合时返回空表（端上退回默认排班，不影响预约）',
+      /排班表不可读，返回空表/.test(
+        require('fs').readFileSync(__dirname + '/../cloudfunctions/schedules/index.js', 'utf8')),
+      'list 会把顾客侧搞挂');
+
+    // 🔴 取消某天必须真的取消
+    assertTrue('🔴 week 用 _.set 整体替换（update 的合并语义会让「取消某天排班」不生效，'
+      + '旧时段残留，顾客还能约到已关闭的日子）',
+      /week: _\.set\(data\.week\)/.test(schedSrc), 'week 被合并写入');
+  }
+  console.log('');
+
   // ===== Summary =====
   console.log('========================================');
   console.log(`  结果: ✅ ${pass} 通过  ❌ ${fail} 失败`);

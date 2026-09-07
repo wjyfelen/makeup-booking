@@ -46,6 +46,15 @@
       <!-- 化妆师 + 时间 -->
       <view class="order-meta">
         <view class="meta-row" wx:if="{{item.showCustomer}}"><text class="meta-label">顾客</text><text>{{item.customerLabel}}</text></view>
+        <!-- 手机号 + 一键拨号：改派、改时间、没到店都要联系人（用户 2026-09-04） -->
+        <view class="meta-row" wx:if="{{item.showCustomer && item.customerPhone}}">
+          <text class="meta-label">手机</text>
+          <text>{{item.customerPhone}}</text>
+          <view class="call-btn" data-phone="{{item.customerPhone}}" catchtap="onCallCustomer">打电话</view>
+        </view>
+        <view class="meta-row meta-nophone" wx:if="{{item.showCustomer && !item.customerPhone}}">
+          <text class="meta-label">手机</text><text class="nophone">没留手机号</text>
+        </view>
         <view class="meta-row"><text class="meta-label">化妆师</text><text>{{item.artistName}}</text></view>
         <view class="meta-row"><text class="meta-label">时间</text><text>{{item.dateLabel}} {{item.startTime}}~{{item.endTime}}</text></view>
       </view>

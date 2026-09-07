@@ -106,7 +106,11 @@
 .btn-submit { flex: 2; height: 80rpx; line-height: 80rpx; text-align: center; border-radius: 40rpx; background: #2B2724; color: #fff; font-size: 28rpx; font-weight: 600; }
 
 /* ===== 档期网格（PRD 3.6.2）===== */
-.grid-head-info { padding: 16rpx 0 8rpx; }
+/* 🔴 左右 padding 不能是 0：这一行会顶到屏幕边缘，和下面的时段行对不齐
+   （2026-09-04 截图实测看到「9月4日 周五已选 1项」贴着左边）。
+   两个 text 是行内元素，不撑成块的话「周五」和「已选」会挤成一个词。 */
+.grid-head-info { padding: 16rpx 24rpx 8rpx; }
+.info-main { display: block; font-size: 28rpx; font-weight: 600; color: #2B2724; }
 .grid-empty {
   background: #FFF7E6; color: #D46B08; font-size: 26rpx;
   padding: 32rpx 24rpx; border-radius: 12rpx; text-align: center; line-height: 1.6;
@@ -118,7 +122,8 @@
 }
 .ggt-count { font-size: 22rpx; color: #A89C8D; }
 .ggt-arrow { font-size: 22rpx; color: #A2664A; }
-.grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 0; font-size: 20rpx; color: #A89C8D; }
+/* 同上：左右 0 会让图例贴着屏幕边 */
+.grid-legend { display: flex; flex-wrap: wrap; gap: 16rpx; padding: 16rpx 24rpx; font-size: 20rpx; color: #A89C8D; }
 .grid-picked {
   background: #F1EADF; color: #A2664A; font-size: 26rpx;
   padding: 20rpx; border-radius: 12rpx; margin-top: 8rpx;
@@ -186,3 +191,6 @@
 
 /* 时段加价：要显眼，不能让顾客付款时才发现（价目表注 4） */
 .sum-sur { color: #C0654A; font-weight: 600; }
+
+/* 手机号格式提示 */
+.phone-warn { font-size: 22rpx; color: #C0654A; margin-top: 8rpx; }

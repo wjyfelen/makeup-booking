@@ -2,14 +2,14 @@
 <view class="page-profile">
   <!-- 用户信息区 -->
   <view class="profile-header">
-    <view class="user-info" bindtap="onLogin">
-      <view class="avatar {{userInfo ? '' : 'default-avatar'}}">
-        <text wx:if="{{!userInfo}}" class="avatar-placeholder">客</text>
-        <image wx:else src="{{userInfo.avatarUrl}}" class="avatar-img" mode="aspectFill" />
+    <view class="user-info" bindtap="onNameTap">
+      <view class="avatar {{avatarUrl ? '' : 'default-avatar'}}">
+        <text wx:if="{{!avatarUrl}}" class="avatar-placeholder">{{avatarWord}}</text>
+        <image wx:else src="{{avatarUrl}}" class="avatar-img" mode="aspectFill" />
       </view>
       <view class="user-text">
-        <text class="user-name">{{userInfo ? userInfo.nickName : '点击登录'}}</text>
-        <text class="user-tip">{{isBoss ? '老板模式 · 经营门店' : '顾客模式 · 预约美妆'}}</text>
+        <text class="user-name">{{displayName}}</text>
+        <text class="user-tip">{{isBoss ? '老板模式 · 经营门店' : (isArtist ? '化妆师 · 看自己的行程' : '顾客模式 · 预约美妆')}}</text>
       </view>
     </view>
     <!-- 双角色切换胶囊：只有服务端确认过的老板才看得到（顾客根本没有这个入口） -->

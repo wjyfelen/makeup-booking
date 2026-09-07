@@ -120,3 +120,11 @@
 }
 
 .action-btn.boss-settle { background: #A2664A; color: #FFF; }
+
+/* 一键拨号（用户 2026-09-04：改派/改时间/没到店都要联系顾客） */
+.call-btn {
+  margin-left: 16rpx; font-size: 22rpx; color: #A2664A;
+  background: #F7F2EB; border-radius: 12rpx; padding: 4rpx 16rpx;
+}
+/* 没留手机号是常态（选填），用中性色 —— 不是错误 */
+.nophone { color: #A89C8D; font-size: 24rpx; }

@@ -4,7 +4,8 @@
 //   2. 金额/时长/占格按服务端价目表计算，不信任端上传参。
 //      价目表权威源是云集合 services（老板可改），services-data.js 是它读不到时的安全网
 // 调用：wx.cloud.callFunction({ name: 'createBooking', data: {
-//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } })
+//   serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark,
+//   customerName, customerPhone } })
 // 返回：{ code: 0, order } | { code: -1, msg }
 const cloud = require('wx-server-sdk')
 const SERVICES = require('./services-data.js')
@@ -169,7 +170,7 @@ async function loadPriceTable() {
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext()
-  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName } = event || {}
+  const { serviceIds, artistId, artistName, artistTitle, date, dateLabel, startTime, remark, customerName, customerPhone } = event || {}
 
   const idErr = validateServiceIds(serviceIds)
   if (idErr) return { code: -1, msg: idErr }
@@ -225,16 +226,45 @@ exports.main = async (event) => {
     try {
       return await db.collection('schedules').where({ artistId: artistId }).get()
     } catch (e) {
+      // 🔴 读失败要和「查到但为空」区分开。原来两种都返回 { data: [] }，
+      //    于是「没排过班的人」和「排班表挂了」走同一条路 —— 都被当成
+      //    「跳过排班校验」，等于谁都能约（2026-09-04 实测：artistId=999
+      //    这个压根不存在的化妆师能成功下单）。
       console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
-      return { data: [] }
+      return { data: [], failed: true }
     }
   }
-  const [schedDoc, existed] = await Promise.all([
+  // 🔴 先确认这位化妆师真的存在。原来只校验 artistId 是正整数（第 177 行），
+  //    不存在的人一样能下单 —— 那单没人做，而且改派/筛选都会出问题。
+  //    「存在性 ≠ 有效性」：参数格式对不代表这个人在。
+  const readArtist = async () => {
+    try {
+      const r = await db.collection('artists').where({ artistId: artistId }).limit(1).get()
+      return { rows: r.data, failed: false }
+    } catch (e) {
+      // 集合不存在（首次使用还没导入）时不能把全店拦死，退回静态名单兜底
+      console.log('化妆师表不可读:', e.errCode || e.message)
+      return { rows: [], failed: true }
+    }
+  }
+  const [schedDoc, existed, artistDoc] = await Promise.all([
     readSchedule(),
-    fetchAll(db.collection('bookings').where({ artistId: artistId, date: date }))
+    fetchAll(db.collection('bookings').where({ artistId: artistId, date: date })),
+    readArtist()
   ])
 
-  if (schedDoc.data.length > 0) {
+  if (!artistDoc.failed) {
+    const a = artistDoc.rows[0]
+    if (!a) return { code: -1, msg: '这位化妆师不存在，请重新选择' }
+    if (a.active === false) return { code: -1, msg: '这位化妆师已停用，请选别人' }
+  }
+
+  // 排班校验：读失败才跳过；查到但为空说明**她没排过班**，该拦
+  if (schedDoc.failed) {
+    // 容错：排班表整个读不到时不拦，否则一次故障就让全店下不了单
+  } else if (schedDoc.data.length === 0) {
+    return { code: -1, msg: '该化妆师还没有排班，请选别人或联系店里' }
+  } else {
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
     for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
@@ -274,8 +304,10 @@ exports.main = async (event) => {
     totalDuration: totalDuration,
     totalSlotCount: totalSlotCount,
     artistId: artistId,
-    artistName: String(artistName || ''),
-    artistTitle: String(artistTitle || ''),
+    // 🔴 名字从服务端取，端上传的只兜底：顾客那边的化妆师列表可能是旧缓存，
+    //    传来的名字和 artistId 对不上，订单卡上就显示成了另一个人。
+    artistName: String((artistDoc.rows[0] && artistDoc.rows[0].name) || artistName || '').slice(0, 20),
+    artistTitle: String((artistDoc.rows[0] && artistDoc.rows[0].title) || artistTitle || '').slice(0, 20),
     date: date,
     dateLabel: String(dateLabel || ''),
     startTime: minutesToSlot(startMin),
@@ -285,6 +317,15 @@ exports.main = async (event) => {
     // 一屏订单全是「化妆师：涵涵」，她根本不知道哪张是谁的（2026-08-30 用户报障）。
     // 选填：不能因为没填称呼就把生意拦下来。
     customerName: String(customerName || '').trim().slice(0, 20),
+    // 手机号。选填（不能因为没填就把生意拦下来），但填了必须是有效的大陆号码
+    // —— 存个错号比不存更坏：涵涵以为能联系上，真要改时间时才发现打不通。
+    // 🔴 个人信息：不进日志、不返给别人。数据隔离靠 listBookings 的角色三档
+    //    （老板看全表 / 化妆师只看指派给自己的 / 顾客只看自己的），
+    //    手机号跟着订单走，不需要单独再过滤一层。
+    customerPhone: (function (v) {
+      const d = String(v || '').replace(/\D/g, '')
+      return /^1[3-9]\d{9}$/.test(d) ? d : ''
+    })(customerPhone),
     // 顶层这几个字段是**旧口径**，保留不动：utils/util.js:125、utils/refund.js:37,49
     // 都在读它们。由本函数保证与 bill 同值（单测守护），不要另算一遍。
     deposit: bill.prepaid,

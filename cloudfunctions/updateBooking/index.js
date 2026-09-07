@@ -130,6 +130,17 @@ async function fetchAllDocs(query) {
  *   🔴 返回原因码而不是现成文案：改派和改约共用这个函数，各自的话术不一样
  *   （2026-08-30 真机实测踩到：改约复用改派文案，弹出「这个时段 TA 这个时段已经被约走了，改派不了」）
  */
+/** 按 artistId 读化妆师。读不到（集合不存在 / 无此人）返回 null */
+async function artistOf (artistId) {
+  try {
+    const r = await db.collection('artists').where({ artistId: Number(artistId) }).limit(1).get()
+    return r.data[0] || null
+  } catch (e) {
+    console.log('化妆师表不可读:', e.errCode || e.message)
+    return null
+  }
+}
+
 async function checkArtistFree(artistId, order) {
   const startMin = slotToMinutes(order.startTime)
   const slots = Number(order.totalSlotCount) || 1
@@ -140,8 +151,20 @@ async function checkArtistFree(artistId, order) {
     try {
       return await db.collection('schedules').where({ artistId: artistId }).get()
     } catch (e) {
+      // 🔴 读失败要和「查到但为空」区分开 —— 见 createBooking 里同一处注释。
+      //    混在一起会让「没排过班的人」和「不存在的人」都通过改派校验。
       console.log('排班表不可读，跳过排班校验:', e.errCode || e.message)
-      return { data: [] }
+      return { data: [], failed: true }
+    }
+  }
+  /** 这位化妆师存在且在职吗。不存在就没什么可校验的，直接拒 */
+  const readArtist = async () => {
+    try {
+      const r = await db.collection('artists').where({ artistId: artistId }).limit(1).get()
+      return { rows: r.data, failed: false }
+    } catch (e) {
+      console.log('化妆师表不可读:', e.errCode || e.message)
+      return { rows: [], failed: true }
     }
   }
   const readBookings = async () => {
@@ -152,10 +175,23 @@ async function checkArtistFree(artistId, order) {
       return []
     }
   }
-  const [schedDoc, existed] = await Promise.all([readSchedule(), readBookings()])
+  const [schedDoc, existed, artistDoc] = await Promise.all([readSchedule(), readBookings(), readArtist()])
 
-  // ① 新化妆师那天的排班要放得下
-  if (schedDoc.data.length > 0) {
+  // 🔴 2026-09-04 实测：改派给 artistId=999（不存在）竟然通过。
+  //    根因是下面那句原来写的是 `if (schedDoc.data.length > 0)` ——
+  //    没排班记录就整段跳过，于是判定「有空」。
+  if (!artistDoc.failed) {
+    if (!artistDoc.rows[0]) return 'no_artist'
+    if (artistDoc.rows[0].active === false) return 'inactive'
+  }
+
+  // ① 新化妆师那天的排班要放得下。
+  //    读失败才跳过；查到但为空说明她没排过班，该拦
+  if (schedDoc.failed) {
+    // 容错：排班表整个读不到时不拦
+  } else if (schedDoc.data.length === 0) {
+    return 'no_schedule'
+  } else {
     const dayStart = new Date(order.date + 'T00:00:00+08:00')
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
@@ -523,15 +559,21 @@ exports.main = async (event) => {
       return { code: -1, msg: {
         no_schedule: 'TA 在这个时段没有排班，改派不了',
         occupied: 'TA 这个时段已经被约走了，改派不了',
+        no_artist: '这位化妆师不存在，改派不了',
+        inactive: '这位化妆师已停用，改派不了',
         bad_time: '订单时间异常，无法改派'
       }[why] || '改派不了' }
     }
 
     patch.artistId = toId
     // 🔴 名字与头衔是**快照**：订单卡片、通知文案都吃它，不更新的话
-    //    换了人但卡片上还写着原来那位（artistName 的快照机制见 createBooking:168）
-    patch.artistName = String(event.artistName || '').slice(0, 20)
-    patch.artistTitle = String(event.artistTitle || '').slice(0, 20)
+    //    换了人但卡片上还写着原来那位（artistName 的快照机制见 createBooking）。
+    // 🔴 从**服务端**取名字，不用端上传的：老板那边的化妆师列表可能是旧缓存，
+    //    传来的 artistName 和 artistId 对不上，订单卡上就显示成了另一个人。
+    //    端上传的只在集合读不到时兜底。
+    const to = await artistOf(toId)
+    patch.artistName = String((to && to.name) || event.artistName || '').slice(0, 20)
+    patch.artistTitle = String((to && to.title) || event.artistTitle || '').slice(0, 20)
     patch.reassignedFrom = Number(order.artistId)
     patch.reassignedBy = OPENID
     patch.reassignedAt = new Date().toISOString()

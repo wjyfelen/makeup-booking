@@ -126,6 +126,60 @@ function assertEqual(name, actual, expected) {
   assertTrue(name, actual === expected, `期望 ${JSON.stringify(expected)}，实际 ${JSON.stringify(actual)}`);
 }
 
+/**
+ * 🔴 读源码做「代码里还有没有 X」这类断言时，一律用这个读，不要用 fs 直接读。
+ *
+ * 因为注释里往往正好写着 X ——「原来是 hot.slice(0, 4)」「不用 getPhoneNumber，
+ * 那个要企业主体」——这些是**解释为什么改**的说明，不是代码。
+ * 直接扫全文会把它们算成命中，于是断言自己判自己红。
+ *
+ * 已经犯过三次（2026-09-01 WXML 注释 / 09-02 JS 注释 / 09-04 又一次），
+ * 所以做成工具而不是靠每次记得剥。
+ *
+ * @param {string} f 相对仓库根的路径
+ * @returns {string} 剥掉注释的源码（JS 的 // 与 块注释、WXML 的 <!-- -->）
+ */
+function readCode(f) {
+  return require('fs').readFileSync(__dirname + '/../' + f, 'utf8')
+    .replace(/<!--[\s\S]*?-->/g, '')      // WXML 注释
+    .replace(/\/\*[\s\S]*?\*\//g, '')    // JS 块注释
+    .replace(/^\s*\/\/.*$/gm, '');       // JS 行注释（整行的；行尾的留着，够用）
+}
+
+/**
+ * 给桩铺上「能下单」的前置数据：化妆师名单 + 全天排班。
+ *
+ * 🔴 为什么需要：2026-09-04 起下单会校验
+ *   ① 这位化妆师在 artists 集合里存在且在职
+ *   ② 她在 schedules 集合里有排班
+ * 改之前是「查不到就跳过校验」，于是 artistId=999 这种压根不存在的人都能下单
+ * （真机实测发现）。
+ *
+ * ⚠️ 桩的 existingCollections 是**模块级**的，不随单个测试重置 —— 前面某个测试
+ *    建过 schedules，后面的测试就会拿到「集合存在但为空」，于是被判「没排班」。
+ *    所以要下单的测试都得显式铺数据，不能指望「集合不存在→跳过」那条容错路径。
+ */
+function seedForBooking(st, ids) {
+  const slots = [];
+  for (let m = 0; m < 24 * 60; m += 30) {
+    slots.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+  }
+  const week = {};
+  for (let d = 0; d < 7; d++) week[String(d)] = slots.slice();
+
+  // 🔴 名字要和测试里断言的一致：改派会把**服务端**的名字写进订单快照
+  //    （2026-09-04 起不再信端上传的名字 —— 端上列表可能是旧缓存，
+  //    传来的名字和 artistId 对不上就会把订单写成另一个人）
+  const NAMES = { 1: '涵涵', 2: '小敏', 3: '小伟', 4: '小A', 5: '小云', 6: '小六', 9: '小九' };
+  const list = ids || [1, 2, 3, 4];
+  st.collections.artists = list.map((id) => ({
+    _id: 'seed-a' + id, artistId: id, name: NAMES[id] || ('化妆师' + id),
+    title: id === 1 ? '店长' : '高级化妆师', active: true
+  }));
+  st.collections.schedules = list.map((id) => ({ _id: 'seed-s' + id, artistId: id, week: week }));
+}
+
+
 // 构造下单数据（单选服务）
 function makeBooking(overrides) {
   return Object.assign({
@@ -1491,11 +1545,33 @@ async function main() {
       services: [{ id: 9 }], artistId: 1, artistName: '涵涵', artistTitle: '店长',
       date: TMR, dateLabel: '明天', startTime: '10:00', remark: ''
     }, over);
+    // 全天可约的排班（48 格）。🔴 主流程测试要在**涵涵配好排班之后**的状态下跑 ——
+    // 2026-09-04 起「集合存在但这人没排班」会被拒（原来是跳过校验，等于谁都能约，
+    // 连 artistId=999 这种不存在的人都能下单）。
+    const FULL_WEEK = (() => {
+      const slots = [];
+      for (let m = 0; m < 24 * 60; m += 30) {
+        slots.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+      }
+      const w = {};
+      for (let d = 0; d < 7; d++) w[String(d)] = slots.slice();
+      return w;
+    })();
     const reset = () => {
       st.collections.bookings = [];
       st.collections.users = [{ _id: 'u1', _openid: 'o-boss', role: 'boss' }];
-      // 排班要一并清：上一条路径存的排班会限制下一条的可约时段（测试间数据隔离）
-      if (st.collections.schedules) st.collections.schedules = [];
+      // 化妆师名单：新校验会查它确认这个人存在且在职
+      st.collections.artists = [
+        { _id: 'a1', artistId: 1, name: '涵涵', title: '店长', active: true },
+        { _id: 'a2', artistId: 2, name: '小敏', title: '高级化妆师', active: true },
+        { _id: 'a3', artistId: 3, name: '小伟', title: '高级化妆师', active: true }
+      ];
+      // 排班要一并清再铺满：上一条路径存的排班会限制下一条的可约时段（测试间数据隔离）
+      st.collections.schedules = [
+        { _id: 's1', artistId: 1, week: FULL_WEEK },
+        { _id: 's2', artistId: 2, week: FULL_WEEK },
+        { _id: 's3', artistId: 3, week: FULL_WEEK }
+      ];
       mock.resetScheduleCache();
       app.globalData.bookings = []; app._bookingsLoaded = false; app._bookingsPending = null;
       app._schedulesLoaded = false; app._schedulesPending = null;
@@ -1657,7 +1733,9 @@ async function main() {
       assertTrue('P7.8 不能放弃别人的单', !!abErr2, '越权未拦');
 
       // ── 路径 8：通知按真实模板字段发出（字段不齐/超长会被桩按 47003 拒）
-      reset(); sdk.__createCollection('schedules'); st.collections.schedules = [];
+      // 用 reset() 铺好的全天排班 —— 这条路径测的是通知，不是排班。
+      // 原来这里额外清空了排班，2026-09-04 起「集合存在但没排班」会被拒（见 reset 注释）
+      reset(); sdk.__createCollection('schedules');
       process.env.TMPL_NEW_ORDER = 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0';
       process.env.TMPL_CONFIRM = 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw';
       Module._resolveFilename = function (request, ...rest) {
@@ -2296,7 +2374,10 @@ async function main() {
     if (!st.collections || !st.collections.bookings) sdk.__createCollection('bookings');
     // 前面的用例往 schedules 里写过限制性排班，这里只测钱的口径，把排班清空
     // （云函数对「未配置排班」是跳过校验的降级分支）
-    if (st.collections && st.collections.schedules) st.collections.schedules.length = 0;
+    // 铺化妆师与排班：本组比的是**金额口径**，不是排班有无
+    // （2026-09-04 起没排班/化妆师不存在会被拒）
+    sdk.__createCollection('schedules'); sdk.__createCollection('artists');
+    seedForBooking(st, [1, 2, 3, 4]);
     // 用真实的项目组合凑出不同金额（含「单项低于上限」和「多项高于上限」两侧）
     const sorted = mock.getServices().slice().sort((a, b) => a.price - b.price);
     const combos = [[sorted[0]], [sorted[sorted.length - 1]], [sorted[0], sorted[1]]];
@@ -2884,8 +2965,42 @@ async function main() {
     assertTrue('门店管理里有「化妆师管理」入口', manageSrc48.indexOf('化妆师管理') >= 0, '未加入口');
     assertTrue('「我的」的门店管理入口标了 isTab: false',
       /门店管理[^}]*isTab:\s*false/.test(profileSrc), '入口 isTab 标错');
-    assertTrue('门店管理入口在 isBoss 分支里（顾客不该看到）',
-      profileSrc.indexOf('门店管理') > profileSrc.indexOf('if (isBoss)'), '入口放到了所有人可见的位置');
+    // 🔴 判据改成看**行为**，不是比源码里两个字符串谁在前。
+    //    原来是 indexOf('门店管理') > indexOf('if (isBoss)') —— 只要在文件更靠前的地方
+    //    出现一个 `if (isBoss)`（2026-09-04 加身份显示时就发生了），断言立刻误红，
+    //    而入口该不该给顾客看根本没变。位置不是判据，谁能看到才是。
+    (() => {
+      const prevRole = app.globalData.realRole;
+      const prevVer = app.globalData.roleVerified;
+      const pg = requirePage('../pages/profile/profile.js');
+      try {
+        app.globalData.realRole = 'customer'; app.globalData.roleVerified = true; app.setRole('customer');
+        pg.data = pg.data || {};
+        const asCustomer = pg.buildMenu ? pg.buildMenu(false) : null;
+        if (asCustomer) {
+          assertTrue('🔴 顾客的「我的」里没有门店管理',
+            !asCustomer.some(m => m.text === '门店管理'), JSON.stringify(asCustomer.map(m => m.text)));
+        }
+        app.globalData.realRole = 'boss'; app.globalData.roleVerified = true; app.setRole('boss');
+        const asBoss = pg.buildMenu ? pg.buildMenu(true) : null;
+        if (asBoss) {
+          assertTrue('🔴 老板的「我的」里有门店管理',
+            asBoss.some(m => m.text === '门店管理'), JSON.stringify(asBoss.map(m => m.text)));
+        }
+        if (!asCustomer || !asBoss) {
+          // 退回源码判据：门店管理必须挂在 showBossMenu 门禁下。
+          // 🔴 门禁是 showBossMenu 而不是 isBoss —— 后者是本机开关，冷启动那几秒
+          //    还没问到服务端，顾客残留的「老板模式」会把入口露出来（2026-08-30 抓到）。
+          assertTrue('🔴 门店管理挂在 showBossMenu 门禁下（不能只看本机的 isBoss）',
+            /showBossMenu[\s\S]{0,900}门店管理/.test(profileSrc), '入口没挂在服务端确认过的门禁下');
+          assertTrue('showBossMenu = 服务端确认 && isBoss',
+            /showBossMenu = app\.isVerifiedBoss\(\) && isBoss/.test(profileSrc), '门禁定义变了');
+        }
+      } finally {
+        app.globalData.realRole = prevRole; app.globalData.roleVerified = prevVer;
+        app.setRole(prevRole === 'boss' ? 'boss' : 'customer');
+      }
+    })();
 
     // --- 防回退：2026-08-28 吃过两次 tab 跳转静默失败 ---
     const adminSrc = fs48.readFileSync(__dirname + '/../pages/artist-admin/artist-admin.js', 'utf8');
@@ -3530,7 +3645,10 @@ async function main() {
 
     const st53 = sdk53.__state;
     sdk53.__createCollection('bookings');
+    sdk53.__createCollection('schedules');
+    sdk53.__createCollection('artists');
     st53.collections.bookings.length = 0;
+    seedForBooking(st53);
     st53.openid = 'o-cust-x';
     const TMR53 = new Date(Date.now() + 86400000 + 8 * 3600000).toISOString().slice(0, 10);
     const mk53 = (over) => Object.assign({
@@ -4353,8 +4471,11 @@ async function main() {
     const st63 = sdk63.__state;
     sdk63.__createCollection('bookings');
     sdk63.__createCollection('schedules');
+    sdk63.__createCollection('artists');
     st63.collections.bookings.length = 0;
-    st63.collections.schedules.length = 0;
+    // 铺 1~4 号：本组测**改派**，不是排班有无。原来清空排班依赖「空=放过」，
+    // 2026-09-04 起那条路没了（否则 artistId=999 也能改派成功）
+    seedForBooking(st63, [1, 2, 3, 4, 5]);   // 6 号下面单独铺（要它「有排班但那天放不下」）
     st63.collections.users = [{ _id: 'ua63', openid: 'o-boss', role: 'boss' }];
     st63.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
 
@@ -4415,14 +4536,16 @@ async function main() {
     assertTrue('已取消的单不占档期，能改派过去',
       (await ub63.main({ id: o.id, action: 'reassign', artistId: 5, artistName: '小云' })).code === 0, '被误拦');
 
-    // --- 🔴 新化妆师那天没排班 → 拒 ---
+    // --- 🔴 新化妆师那天排班放不下 → 拒 ---
+    // 6 号在职、有排班记录，只是那天只开了一格，占 2 格的单放不下
+    st63.collections.artists.push({ _id: 'a63-6', artistId: 6, name: '小六', title: '高级化妆师', active: true });
     st63.collections.schedules.push({ _id: 's63', artistId: 6, week: { '0': [], '1': [], '2': [], '3': ['10:00'], '4': [], '5': [], '6': [] } });
     o = mk({ startTime: '10:00', endTime: '11:00' });   // 2099-12-30 是周三(3)，排班只有 10:00 一格，占 2 格排不下
     r = await ub63.main({ id: o.id, action: 'reassign', artistId: 6, artistName: '小六' });
     assertTrue('新化妆师排班放不下时拒绝改派', r.code === -1 && /排班/.test(r.msg || ''), JSON.stringify(r));
 
-    // 排班够就放行
-    st63.collections.schedules[0].week['3'] = ['10:00', '10:30'];
+    // 排班够就放行。🔴 按 artistId 找，不用下标 —— seed 之后 schedules[0] 是 1 号
+    st63.collections.schedules.find(x => x.artistId === 6).week['3'] = ['10:00', '10:30'];
     o = mk({ startTime: '10:00', endTime: '11:00', artistId: 1 });
     assertTrue('排班够时改派放行',
       (await ub63.main({ id: o.id, action: 'reassign', artistId: 6, artistName: '小六' })).code === 0, '被误拦');
@@ -4541,8 +4664,12 @@ async function main() {
     const st65 = sdk65.__state;
     sdk65.__createCollection('bookings');
     sdk65.__createCollection('schedules');
+    sdk65.__createCollection('artists');
     st65.collections.bookings.length = 0;
-    st65.collections.schedules.length = 0;
+    // 铺 1~4 号的全天排班：本组测的是**改约与撞单**，不是排班有无。
+    // 2026-09-04 起「集合存在但这人没排班」会被拒，不铺的话每条改约都先被排班拦住，
+    // 走不到撞单那一步（原来空排班=放过，所以这组一直没铺）。
+    seedForBooking(st65, [1, 2, 3, 4]);
     st65.collections.users = [{ _id: 'u65', openid: 'o-boss', role: 'boss' }];
     st65.callFunctionHandler = () => Promise.resolve({ result: { code: 0 } });
 
@@ -4624,7 +4751,8 @@ async function main() {
     assertTrue('改约被拒时的话是改约的话，不含「改派」',
       !/改派/.test(r.msg || ''), r.msg);
 
-    // --- 新时段没排班 ---
+    // --- 新时段没排班（9 号**在职但那天一格都没排**）---
+    st65.collections.artists.push({ _id: 'a65-9', artistId: 9, name: '小九', title: '高级化妆师', active: true });
     st65.collections.schedules.push({ _id: 's65', artistId: 9,
       week: { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] } });
     o = mk({ artistId: 9, artistName: '小九', date: DAT, startTime: '07:00' });
@@ -4661,6 +4789,10 @@ async function main() {
     st65.openid = 'o-boss';
 
     // --- 🔴 旧时段要释放：改走之后别人能约上原来那个位子 ---
+    // 7 号也要在名单和排班里（2026-09-04 起下单/改约都会校验她存在且有排班）
+    st65.collections.artists.push({ _id: 'a65-7', artistId: 7, name: '小七', title: '高级化妆师', active: true });
+    st65.collections.schedules.push({ _id: 's65-7', artistId: 7,
+      week: st65.collections.schedules[0].week });
     o = mk({ artistId: 7, artistName: '小七', date: DAT, startTime: '13:00', endTime: '14:00' });
     await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '21:00' });
     const other = mk({ artistId: 7, artistName: '小七', date: DAT, startTime: '05:00', endTime: '06:00' });
@@ -5773,11 +5905,8 @@ async function main() {
     const setCf = rd79('cloudfunctions/settings/index.js');
 
     // --- ① 首页项目不许再截断 ---
-    // 🔴 查「代码里还有没有」必须先剥注释。09-01 已经因为这个自己判红过一次
-    //    （扫全文查一句要删的文案，把「为什么删掉它」的注释算成了命中），
-    //    这是第二次 —— 所以下面统一用剥过注释的源码。
-    const stripJs = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-    const idxJsCode = stripJs(idxJs);
+    // 🔴 查「代码里还有没有」必须先剥注释 —— 用顶部的 readCode
+    const idxJsCode = readCode('pages/index/index.js');
     assertTrue('🔴 首页不再只出 4 个项目（原来 hot.slice(0, 4)，顾客翻不到第 5 个，'
       + '涵涵调了顺序也看不出效果）',
       !/slice\(0,\s*4\)/.test(idxJsCode), '还在截断');
@@ -5816,6 +5945,145 @@ async function main() {
       /存失败要把开关拨回去/.test(saJs), '失败不回滚 UI');
     assertTrue('首页拉配置失败不影响渲染（拉不到用现状，不能让首页开不出来）',
       /loadTimeRules\(\)\.catch\(\(\) => \{\}\)/.test(idxJs), '没兜底');
+  }
+  console.log('');
+
+  // ===== 测试80: 顾客手机号（用户 2026-09-04）=====
+  console.log('\n测试80: 顾客手机号');
+  {
+    const fs80 = require('fs');
+    const rd80 = (f) => fs80.readFileSync(__dirname + '/../' + f, 'utf8');
+    // 🔴 一律用 readCode（剥注释）——注释里常写着要查的那个词，见其定义处
+    const bkJs = readCode('pages/booking/booking.js');
+    const bkWxml = readCode('pages/booking/booking.wxml');
+    const ordJs = readCode('pages/orders/orders.js');
+    const ordWxml = readCode('pages/orders/orders.wxml');
+    const appSrc = readCode('app.js');
+    const cbSrc = readCode('cloudfunctions/createBooking/index.js');
+
+    // --- 🔴 本轮抓出的真 bug：端上 → 云函数漏传字段 ---
+    // 08-30 做的「订单认人」在云模式下从来没生效：customerName 没往上传，
+    // 老板看到的全是「顾客 xxxxxx」。当时只测了云函数本身，没测这一段链路。
+    assertTrue('🔴 saveBooking 云端分支要传 customerName（漏了它，「订单认人」在云模式下等于没做）',
+      /customerName: booking\.customerName/.test(appSrc), 'app.js 又漏传了');
+    assertTrue('🔴 saveBooking 云端分支要传 customerPhone',
+      /customerPhone: booking\.customerPhone/.test(appSrc), 'app.js 漏传手机号');
+    // 机械化判据：预约页收集的每个顾客字段，都必须出现在云端分支的入参里
+    ['customerName', 'customerPhone', 'remark'].forEach((f) => {
+      assertTrue('云端分支传了 ' + f + '（端上收了不传 = 白收）',
+        new RegExp(f + ':\\s*booking\\.' + f).test(appSrc), f + ' 没传给云函数');
+    });
+
+    // --- 输入与校验 ---
+    assertTrue('预约页有手机号输入', /customerPhone/.test(bkWxml), '缺输入框');
+    assertTrue('🔴 手输不用 open-type="getPhoneNumber"（那个要企业主体，涵涵是个人号）',
+      !/getPhoneNumber/.test(bkWxml), '用了个人号调不出来的接口');
+    assertTrue('只留数字（顾客常粘进带空格或 +86 的串）',
+      /replace\(\/\\D\/g, ''\)/.test(bkJs), '没清非数字');
+    // 判据看**代码行为**，不是去注释里找「选填」两个字（剥注释后找不到，
+    // 而且注释写什么都不代表代码是什么）：空手机号不许进任何 return 分支。
+    assertTrue('🔴 选填 —— 不能因为没填手机号就把生意拦下来（与称呼同口径）',
+      /if \(cphone && !\//.test(bkJs), '空号也走了校验分支 = 变成必填');
+    assertTrue('🔴 但填了就必须有效：存个错号比不存更坏（涵涵以为能联系上，'
+      + '真要改时间时才发现打不通）',
+      /1\[3-9\]/.test(bkJs) && /手机号填错了/.test(bkJs), '没校验格式');
+    assertTrue('校验不通过要跳回填写那一步（不然她不知道要改哪里）',
+      /phoneInvalid: true, step: 3/.test(bkJs), '没跳回去');
+    assertTrue('回头客免填', /setStorageSync\('customerPhone'/.test(bkJs), '不记住');
+    assertTrue('输入过程中不早报红（填够 11 位才提示）',
+      /v\.length === 11/.test(bkJs), '一输第一个数字就报错');
+
+    // --- 服务端也要校验，端上的校验不算数 ---
+    assertTrue('🔴 云函数自己校验手机号格式（端上绕过就存进脏号）',
+      /1\[3-9\]/.test(cbSrc), '云函数没校验');
+
+    // --- 显示与拨号 ---
+    assertTrue('订单卡显示手机号', /customerPhone/.test(ordWxml), '不显示');
+    assertTrue('有一键拨号', /onCallCustomer/.test(ordJs) && /makePhoneCall/.test(ordJs), '缺拨号');
+    assertTrue('🔴 拨号按钮用 catchtap 不用 bindtap（bindtap 会冒泡到卡片，'
+      + '点「打电话」同时触发卡片的点击）',
+      /catchtap="onCallCustomer"/.test(ordWxml), '会误触卡片');
+    assertTrue('只在老板/化妆师视角显示（showCustomer 门禁）',
+      /showCustomer && item\.customerPhone/.test(ordWxml), '顾客也看得到');
+    assertTrue('没留手机号是常态，用中性色不是错误色',
+      /\.nophone[\s\S]{0,80}#A89C8D/.test(rd80('pages/orders/orders.wxss')), '把选填当错误');
+  }
+  console.log('');
+
+  // ===== 测试81: 化妆师存在性校验（2026-09-04 真机自测抓出）=====
+  // 「存在性 ≠ 有效性」：原来是「查不到排班记录就跳过排班校验」，
+  // 于是 artistId=999 这种压根不存在的人既能被下单、也能被改派过去。
+  console.log('\n测试81: 化妆师存在性校验');
+  {
+    const cbSrc = readCode('cloudfunctions/createBooking/index.js');
+    const ubSrc = readCode('cloudfunctions/updateBooking/index.js');
+
+    // --- 🔴 读失败 与 查到但为空 必须分开 ---
+    ['cloudfunctions/createBooking/index.js', 'cloudfunctions/updateBooking/index.js'].forEach((f) => {
+      const src = readCode(f);
+      assertTrue(f.split('/')[1] + ' 排班读失败标 failed（和「没排班」区分开）',
+        /return \{ data: \[\], failed: true \}/.test(src), '两种情况还混在一起');
+      assertTrue(f.split('/')[1] + ' 🔴 查到但为空要拦，不是跳过',
+        /schedDoc\.failed/.test(src) && /schedDoc\.data\.length === 0/.test(src),
+        '空排班还是被放过');
+      assertTrue(f.split('/')[1] + ' 会查化妆师存不存在',
+        /collection\('artists'\)/.test(src), '不查化妆师');
+    });
+
+    // --- 停用的化妆师也不能约 ---
+    assertTrue('下单拦已停用的化妆师', /已停用，请选别人/.test(cbSrc), '停用的还能约');
+    assertTrue('改派拦已停用的化妆师', /inactive: '这位化妆师已停用/.test(ubSrc), '能改派给停用的');
+    assertTrue('改派拦不存在的化妆师', /no_artist: '这位化妆师不存在/.test(ubSrc), '能改派给不存在的');
+
+    // --- 🔴 名字从服务端取，不信端上传的 ---
+    assertTrue('🔴 下单的化妆师名字取自服务端（端上列表可能是旧缓存，'
+      + '传来的名字和 artistId 对不上就把订单写成另一个人）',
+      /artistDoc\.rows\[0\] && artistDoc\.rows\[0\]\.name/.test(cbSrc), '还在信端上传的名字');
+    assertTrue('🔴 改派的化妆师名字也取自服务端',
+      /const to = await artistOf\(toId\)/.test(ubSrc), '还在信端上传的名字');
+
+    // --- 容错不能丢：集合读不到时不许把全店拦死 ---
+    assertTrue('化妆师表读不到时不拦（首次使用还没导入名单，拦了就全店下不了单）',
+      /artistDoc\.failed/.test(cbSrc), '缺容错');
+    assertTrue('排班表读不到时不拦', /容错：排班表整个读不到时不拦/.test(
+      require('fs').readFileSync(__dirname + '/../cloudfunctions/createBooking/index.js', 'utf8')), '缺容错');
+  }
+  console.log('');
+
+  // ===== 测试82: 排班保存必须能自建集合（用户 2026-09-04 报障）=====
+  // 「调整了排班之后首页没有改过来」——根因是保存一直失败：
+  // schedules 云函数不自建集合，只返回「请在云开发控制台新建集合 schedules 后重试」。
+  // 而 artists / services / settings 三个云函数早就是自建的，只有它没跟上。
+  // 实测当天云端 schedules 集合确实不存在（-502005），说明从来没写成功过。
+  console.log('\n测试82: 排班保存自建集合');
+  {
+    const schedSrc = readCode('cloudfunctions/schedules/index.js');
+
+    assertTrue('🔴 集合不存在时自己建，不让涵涵去云开发控制台点',
+      /createCollection\('schedules'\)/.test(schedSrc), '还在要求手工建集合');
+    assertTrue('🔴 不再返回「请在云开发控制台新建集合」这种要她操作后台的话',
+      !/请在云开发控制台新建集合/.test(schedSrc), '那句话还在');
+    assertTrue('建完要重试一次保存（只建集合不重试等于还是没存上）',
+      /await doSave\(\)[\s\S]{0,200}createdCollection: true/.test(schedSrc), '建完没重试');
+    assertTrue('重试仍失败要如实报错，不能假装成功',
+      /return \{ code: -1, msg: '保存失败：' \+ \(e2/.test(schedSrc), '重试失败被吞了');
+
+    // 与其他云函数一致：它们都自建
+    ['artists', 'services', 'settings'].forEach((f) => {
+      assertTrue('cloudfunctions/' + f + ' 也是自建集合（保持一致）',
+        /createCollection/.test(readCode('cloudfunctions/' + f + '/index.js')), f + ' 不自建');
+    });
+
+    // list 侧不能因为集合不存在就报错 —— 顾客要能正常浏览
+    assertTrue('list 读不到集合时返回空表（端上退回默认排班，不影响预约）',
+      /排班表不可读，返回空表/.test(
+        require('fs').readFileSync(__dirname + '/../cloudfunctions/schedules/index.js', 'utf8')),
+      'list 会把顾客侧搞挂');
+
+    // 🔴 取消某天必须真的取消
+    assertTrue('🔴 week 用 _.set 整体替换（update 的合并语义会让「取消某天排班」不生效，'
+      + '旧时段残留，顾客还能约到已关闭的日子）',
+      /week: _\.set\(data\.week\)/.test(schedSrc), 'week 被合并写入');
   }
   console.log('');
 

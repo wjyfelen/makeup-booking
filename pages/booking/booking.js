@@ -106,6 +106,9 @@ Page({
       dates: dates,
       // 带出上次填的称呼，回头客不用每次重填
       customerName: wx.getStorageSync('customerName') || '',
+      // 手机号。回头客免填 —— 和称呼同一个口径
+      customerPhone: wx.getStorageSync('customerPhone') || '',
+      phoneInvalid: false,
       selectedDateIdx: 0,
       // 默认选中第一天（今天）时必须同步 selectedDateLabel，
       // 否则用户不点日期就下一步，确认页只显示时间、没有日期。
@@ -465,6 +468,19 @@ Page({
    */
   onCustomerNameInput(e) { this.setData({ customerName: e.detail.value }); },
 
+  /**
+   * 手机号输入。只留数字 —— 顾客常粘进来带空格或 +86 的串。
+   * 校验在提交时做；输入过程中只在填够 11 位后才提示，
+   * 一输第一个数字就报红很烦。
+   */
+  onCustomerPhoneInput(e) {
+    const v = String(e.detail.value || '').replace(/\D/g, '').slice(0, 11);
+    this.setData({
+      customerPhone: v,
+      phoneInvalid: v.length === 11 && !/^1[3-9]\d{9}$/.test(v)
+    });
+  },
+
   // ===== 步骤控制（三步）=====
   goStep(n) {
     this.setData({ step: n });
@@ -492,10 +508,21 @@ Page({
   submitOrder() {
     // 授权请求必须贴着点击手势（见 askSubscribe 注释），放在本函数最前面
     this.askSubscribe();
-    const { selectedServices, selectedArtistId, selectedTime, endTime, remark, customerName } = this.data;
-    // 记住这次填的称呼，下次进来直接带出（回头客免填）
+    const { selectedServices, selectedArtistId, selectedTime, endTime, remark, customerName, customerPhone } = this.data;
+    // 记住这次填的称呼和手机号，下次进来直接带出（回头客免填）
     const cname = String(customerName || '').trim();
     if (cname) wx.setStorageSync('customerName', cname);
+
+    // 🔴 手机号选填，但填了就必须是有效的 —— 存个错号比不存更坏：
+    //    涵涵以为能联系上，真要改时间时才发现打不通。
+    //    选填的理由与称呼一致：不能因为没填就把生意拦下来。
+    const cphone = String(customerPhone || '').replace(/\D/g, '');
+    if (cphone && !/^1[3-9]\d{9}$/.test(cphone)) {
+      this.setData({ phoneInvalid: true, step: 3 });
+      util.showToast('手机号填错了，检查一下');
+      return;
+    }
+    if (cphone) wx.setStorageSync('customerPhone', cphone);
     if (!selectedServices || selectedServices.length === 0) { util.showToast('预约信息不完整，请返回重选'); return; }
     const artist = mock.getArtists().find(a => a.id === selectedArtistId);
     if (!artist) { util.showToast('请选择化妆师'); return; }
@@ -518,7 +545,8 @@ Page({
       startTime: selectedTime,
       endTime: endTime,
       remark: remark.trim(),
-      customerName: String(customerName || '').trim()
+      customerName: String(customerName || '').trim(),
+      customerPhone: cphone
     };
 
     util.showLoading('正在锁定档期...');

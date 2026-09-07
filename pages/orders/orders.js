@@ -99,6 +99,9 @@ Page({
       ...b,
       showCustomer: isBoss,
       customerLabel: this.customerLabelOf(b),
+      // 手机号：老板和该单化妆师要靠它联系顾客（改派、改时间、没到店）。
+      // 数据隔离已经在 listBookings 做了（角色三档），这里只管显示。
+      customerPhone: String(b.customerPhone || ''),
       statusText: util.getStatusText(b.status),
       statusColor: util.getStatusColor(b.status),
       depositText: util.getDepositText(b.depositStatus, b.payMode),
@@ -121,6 +124,17 @@ Page({
     }));
 
     return { bookings: list, artistOptions: this.buildArtistOptions(all) };
+  },
+
+  /**
+   * 打给顾客。老板和该单化妆师都能打 —— 改派、改时间、没到店都要联系人。
+   * 🔴 顾客那边不显示这个按钮：她自己的号码没必要打给自己，
+   *    而别人的单她压根拿不到（listBookings 只返她自己的）。
+   */
+  onCallCustomer(e) {
+    const phone = String(e.currentTarget.dataset.phone || '');
+    if (!phone) return;
+    wx.makePhoneCall({ phoneNumber: phone, fail: () => {} });
   },
 
   /**

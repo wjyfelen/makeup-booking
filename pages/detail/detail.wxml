@@ -7,7 +7,8 @@
     <view wx:if="{{service.hot}}" class="hero-badge">热门</view>
   </view>
 
-  <!-- 服务信息（名称/价格/原价/时长/评分/销量/标签） -->
+  <!-- 服务信息（名称/标签/时长/价格）
+       2026-09-20 用户要求去掉：评分、已约、分类、划线原价 -->
   <view class="detail-info card">
     <view class="detail-title">{{service.name}}</view>
     <view class="detail-tags" wx:if="{{service.tags.length > 0}}">
@@ -18,24 +19,11 @@
         <text class="meta-label">时长</text>
         <text class="meta-value">{{durationText}}</text>
       </view>
-      <view class="meta-item">
-        <text class="meta-label">评分</text>
-        <text class="meta-value">{{service.rating}} 分</text>
-      </view>
-      <view class="meta-item">
-        <text class="meta-label">已约</text>
-        <text class="meta-value">{{service.sales}}人</text>
-      </view>
-      <view class="meta-item">
-        <text class="meta-label">分类</text>
-        <text class="meta-value">{{categoryName}}</text>
-      </view>
     </view>
     <view class="detail-price-row">
       <view class="detail-price">
         <text class="price-symbol">¥</text>
         <text class="price-num">{{service.price}}</text>
-        <text class="price-original" wx:if="{{service.originalPrice > service.price}}">¥{{service.originalPrice}}</text>
       </view>
       <view class="detail-desc-inline">{{service.desc}}</view>
     </view>

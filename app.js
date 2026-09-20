@@ -24,7 +24,10 @@ App({
     timeRules: null,      // 时段规则（加价 + 定金），null = 还没拉过
     shopBasic: null,      // 定金上限 / 取消截止小时
     homeSections: ['services', 'artists'],   // 首页模块顺序（涵涵可调）
-    pendingCategoryId: null, // 首页分类格 → 服务页（tab）的参数中转，消费后即清
+    // 分类 → 服务页（tab）的参数中转，消费后即清。
+    // 🔴 2026-09-20 首页分类格删掉换成欢迎语后，暂时没有生产方了，
+    //    消费方 pages/services/services.js 仍照常读（读到 null 就是不带分类进页面）。
+    pendingCategoryId: null,
     apiBaseUrl: 'https://your-api-domain.com/api'
   },
 

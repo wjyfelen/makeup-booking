@@ -104,6 +104,20 @@ function computeBill (itemsSubtotal, startTime, rules) {
   }
 }
 const SLOT_MINUTES = 30
+// 开工时刻的步进（分钟）。30 → 只能整点/半点；15 → 可以 10:15 开工。
+// 🔴 与端上 config.js booking.startStepMinutes 同口径，由单测守护
+const START_STEP_MINUTES = Number(process.env.START_STEP_MINUTES) || 15
+
+/**
+ * 一张订单占多少分钟。
+ * 🔴 优先真实时长；老订单（2026-09-20 之前）没存 totalDuration 时回退到格数×30，
+ *    这样不刷历史数据也能把档期算对。
+ */
+function bookedMinutes(b) {
+  const d = Number(b && b.totalDuration)
+  if (d > 0) return d
+  return (Number(b && b.totalSlotCount) || 1) * SLOT_MINUTES
+}
 const OPEN_MINUTES = 0           // 00:00（全时段开放，可约与否由排班决定）
 const CLOSE_MINUTES = 24 * 60    // 24:00（最后一格 23:30 的结束时刻）
 const FUTURE_DAYS = 14           // 可约未来 N 天（含今天）
@@ -190,7 +204,10 @@ exports.main = async (event) => {
   if (cnDay !== date) return { code: -1, msg: '日期参数非法' }
 
   const startMin = slotToMinutes(startTime)
-  if (isNaN(startMin) || startMin % SLOT_MINUTES !== 0
+  // 🔴 2026-09-20「任意分钟」：开工时刻不再必须是 30 的倍数。
+  //    只要求落在步进上（默认 15 分钟，START_STEP_MINUTES 可调）——
+  //    完全不限会让「10:07 开工」这种进库，排班/对账都没法看。
+  if (isNaN(startMin) || startMin % START_STEP_MINUTES !== 0
     || startMin < OPEN_MINUTES || startMin >= CLOSE_MINUTES) {
     return { code: -1, msg: '开始时间不在营业时段内' }
   }
@@ -208,7 +225,9 @@ exports.main = async (event) => {
   const totalAmount = items.reduce((n, x) => n + x.price, 0)
   const totalDuration = items.reduce((n, x) => n + x.duration, 0)
   const totalSlotCount = items.reduce((n, x) => n + x.slotCount, 0)
-  const endMin = startMin + totalSlotCount * SLOT_MINUTES
+  // 🔴 占用区间 = 真实总时长，不再是 ceil 到 30 分钟的格数（2026-09-20「任意分钟」）。
+  //    totalSlotCount 仍然存，但只作历史快照，不再参与任何判断。
+  const endMin = startMin + totalDuration
   if (endMin > CLOSE_MINUTES) return { code: -1, msg: '所选项目在当天营业时间内排不下' }
 
   // 排班校验：所占的每一格都必须在该化妆师当天排班内（排班上云后补上，
@@ -267,7 +286,10 @@ exports.main = async (event) => {
   } else {
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
-    for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
+    // 🔴 开工时刻可能落在格中间（10:15），所以要从**它所在那一格的起点**开始扫，
+    //    扫到结束时刻压到的最后一格为止 —— 直接 m=startMin 步进 30 会漏掉尾格。
+    const firstSlot = Math.floor(startMin / SLOT_MINUTES) * SLOT_MINUTES
+    for (let m = firstSlot; m < endMin; m += SLOT_MINUTES) {
       if (daySlots.indexOf(minutesToSlot(m)) < 0) {
         return { code: -1, msg: '该化妆师在所选时段没有排班，请重新选择' }
       }
@@ -285,7 +307,7 @@ exports.main = async (event) => {
       if (created > 0 && nowMs - created >= UNPAID_EXPIRE_MINUTES * 60000) return false
     }
     const s = slotToMinutes(b.startTime)
-    const e = s + (Number(b.totalSlotCount) || 1) * SLOT_MINUTES
+    const e = s + bookedMinutes(b)
     return startMin < e && s < endMin
   })
   if (clash) return { code: -1, msg: '该时段刚被约走，请重新选择' }

@@ -3,12 +3,12 @@ const mock = require('../../data/mock.js');
 const config = require('../../config.js');
 const util = require('../../utils/util.js');
 const amount = require('../../utils/amount.js');   // 定金上限跟涵涵配的走
+const app = getApp();   // 🔴 漏了这行 → depositCap() 里 app 未定义，onLoad 抛错、setData 不执行、详情页全空（2026-09-20）
 
 Page({
   data: {
     service: null,
     offline: false,          // 该项目已下架：只读展示，不给预约入口
-    categoryName: '',
     durationText: '',
     recommendArtists: [],
     deposit: config.deposit.amount,   // onLoad 里按该项目价格重算（低价全额预收）
@@ -70,7 +70,6 @@ Page({
       //    真正收多少在预约页选完时间后才定（pages/booking moneyForTime）。
       deposit: this.depositCapOf(service.price),
       fullPrepay: service.price > 0 && service.price <= this.depositCap(),
-      categoryName,
       durationText: mock.formatDuration(service.duration),
       recommendArtists: this.matchArtists(service, categoryName)
     });

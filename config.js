@@ -25,10 +25,33 @@ module.exports = {
   //   newOrder 发给店长的「新订单提醒」——老板模式打开订单页时静默请求，攒授权次数
   //             （店长第一次授权时勾选「总是保持以上选择」，之后不再弹窗）
   //   ⚠️ 云函数侧同名模板 ID 配在 updateBooking 的环境变量 TMPL_CONFIRM / TMPL_NEW_ORDER
+  // 订阅消息模板（PRD §3.15.1 共 9 条）。
+  // 🔴 空字符串 = 还没在公众平台申请。发送方会跳过空模板，不报错、不影响订单。
+  //    申请完把 template_id 填进来（或配成云函数环境变量 TMPL_*，环境变量优先）。
+  //
+  // 🔴 微信一次性订阅：**一次授权只能发一条**，requestSubscribeMessage 单次最多请求 3 个。
+  //    所以顾客侧 5 条里只有 3 条在下单时占额度（见 CUSTOMER_PRIORITY），
+  //    其余靠她之后进小程序时补授权 —— 没额度时发送静默失败，站内仍看得到。
   subscribeTmpl: {
-    confirm: 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',   // 预约提醒 → 顾客
-    newOrder: 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0'   // 新订单提醒 → 店长
+    // ── 顾客（5 条）──
+    confirm: 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw',   // ① 商家已接单 / 已拒单
+    refundResult: '',      // ③ 取消与退款结果（涉资金，顾客要凭据）
+    remind24h: '',         // ④ 服务前 24 小时提醒（防爬单，定金制的配套）
+    expired: '',           // ② 支付超时取消
+    reassigned: '',        // ⑤ 化妆师已调整
+    // ── 老板（2 条）──
+    newOrder: 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0', // ⑥ 新订单待接单
+    bossRescheduled: '',   // ⑦ 订单已改约（老板要知情，否则按旧时间排人力）
+    // ── 化妆师（2 条，要她绑过微信才收得到）──
+    artistAssigned: '',    // ⑧ 新订单指派给我
+    artistChanged: ''      // ⑨ 我的订单有变动（取消/拒单/改派/改约）
   },
+
+  // 🔴 下单时请求哪 3 个模板的授权。用户 2026-09-07 拍板「钱的事优先」：
+  //    接单结果（不发不知道约上没）、退款结果（涉资金无凭据）、24h 提醒（防爬单）。
+  //    砍掉的两条各有替代：超时取消发生在下单后 3 分钟、顾客人还在小程序里站内可见；
+  //    改派是老板主动操作，她手上有顾客手机号和一键拨号，比推送靠谱。
+  subscribePriority: ['confirm', 'refundResult', 'remind24h'],
 
   // 5. 定金与退款规则（PRD 5.3 / 5.4）
   // 🔴 2026-09-01 起这两个值只是**兜底默认**：涵涵在「门店管理 → 收费设置」里
@@ -51,7 +74,15 @@ module.exports = {
     // 是否支付即确认。🔴 默认 false —— **店长接单是必经步骤**（2026-08-28 用户确认）：
     // 系统只知道排班表，不知道店长临时有事/不想接这个妆，「已确认」必须由她的真实动作产生。
     // ⚠️ 服务端以云函数环境变量 AUTO_CONFIRM 为准（=1 才开），本项仅供端上文案判断，两处要一致。
-    autoConfirm: false
+    autoConfirm: false,
+
+    // 🔴 顾客可选的开工时刻步进（分钟）。2026-09-20 用户「排班要支持任意分钟」
+    //    「不需要缓冲时间，可以无缝衔接」之后引入。
+    //    与**排班格**（30 分钟，schedules 里存的口径）是两件事：
+    //    排班仍按半小时格，但 45 分钟的单做完，下一单 10:45 就能接上。
+    //    ⚠️ 三处必须同口径，由单测守护：
+    //       本项 · data/mock.js START_STEP_MINUTES · 云函数环境变量 START_STEP_MINUTES
+    startStepMinutes: 15
   },
 
   // 7. 可排时段范围与粒度（00:00~24:00 全时段，30 分钟一格，共 48 格）

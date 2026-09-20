@@ -25,6 +25,70 @@ function buildSlots() {
 }
 const SLOT_ALL = buildSlots();
 
+// 🔴 2026-09-20「任意分钟」：把两件事拆开 ——
+//    SLOT_MINUTES(30) 仍然是**排班格**（涵涵在排班页点的格子、schedules 里存的口径）；
+//    START_STEP_MINUTES(15) 是**顾客可选的开工时刻步进**。
+//    以前两者是同一个数，所以 45 分钟的项目做完，下一单也只能等到整点/半点。
+const START_STEP_MINUTES = 15;
+
+function buildStarts() {
+  const list = [];
+  for (let m = SLOT_START_HOUR * MINUTES_PER_HOUR; m < SLOT_END_HOUR * MINUTES_PER_HOUR; m += START_STEP_MINUTES) {
+    list.push(String(Math.floor(m / MINUTES_PER_HOUR)).padStart(2, '0') + ':' + String(m % MINUTES_PER_HOUR).padStart(2, '0'));
+  }
+  return list;
+}
+const START_ALL = buildStarts();
+
+/** 排班格数组 ['09:00','09:30'] → 覆盖的分钟区间 [{s,e}]，连续的格合并成一段 */
+function scheduleRangesOf(daySlots) {
+  const mins = (daySlots || []).map(slotToMinutes).filter(function (m) { return !isNaN(m); })
+    .sort(function (a, b) { return a - b; });
+  const out = [];
+  mins.forEach(function (m) {
+    const last = out[out.length - 1];
+    if (last && last.e === m) last.e = m + SLOT_MINUTES;
+    else out.push({ s: m, e: m + SLOT_MINUTES });
+  });
+  return out;
+}
+
+/**
+ * 某化妆师某天已被占用的**分钟区间**。
+ * 🔴 按订单的真实时长算；老订单（2026-09-20 之前）没有 totalDuration 时回退到格数×30。
+ *    与 cloudfunctions/createBooking 的 bookedMinutes() 同口径。
+ */
+function bookedRangesOf(bookings, artistId, date) {
+  const out = [];
+  (bookings || []).forEach(function (b) {
+    if (b.artistId !== artistId || b.date !== date) return;
+    if (b.status === 'cancelled') return;
+    const s = slotToMinutes(b.startTime);
+    if (isNaN(s)) return;
+    const d = Number(b.totalDuration) > 0
+      ? Number(b.totalDuration)
+      : (Number(b.totalSlotCount) || (b.service && b.service.slotCount) || 1) * SLOT_MINUTES;
+    out.push({ s: s, e: s + d });
+  });
+  return out;
+}
+
+/** [s,e) 是否被 ranges 完全覆盖 */
+function rangesCover(ranges, s, e) {
+  let cur = s;
+  for (let guard = 0; guard < 200 && cur < e; guard++) {
+    const hit = (ranges || []).find(function (r) { return r.s <= cur && cur < r.e; });
+    if (!hit) return false;
+    cur = hit.e;
+  }
+  return cur >= e;
+}
+
+/** [s,e) 是否与任一 range 有重叠 */
+function rangesOverlap(ranges, s, e) {
+  return (ranges || []).some(function (r) { return s < r.e && r.s < e; });
+}
+
 // 'HH:MM' → 从 00:00 起的分钟数
 function slotToMinutes(slot) {
   const parts = String(slot).split(':');
@@ -55,6 +119,13 @@ const SLOT_DAWN = SLOT_ALL.filter(s => slotToMinutes(s) < DAWN_MINUTES);
 const SLOT_AM = SLOT_ALL.filter(s => slotToMinutes(s) >= DAWN_MINUTES && slotToMinutes(s) < NOON_MINUTES);
 const SLOT_PM = SLOT_ALL.filter(s => slotToMinutes(s) >= NOON_MINUTES && slotToMinutes(s) < EVENING_MINUTES);
 const SLOT_EVE = SLOT_ALL.filter(s => slotToMinutes(s) >= EVENING_MINUTES);
+
+// 🔴 顾客选时段用的分段表按 START_STEP_MINUTES（15 分钟）切；
+//    上面那四个 SLOT_* 是**排班格**（30 分钟），排班页仍用它们。别混用。
+const START_DAWN = START_ALL.filter(s => slotToMinutes(s) < DAWN_MINUTES);
+const START_AM = START_ALL.filter(s => slotToMinutes(s) >= DAWN_MINUTES && slotToMinutes(s) < NOON_MINUTES);
+const START_PM = START_ALL.filter(s => slotToMinutes(s) >= NOON_MINUTES && slotToMinutes(s) < EVENING_MINUTES);
+const START_EVE = START_ALL.filter(s => slotToMinutes(s) >= EVENING_MINUTES);
 
 // v5：时段模型由「30 分钟 34 格 07:00~24:00」扩为「30 分钟 48 格 00:00~24:00」。
 // 旧缓存的格位集合不同（缺凌晨 12 格），换 key 隔离，避免旧数据被当完整排班用。
@@ -96,7 +167,7 @@ const DEFAULT_SERVICES = [
     notice: ['请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 4, name: '直发 / 男生发型', categoryId: 3, price: 30, originalPrice: 30, duration: 60, slotCount: 1,
+    id: 4, name: '直发/男生发型', categoryId: 3, price: 30, originalPrice: 30, duration: 60, slotCount: 1,
     rating: 4.6, sales: 180, tags: [], hot: false, image: '💇',
     desc: '拉直或男生剪发造型。',
     content: ['洗剪吹', '拉直/造型'],
@@ -110,7 +181,7 @@ const DEFAULT_SERVICES = [
     notice: ['请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 6, name: '编发 / 盘发', categoryId: 3, price: 50, originalPrice: 50, duration: 60, slotCount: 1,
+    id: 6, name: '编发/盘发', categoryId: 3, price: 50, originalPrice: 50, duration: 60, slotCount: 1,
     rating: 4.8, sales: 150, tags: ['新娘'], hot: false, image: '💇',
     desc: '编发或盘发造型，新娘造型常用。',
     content: ['编发/盘发造型', '提供发饰搭配建议'],
@@ -145,42 +216,42 @@ const DEFAULT_SERVICES = [
     notice: ['请在备注中说明妆面风格（亚裔/千金/领证/网感/烟熏/应援）', '请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 11, name: '淡妆 + 睫毛', categoryId: 2, price: 108, originalPrice: 148, duration: 60, slotCount: 1,
+    id: 11, name: '淡妆+睫毛', categoryId: 2, price: 108, originalPrice: 148, duration: 60, slotCount: 1,
     rating: 4.8, sales: 420, tags: ['套餐'], hot: false, image: '🎁',
     desc: '日常淡妆搭配自带睫毛。',
     content: ['日常淡妆', '粘贴自带睫毛 1 对'],
     notice: ['请自备睫毛', '请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 12, name: '淡妆 + 拉直 / 卷发', categoryId: 2, price: 118, originalPrice: 168, duration: 90, slotCount: 2,
+    id: 12, name: '淡妆+拉直/卷发', categoryId: 2, price: 118, originalPrice: 168, duration: 90, slotCount: 2,
     rating: 4.8, sales: 280, tags: ['套餐'], hot: false, image: '🎁',
     desc: '淡妆搭配拉直或卷发造型。',
     content: ['日常淡妆', '拉直/卷发造型'],
     notice: ['请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 13, name: '淡妆 + 睫毛 + 半披 / 盘发', categoryId: 2, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
+    id: 13, name: '淡妆+睫毛+半披/盘发', categoryId: 2, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
     rating: 4.8, sales: 190, tags: ['套餐', '新娘'], hot: false, image: '🎁',
     desc: '淡妆+睫毛+半披或盘发，适合轻婚纱/领证。',
     content: ['日常淡妆', '粘贴睫毛', '半披/盘发造型'],
     notice: ['请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 14, name: '精致妆 + 睫毛', categoryId: 2, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
+    id: 14, name: '精致妆+睫毛', categoryId: 2, price: 138, originalPrice: 198, duration: 90, slotCount: 2,
     rating: 4.9, sales: 350, tags: ['套餐'], hot: true, image: '🎁',
     desc: '精致妆搭配自带睫毛。',
     content: ['精致妆容', '粘贴自带睫毛 1 对'],
     notice: ['请自备睫毛', '请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 15, name: '精致妆 + 睫毛 + 拉直 / 卷发', categoryId: 2, price: 158, originalPrice: 228, duration: 120, slotCount: 2,
+    id: 15, name: '精致妆+睫毛+拉直/卷发', categoryId: 2, price: 158, originalPrice: 228, duration: 120, slotCount: 2,
     rating: 4.9, sales: 220, tags: ['套餐'], hot: false, image: '🎁',
     desc: '精致妆+睫毛+拉直或卷发，派对宴会全套。',
     content: ['精致妆容', '粘贴睫毛', '拉直/卷发造型'],
     notice: ['请提前 10 分钟到店', '临期取消定金不退']
   },
   {
-    id: 16, name: '精致妆 + 睫毛 + 半披 / 盘发', categoryId: 2, price: 168, originalPrice: 258, duration: 120, slotCount: 2,
+    id: 16, name: '精致妆+睫毛+半披/盘发', categoryId: 2, price: 168, originalPrice: 258, duration: 120, slotCount: 2,
     rating: 5.0, sales: 300, tags: ['套餐', '新娘'], hot: true, image: '🎁',
     desc: '精致妆+睫毛+半披或盘发，新娘主推。',
     content: ['精致妆容', '粘贴睫毛', '半披/盘发造型', '提供配饰'],
@@ -303,12 +374,6 @@ DEFAULT_ARTISTS[1].schedule = scheduleXiaomin;
 DEFAULT_ARTISTS[2].schedule = scheduleXiaowei;
 DEFAULT_ARTISTS[3].schedule = scheduleXiaoA;
 
-// ===== 轮播 Banner（PRD 3.1）=====
-const banners = [
-  { id: 1, image: '/images/banner-1.jpg', title: '新娘妆特惠', subtitle: '婚前试妆 · 全程跟妆', discount: '立减500元', bgColor: '#E4D6C6', icon: '', targetServiceId: 16 },
-  { id: 2, image: '/images/banner-2.jpg', title: '新人首单', subtitle: '日常淡妆', discount: '仅¥128起', bgColor: '#EFE6DA', icon: '', targetServiceId: 9 },
-  { id: 3, image: '/images/banner-3.jpg', title: '派对季', subtitle: '精致妆 · 烟熏妆', discount: '8折优惠', bgColor: '#E7E0D2', icon: '', targetServiceId: 10 }
-];
 
 // ===== 占位视觉（定制素材未到位前的统一口径） =====
 // 项目图 = 项目名首字、化妆师头像 = 名字末字（涵/敏/伟/A），配 avatarColor 暖色底。
@@ -622,24 +687,31 @@ function getBookedSlots(bookings, artistId, date) {
 function buildDayGrid(p) {
   const artists = p.artists || [];
   const schedules = p.schedules || {};
-  const n = Math.max(1, p.slotCount || 1);
+  // 🔴 占用按**真实时长**算（2026-09-20「任意分钟」）。老调用方只传 slotCount 时
+  //    回退到 slotCount×30，保证既有用例与历史行为不变。
+  const durationMin = Number(p.durationMin) > 0
+    ? Number(p.durationMin)
+    : Math.max(1, p.slotCount || 1) * SLOT_MINUTES;
   const weekday = new Date(String(p.date).replace(/-/g, '/')).getDay();
-  const passed = p.isToday ? getPassedSlots(SLOT_ALL, p.now) : [];
+  const passed = p.isToday ? getPassedSlots(START_ALL, p.now) : [];
+  const dayEnd = SLOT_END_HOUR * MINUTES_PER_HOUR;
 
   const columns = artists.map(function (a) {
     const daySlots = ((schedules[a.id] || {})[weekday] || []).slice();
-    const booked = getBookedSlots(p.bookings, a.id, p.date);
+    const schedRanges = scheduleRangesOf(daySlots);
+    const busy = bookedRangesOf(p.bookings, a.id, p.date);
     const cells = {};
-    SLOT_ALL.forEach(function (t, idx) {
-      if (daySlots.indexOf(t) < 0) { cells[t] = 'rest'; return; }
-      if (booked.indexOf(t) >= 0) { cells[t] = 'booked'; return; }
+    START_ALL.forEach(function (t) {
+      const s = slotToMinutes(t);
+      const e = s + durationMin;
+      // 本时刻不在排班内 → 休息
+      if (!(schedRanges.some(function (r) { return r.s <= s && s < r.e; }))) { cells[t] = 'rest'; return; }
+      // 本时刻已被别的单压住 → 已约
+      if (busy.some(function (r) { return r.s <= s && s < r.e; })) { cells[t] = 'booked'; return; }
       if (passed.indexOf(t) >= 0) { cells[t] = 'passed'; return; }
-      // 该格本身空闲，还要看后续 n-1 格能不能连上
-      let fit = idx + n <= SLOT_ALL.length;
-      for (let j = 1; fit && j < n; j++) {
-        const next = SLOT_ALL[idx + j];
-        if (daySlots.indexOf(next) < 0 || booked.indexOf(next) >= 0 || passed.indexOf(next) >= 0) fit = false;
-      }
+      // 本时刻空闲，还要看**整段时长**排不排得下：
+      // 排班要盖满、不能压到别的单、不能跨过 24:00
+      const fit = e <= dayEnd && rangesCover(schedRanges, s, e) && !rangesOverlap(busy, s, e);
       cells[t] = fit ? 'ok' : 'nofit';
     });
     return {
@@ -653,12 +725,12 @@ function buildDayGrid(p) {
     };
   });
 
-  const rows = SLOT_ALL.map(function (t) {
+  const rows = START_ALL.map(function (t) {
     const okIds = columns.filter(function (c) { return c.cells[t] === 'ok'; }).map(function (c) { return c.artistId; });
     return { time: t, okCount: okIds.length, okArtistIds: okIds };
   });
 
-  return { slots: SLOT_ALL.slice(), columns: columns, rows: rows };
+  return { slots: START_ALL.slice(), columns: columns, rows: rows };
 }
 
 /**
@@ -680,6 +752,13 @@ function pickLeastLoadedArtist(bookings, date, candidateIds, artistList) {
   ids.slice().sort(function (x, y) { return order.indexOf(x) - order.indexOf(y); })
      .forEach(function (id) { if (best === null || load[id] < load[best]) best = id; });
   return best;
+}
+
+/** 开工时刻 + 真实时长（分钟）→ 结束时刻。「任意分钟」下一律用它，别再用格数算 */
+function calcEndTimeByMinutes(startTime, durationMin) {
+  const startMinutes = slotToMinutes(startTime);
+  if (isNaN(startMinutes)) return startTime;
+  return minutesToSlot(startMinutes + Math.max(1, Number(durationMin) || SLOT_MINUTES));
 }
 
 function calcEndTime(startTime, n) {
@@ -721,10 +800,18 @@ module.exports = {
   setArtistCache,
   getArtists,
   resetArtistCache,
-  banners,
   shopInfo,
   SLOT_ALL,
+  START_ALL,
+  START_STEP_MINUTES,
+  calcEndTimeByMinutes,
+  scheduleRangesOf,
+  bookedRangesOf,
   SLOT_DAWN,
+  START_DAWN,
+  START_AM,
+  START_PM,
+  START_EVE,
   SLOT_AM,
   SLOT_PM,
   SLOT_EVE,

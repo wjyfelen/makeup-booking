@@ -95,7 +95,9 @@ exports.main = async (event) => {
       .filter(b => ACTIVE_STATUSES.indexOf(b.status) >= 0)
       .map(b => ({
         artistId: b.artistId, date: b.date, startTime: b.startTime,
-        totalSlotCount: b.totalSlotCount, status: b.status
+        // 🔴 totalDuration 必须带上：端上按真实时长画档期（2026-09-20「任意分钟」）。
+        //    totalSlotCount 仍带着，供老订单回退用。
+        totalDuration: b.totalDuration, totalSlotCount: b.totalSlotCount, status: b.status
       }))
     return { code: 0, occupancy: occupancy }
   }

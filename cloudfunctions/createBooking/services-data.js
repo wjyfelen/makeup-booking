@@ -30,7 +30,7 @@ module.exports = [
   },
   {
     "id": 4,
-    "name": "直发 / 男生发型",
+    "name": "直发/男生发型",
     "price": 30,
     "duration": 60,
     "slotCount": 2,
@@ -46,7 +46,7 @@ module.exports = [
   },
   {
     "id": 6,
-    "name": "编发 / 盘发",
+    "name": "编发/盘发",
     "price": 50,
     "duration": 60,
     "slotCount": 2,
@@ -86,7 +86,7 @@ module.exports = [
   },
   {
     "id": 11,
-    "name": "淡妆 + 睫毛",
+    "name": "淡妆+睫毛",
     "price": 108,
     "duration": 60,
     "slotCount": 2,
@@ -94,7 +94,7 @@ module.exports = [
   },
   {
     "id": 12,
-    "name": "淡妆 + 拉直 / 卷发",
+    "name": "淡妆+拉直/卷发",
     "price": 118,
     "duration": 90,
     "slotCount": 3,
@@ -102,7 +102,7 @@ module.exports = [
   },
   {
     "id": 13,
-    "name": "淡妆 + 睫毛 + 半披 / 盘发",
+    "name": "淡妆+睫毛+半披/盘发",
     "price": 138,
     "duration": 90,
     "slotCount": 3,
@@ -110,7 +110,7 @@ module.exports = [
   },
   {
     "id": 14,
-    "name": "精致妆 + 睫毛",
+    "name": "精致妆+睫毛",
     "price": 138,
     "duration": 90,
     "slotCount": 3,
@@ -118,7 +118,7 @@ module.exports = [
   },
   {
     "id": 15,
-    "name": "精致妆 + 睫毛 + 拉直 / 卷发",
+    "name": "精致妆+睫毛+拉直/卷发",
     "price": 158,
     "duration": 120,
     "slotCount": 4,
@@ -126,7 +126,7 @@ module.exports = [
   },
   {
     "id": 16,
-    "name": "精致妆 + 睫毛 + 半披 / 盘发",
+    "name": "精致妆+睫毛+半披/盘发",
     "price": 168,
     "duration": 120,
     "slotCount": 4,

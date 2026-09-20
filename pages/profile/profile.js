@@ -69,6 +69,9 @@ Page({
       // 化妆师：行程与排班是她每天要看的，除了 tabBar 也从「我的」给一条路
       menuList.push({ text: '我的行程', page: '/pages/today/today', isTab: true });
       menuList.push({ text: '我的排班', page: '/pages/my-schedule/my-schedule', isTab: true });
+      // 🔴 化妆师也要能攒授权：她那两条通知（新单指派 / 订单有变动）
+      //    没授权就永远发不出去，而她不上班就白等或白跑
+      menuList.push({ text: '开启接单提醒', page: 'subscribe', isTab: false });
     }
     if (showBossMenu) {
       // 老板功能统一收进「门店管理」一个入口，明细在里面（2026-08-30 用户拍板：
@@ -161,8 +164,16 @@ Page({
     // 微信口径：一次授权只能发一条；首次弹窗勾「总是保持以上选择」后，
     // 之后每次点击静默 +1 次配额，不再弹窗。
     if (page === 'subscribe') {
-      const tmpl = config.subscribeTmpl && config.subscribeTmpl.newOrder;
-      if (!tmpl) {
+      // 🔴 按角色请求对应的模板，单次最多 3 个：
+      //    老板 2 条（新订单待接单 / 订单已改约）、化妆师 2 条（新单指派 / 有变动）。
+      //    一次授权只能发一条，所以文案要告诉她「可多点几次攒次数」。
+      const tmpls = config.subscribeTmpl || {};
+      const keys = app.isArtist && app.isArtist()
+        ? ['artistAssigned', 'artistChanged']
+        : ['newOrder', 'bossRescheduled'];
+      const ids = keys.map(k => tmpls[k]).filter(Boolean).slice(0, 3);
+      const tmpl = ids[0];
+      if (!ids.length) {
         wx.showModal({
           title: '提醒功能未开通',
           content: '订阅消息模板还在申请中，开通后这里即可开启新订单提醒。',
@@ -175,9 +186,10 @@ Page({
         return;
       }
       wx.requestSubscribeMessage({
-        tmplIds: [tmpl],
+        tmplIds: ids,
         success: (res) => {
-          const ok = res[tmpl] === 'accept';
+          // 有一个同意就算开了 —— 部分同意也比没有好
+          const ok = ids.some(id => res[id] === 'accept');
           util.showToast(ok ? '已开启，可多点几次攒提醒次数' : '未开启，来单不会有提醒', ok ? 'success' : 'none');
         },
         fail: (err) => util.showToast('开启失败：' + (err.errMsg || '请重试'))

@@ -127,6 +127,27 @@ Page({
   },
 
   /**
+   * 顺手补订阅授权。
+   *
+   * 🔴 必须在 bindtap 处理函数里**同步**调用第一句：微信要求
+   *    requestSubscribeMessage 由用户点击手势触发（放异步回调里报
+   *    "can only be invoked by user TAP gesture"，booking.js 踩过）。
+   *
+   * 为什么这里也要请求：一次授权只能发一条。下单时占了 3 个额度
+   * （接单结果/退款结果/24h 提醒），顾客每做一次操作就是一次补额度的机会 ——
+   * 不补的话她后面的通知就真的发不出去了。
+   *
+   * 同意/拒绝/没配模板都不影响后续流程：通知是增值，不是门槛。
+   */
+  topUpSubscribe(keys) {
+    if (!wx.requestSubscribeMessage) return;
+    const tmpls = config.subscribeTmpl || {};
+    const ids = (keys || []).map(k => tmpls[k]).filter(Boolean).slice(0, 3);
+    if (!ids.length) return;
+    wx.requestSubscribeMessage({ tmplIds: ids, complete: () => {} });
+  },
+
+  /**
    * 打给顾客。老板和该单化妆师都能打 —— 改派、改时间、没到店都要联系人。
    * 🔴 顾客那边不显示这个按钮：她自己的号码没必要打给自己，
    *    而别人的单她压根拿不到（listBookings 只返她自己的）。
@@ -316,6 +337,8 @@ Page({
 
   // 顾客/老板：取消预约（PRD 3.6：取消前弹窗明示退款结果，确认后执行）
   onCancelBooking(e) {
+    // 🔴 贴着点击手势补授权：这一单马上要发「退款结果」，没额度就发不出去
+    this.topUpSubscribe(['refundResult']);
     const id = e.currentTarget.dataset.id;
     const order = (app.globalData.bookings || []).find(b => b.id === id);
     // 不再静默返回：找不到订单时给出提示并刷新，否则用户只看到「点了没反应」
@@ -368,6 +391,9 @@ Page({
    * 顾客点了会收到「请联系店家」的提示。
    */
   onReschedule(e) {
+    // 改约后会给老板发「订单已改约」、给化妆师发「有变动」——那两条不占顾客额度；
+    // 顾客自己要收的是改约后的确认，顺手补一次 confirm 的额度
+    this.topUpSubscribe(['confirm']);
     const id = e.currentTarget.dataset.id;
     const order = (app.getOrdersByRole() || []).find(b => b.id === id);
     if (!order) return Promise.resolve();

@@ -729,7 +729,12 @@ async function main() {
     const g = mock.buildDayGrid({ artists: artistsFix, schedules: schedules, bookings: bookings, date: date, slotCount: 2, isToday: false });
 
     assertTrue('列数 = 化妆师数', g.columns.length === 3, `got ${g.columns.length}`);
-    assertTrue('行数 = 48 格', g.rows.length === 48, `got ${g.rows.length}`);
+    // 🔴 口径变更（用户 2026-09-20「任意分钟」）：选择网格按 15 分钟步进 = 96 行，
+    //    而**排班格仍是 30 分钟 = 48 格**（排班页 schedule.js 用的还是 SLOT_ALL）。
+    //    两个数必须都钉住，否则哪天有人把它们又合并成一个也没人发现。
+    assertTrue('选择网格行数 = 96（15 分钟步进）', g.rows.length === 96, `got ${g.rows.length}`);
+    assertEqual('排班格仍是 48（30 分钟一格，排班页在用）', mock.SLOT_ALL.length, 48);
+    assertEqual('可选开工时刻步进 = 15 分钟', mock.START_STEP_MINUTES, 15);
     assertTrue('列顺序与传入一致', g.columns.map(c => c.name).join(',') === '涵涵,小敏,小伟', `got ${g.columns.map(c => c.name).join(',')}`);
     assertTrue('老板列带 isBoss 标识', g.columns[0].isBoss === true, 'boss flag lost');
 
@@ -815,7 +820,13 @@ async function main() {
     assertTrue('选人行 = 谁都行 + 全部化妆师', a.data.pickerArtists.length === mock.DEFAULT_ARTISTS.length + 1, `got ${a.data.pickerArtists.length}`);
     assertTrue('时段分四段（含凌晨）', a.data.slotSections.length === 4, `got ${a.data.slotSections.length}`);
     const totalSlots = a.data.slotSections.reduce((n, g) => n + g.slots.length, 0);
-    assertTrue('四段格数合计 = 48 格', totalSlots === 48, `got ${totalSlots}`);
+    // 🔴 口径变更（2026-09-20「任意分钟」）：顾客可选时刻按 15 分钟步进 = 96 个；
+    //    排班格仍是 30 分钟 = 48 格。两个数分别钉住，别再假设它们相等。
+    assertTrue('四段可选时刻合计 = 96（15 分钟步进）', totalSlots === 96, `got ${totalSlots}`);
+    assertEqual('排班格（30 分钟）仍是 48', mock.SLOT_ALL.length, 48);
+    assertEqual('四段可选时刻并起来 = START_ALL',
+      mock.START_DAWN.length + mock.START_AM.length + mock.START_PM.length + mock.START_EVE.length,
+      mock.START_ALL.length);
     assertTrue('默认展开一段（不是 48 格全摊开）', a.data.slotSections.filter(g => g.open).length === 1, 'open sections != 1');
     assertTrue('选人行带姓名与头像字段', !!a.data.pickerArtists[1].name && 'avatarImage' in a.data.pickerArtists[1], 'no name/avatarImage');
 
@@ -1157,7 +1168,9 @@ async function main() {
     }
     // 全时段开放后 06:00 合法；越界改用 24:00（已超末格）与非整格 10:15
     assertTrue('超出末格（24:00）被拒', (await createBooking.main(mk({ startTime: '24:00' }))).code === -1, '未拦');
-    assertTrue('非整格时间被拒', (await createBooking.main(mk({ startTime: '10:15' }))).code === -1, '未拦');
+    // 🔴 口径变更（用户 2026-09-20「排班要支持任意分钟」「不需要缓冲时间，可以无缝衔接」）：
+    //    开工时刻不再必须是整 30 分，改成按步进 START_STEP_MINUTES（默认 15）。
+    //    这里不是放宽校验 —— 换了判据，所以两个方向都要钉住。
     assertTrue('同化妆师同时段冲突被拒', (await createBooking.main(mk({}))).code === -1, '撞单未拦');
     assertTrue('同化妆师不重叠时段可约', (await createBooking.main(mk({ startTime: '12:00' }))).code === 0, '误拦');
 
@@ -1171,6 +1184,21 @@ async function main() {
     as('o-boss');
     r = await listBookings.main();
     assertTrue('老板看到全部订单', r.bookings.length === 2 && r.role === 'boss', `got ${r.bookings.length}/${r.role}`);
+
+    // --- 开工时刻：整格 → 按步进（用户 2026-09-20「任意分钟」）---
+    // 🔴 放在计数断言之后：这里会真造出一张单，放前面会把「顾客1 有 2 单」顶成 3 单。
+    // ⚠️ 时刻要挑本块没造过单的：10:xx 已被前面的用例占用，
+    //    用它测校验会撞上「时段被约走」，测的就不是校验了（2026-09-20 踩过两次）
+    as('o-customer-1');
+    const rOk = await createBooking.main(mk({ startTime: '16:15' }));
+    assertTrue('步进上的非整格时间（16:15）现在允许',
+      rOk.code === 0, '16:15 被误拦了：' + JSON.stringify(rOk));
+    const rBad1 = await createBooking.main(mk({ startTime: '17:07' }));
+    assertTrue('不在步进上的时间（17:07）仍被拒',
+      rBad1.code === -1 && /营业时段/.test(rBad1.msg || ''), '拦的理由不对：' + JSON.stringify(rBad1));
+    const rBad2 = await createBooking.main(mk({ startTime: '17:20' }));
+    assertTrue('不在步进上的时间（17:20）仍被拒',
+      rBad2.code === -1 && /营业时段/.test(rBad2.msg || ''), '拦的理由不对：' + JSON.stringify(rBad2));
 
     // --- listBookings：服务端过期清理（15 分钟口径与 config 一致）---
     as('o-customer-1');
@@ -2311,11 +2339,16 @@ async function main() {
       assertTrue(`${label}不直接取全量表`, realUse.length === 0,
         `${f} 仍在用 getServices(true) 取数，会露出已下架项目：\n      ${realUse.map((l) => l.trim()).join('\n      ')}`);
     });
-    assertTrue('分类栏用上架分类',
-      rd('pages/index/index.js').indexOf('getActiveCategories()') >= 0
-      && rd('pages/services/services.js').indexOf('getActiveCategories()') >= 0
+    // 🔴 首页 2026-09-20 起不渲染分类了（分类格整块换成欢迎语），所以它退出这条规则的
+    //    适用范围 —— 规则本身没放宽：**凡是渲染分类的页面**仍必须用上架分类。
+    assertTrue('分类栏用上架分类（渲染分类的页面）',
+      rd('pages/services/services.js').indexOf('getActiveCategories()') >= 0
       && rd('pages/booking/booking.js').indexOf('getActiveCategories()') >= 0,
       '有页面仍在渲染全量分类');
+    assertTrue('首页确实不渲染分类了（否则它必须回到上面那条名单里）',
+      !/getActiveCategories\(\)/.test(rd('pages/index/index.js'))
+      && !/category-grid/.test(rd('pages/index/index.wxml')),
+      '首页又渲染分类了，但没按上架分类取数');
 
     // --- 详情页：老分享卡片点进来能看，但不给约 ---
     const dj = rd('pages/detail/detail.js');
@@ -4765,8 +4798,11 @@ async function main() {
       (await ub65.main({ id: o.id, action: 'reschedule', date: dayOf(-1), startTime: '10:00' })).code === -1, '未拦');
     assertTrue('超出 14 天窗口被拒',
       (await ub65.main({ id: o.id, action: 'reschedule', date: dayOf(20), startTime: '10:00' })).code === -1, '未拦');
-    assertTrue('非整格时间被拒',
-      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:15' })).code === -1, '未拦');
+    // 🔴 同 createBooking：改约也按步进校验（2026-09-20「任意分钟」）
+    assertTrue('改约到步进上的 10:15 允许',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:15' })).code === 0, '10:15 被误拦');
+    assertTrue('改约到不在步进上的 10:07 被拒',
+      (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '10:07' })).code === -1, '未拦');
     assertTrue('当天排不下（末端越界）被拒',
       (await ub65.main({ id: o.id, action: 'reschedule', date: DAT, startTime: '23:30' })).code === -1, '未拦');
 
@@ -6084,6 +6120,340 @@ async function main() {
     assertTrue('🔴 week 用 _.set 整体替换（update 的合并语义会让「取消某天排班」不生效，'
       + '旧时段残留，顾客还能约到已关闭的日子）',
       /week: _\.set\(data\.week\)/.test(schedSrc), 'week 被合并写入');
+  }
+  console.log('');
+
+  // ===== 测试83: 订阅消息补齐到 9 条（用户 2026-09-07「消息提醒得补齐」）=====
+  console.log('\n测试83: 订阅消息 9 条');
+  {
+    const cfg83 = require('../config.js');
+    const ubSrc = readCode('cloudfunctions/updateBooking/index.js');
+    const rmSrc = readCode('cloudfunctions/reminder/index.js');
+    const bkSrc = readCode('pages/booking/booking.js');
+    const ordSrc = readCode('pages/orders/orders.js');
+    const profSrc = readCode('pages/profile/profile.js');
+
+    // --- 9 个模板位都在 ---
+    const KEYS = ['confirm', 'expired', 'refundResult', 'remind24h', 'reassigned',
+                  'newOrder', 'bossRescheduled', 'artistAssigned', 'artistChanged'];
+    KEYS.forEach((k) => {
+      assertTrue('config 有模板位 ' + k, k in (cfg83.subscribeTmpl || {}), '缺 ' + k);
+    });
+    assertEqual('恰好 9 个（PRD §3.15.1）', Object.keys(cfg83.subscribeTmpl).length, 9);
+
+    // --- 🔴 没申请的留空要能跳过，不能拦住订单 ---
+    assertTrue('🔴 空模板直接跳过（还没申请的不能让通知报错拖垮订单流转）',
+      /if \(!templateId\)[\s\S]{0,160}return/.test(ubSrc), '空模板会硬调微信接口');
+    assertTrue('reminder 里也跳过空模板',
+      /if \(!templateId\) \{ console\.log/.test(rmSrc), 'reminder 没跳过');
+
+    // --- 各场景的发送点 ---
+    const HOOKS = [
+      ['取消 → 顾客退款结果', /TMPL_REFUND, order\._openid/],
+      ['取消 → 化妆师有变动', /这单取消了/],
+      ['改约 → 老板', /TMPL_BOSS_RESCHEDULED/],
+      ['改约 → 化妆师', /时间改到/],
+      ['改派 → 顾客', /TMPL_REASSIGNED, order\._openid/],
+      ['改派 → 新化妆师', /TMPL_ARTIST_ASSIGNED, toOpen/],
+      ['改派 → 原化妆师', /这单改派给了/],
+      ['拒单 → 顾客退款', /店家无法接单，定金/],
+      ['拒单 → 化妆师', /这单被拒了/],
+      ['接单 → 化妆师指派', /TMPL_ARTIST_ASSIGNED, aid/]
+    ];
+    HOOKS.forEach(([name, re]) => {
+      assertTrue('发送点：' + name, re.test(ubSrc), '缺这条通知');
+    });
+
+    // --- 🔴 一次授权只能发一条：下单最多请求 3 个 ---
+    assertTrue('🔴 下单请求的模板数上限 3（微信单次上限，超了整次请求失败）',
+      /\.slice\(0, 3\)/.test(bkSrc), '没限制个数');
+    assertTrue('🔴 空模板要先过滤掉（传空串进去会让整次授权失败，'
+      + '连已申请的那几个也一起授权不上）',
+      /\.filter\(Boolean\)/.test(bkSrc), '没过滤空串');
+    assertEqual('下单优先请求 3 个（钱的事优先：接单/退款/24h）',
+      (cfg83.subscribePriority || []).length, 3);
+    assertTrue('优先级里是退款结果和 24h 提醒',
+      cfg83.subscribePriority.indexOf('refundResult') >= 0 && cfg83.subscribePriority.indexOf('remind24h') >= 0,
+      JSON.stringify(cfg83.subscribePriority));
+
+    // --- 补授权的入口 ---
+    assertTrue('取消时补退款结果的额度', /topUpSubscribe\(\['refundResult'\]\)/.test(ordSrc), '不补额度');
+    assertTrue('改约时补额度', /topUpSubscribe\(\['confirm'\]\)/.test(ordSrc), '不补额度');
+    assertTrue('🔴 补授权贴着点击手势（放异步回调里微信直接报 TAP gesture 错）',
+      /onCancelBooking\(e\) \{\s*\n[^\n]*topUpSubscribe/.test(ordSrc), '没贴着手势');
+    assertTrue('老板/化妆师按角色请求各自的模板',
+      /app\.isArtist\(\)[\s\S]{0,120}artistAssigned/.test(profSrc), '两种角色请求同一批模板');
+    assertTrue('🔴 化妆师也有攒授权的入口（没授权她那两条永远发不出去）',
+      /开启接单提醒[\s\S]{0,60}isTab: false/.test(profSrc) && /isArtist\)/.test(profSrc), '化妆师没入口');
+
+    // --- 定时任务 ---
+    const rmCfg = JSON.parse(require('fs').readFileSync(__dirname + '/../cloudfunctions/reminder/config.json', 'utf8'));
+    assertTrue('reminder 配了定时触发器', (rmCfg.triggers || []).some(t => t.type === 'timer'), '没有 timer');
+    assertTrue('reminder 声明了 subscribeMessage.send 权限（不声明报 -604101）',
+      ((rmCfg.permissions || {}).openapi || []).indexOf('subscribeMessage.send') >= 0, '缺权限声明');
+    assertTrue('🔴 只提醒已确认的单（待确认的还没定下来，提醒了顾客以为约成了）',
+      /status: 'confirmed'/.test(rmSrc), '把待确认的也提醒了');
+    assertTrue('🔴 先占标记再发送（反过来一旦标记写失败，下一轮会再发一次）',
+      /先占标记再发/.test(
+        require('fs').readFileSync(__dirname + '/../cloudfunctions/reminder/index.js', 'utf8')),
+      '没有防重发');
+    assertTrue('防重发用条件更新（并发触发只有一个抢到）',
+      /remind24hAt: _\.exists\(false\)/.test(rmSrc), '并发会重复发');
+    assertTrue('超时清理也用条件更新（从旧快照盲写会把刚支付的单覆盖成已取消）',
+      /where\(\{ _id: b\._id, status: 'unpaid' \}\)/.test(rmSrc), '会误杀已支付的单');
+    assertTrue('分页读全（单次 100 条上限会漏单）', /skip\(i \* 100\)/.test(rmSrc), '没分页');
+  }
+  console.log('');
+
+  // ===== 测试84: 用了 app 就必须先 getApp()（用户 2026-09-20 报障）=====
+  // 「我点击精致妆怎么没有反应」「没办法通过项目选化妆师」——根因不在点击，
+  // 在 pages/detail/detail.js 用了 app.globalData / app.loadTimeRules()
+  // 却从来没写过 const app = getApp()。
+  //
+  // 🔴 为什么现象是「没反应」而不是报错：
+  //    onLoad 里 setData({ deposit: this.depositCapOf(...) }) 的**参数求值**先跑，
+  //    depositCap() 里碰到未定义的 app 抛 ReferenceError → setData 整个没执行 →
+  //    data.service 永远是 null → 详情页全空：没价格、没推荐化妆师、预约按钮也没数据。
+  //    它不走「服务不存在」那条分支，所以连 toast 都不弹（探针实测 4 次进页面零 toast）。
+  //
+  // 09-01 eb2e2c5（定金跟上限走）引入，到 09-20 报障整整 19 天没人发现——
+  // 因为单测跑在 node 里，app 是小程序运行时的全局，静态测试碰不到。
+  // 所以这条做成**全仓扫描**：谁用 app 谁就得声明，不是只钉 detail 一个文件。
+  console.log('\n测试84: 用了 app 必须 getApp()');
+  {
+    const fsx = require('fs');
+    const pathx = require('path');
+    const root = pathx.join(__dirname, '..');
+    const dirs = ['pages', 'components', 'custom-tab-bar'];
+    const files = [];
+    dirs.forEach((d) => {
+      const abs = pathx.join(root, d);
+      if (!fsx.existsSync(abs)) return;
+      const walk = (cur) => {
+        fsx.readdirSync(cur).forEach((name) => {
+          const full = pathx.join(cur, name);
+          if (fsx.statSync(full).isDirectory()) return walk(full);
+          if (/\.js$/.test(name)) files.push(pathx.relative(root, full));
+        });
+      };
+      walk(abs);
+    });
+
+    assertTrue('扫到了页面/组件 js（扫不到说明这条断言是空跑的）', files.length > 10, '只扫到 ' + files.length + ' 个');
+
+    const offenders = [];
+    files.forEach((rel) => {
+      const src = readCode(rel);
+      // 只看裸 app.xxx 的用法；this.app / xxxApp. 不算
+      const uses = /(^|[^.\w$])app\s*\.\s*[a-zA-Z_$]/.test(src);
+      const declares = /(const|let|var)\s+app\s*=\s*getApp\(\)/.test(src);
+      if (uses && !declares) offenders.push(rel);
+    });
+    assertTrue('🔴 没有页面在用 app 却不声明 const app = getApp()',
+      offenders.length === 0, '漏声明：' + offenders.join(', '));
+
+    // 定点钉住这次这个（改回去要当场红）
+    const detailSrc = readCode('pages/detail/detail.js');
+    assertTrue('🔴 pages/detail/detail.js 顶部声明了 app',
+      /(const|let|var)\s+app\s*=\s*getApp\(\)/.test(detailSrc), 'detail 又没声明 app');
+    assertTrue('detail 仍然按涵涵配的上限算定金（别为了修 app 把这条改掉）',
+      /app\.globalData\.shopBasic/.test(detailSrc), 'depositCap 的数据源被改了');
+    assertTrue('detail 进页面会拉一次时段规则',
+      /app\.loadTimeRules\(\)/.test(detailSrc), 'onShow 不拉规则了');
+  }
+  console.log('');
+
+  // ===== 测试85: 首页轮播 Banner 整块删除（用户 2026-09-20「首页的滚动banner整个去掉」）=====
+  // 素材是 CC 占位图、文案里的「立减500元 / 8折」没有任何人维护，留着等于对顾客撒谎。
+  // 这条是防回退：以后谁把 swiper 抄回首页，或者 mock 又导出 banners，当场红。
+  console.log('\n测试85: 首页无轮播 Banner');
+  {
+    const idxWxml = readCode('pages/index/index.wxml');
+    const idxJs = readCode('pages/index/index.js');
+    const idxWxss = readCode('pages/index/index.wxss');
+    const mockSrc = readCode('data/mock.js');
+
+    assertTrue('🔴 首页 WXML 里没有 swiper（轮播已整块删除）',
+      !/<swiper[\s>]/.test(idxWxml), 'swiper 又回来了');
+    assertTrue('首页 WXML 里没有任何 banner 节点', !/banner/i.test(idxWxml), 'banner 节点还在');
+    assertTrue('首页 js 不再取 banners / 不再有 onBannerTap',
+      !/banners/.test(idxJs) && !/onBannerTap/.test(idxJs), 'index.js 还留着 banner 逻辑');
+    assertTrue('首页样式里没有 .banner-* 死样式', !/\.banner-/.test(idxWxss), 'wxss 还留着 banner 样式');
+    assertTrue('🔴 data/mock.js 不再导出 banners（唯一消费方是首页，一起删干净）',
+      !/banners/.test(mockSrc), 'mock 还导出 banners');
+    assertTrue('mock 真的取不到 banners 了', require('../data/mock.js').banners === undefined, 'mock.banners 还在');
+
+    // 素材也一起删（3 张 CC 占位图 84KB，留着只占包体积）
+    const fsb = require('fs');
+    [1, 2, 3].forEach((n) => {
+      assertTrue('images/banner-' + n + '.jpg 已删除',
+        !fsb.existsSync(__dirname + '/../images/banner-' + n + '.jpg'), '素材还在');
+    });
+
+    // 页面顶部现在应该直接是欢迎语 —— 删完别把首页第一屏搞空
+    // 🔴 锚点必须用真实节点：readCode() 会剥掉注释，拿注释里的词当锚点一定为 -1
+    assertTrue('删完首页第一块是欢迎语（welcome 在项目/化妆师两块之前）',
+      idxWxml.indexOf('welcome') >= 0
+      && idxWxml.indexOf('welcome') < idxWxml.indexOf('homeSections'),
+      '首页顶部结构不对');
+  }
+  console.log('');
+
+  // ===== 测试86: 首页分类格换成欢迎语（用户 2026-09-20「上面的内容分类改成欢迎语，店名叫做熙美社」）=====
+  // 分类入口没删干净的话顾客还是进得去（「按分类看 ›」+ 服务 tab），所以这里只钉首页。
+  console.log('\n测试86: 首页欢迎语');
+  {
+    const wx86 = readCode('pages/index/index.wxml');
+    const js86 = readCode('pages/index/index.js');
+    const css86 = readCode('pages/index/index.wxss');
+
+    assertTrue('🔴 首页有欢迎语，且店名是「熙美社」',
+      /class="welcome-shop">熙美社</.test(wx86), '店名不对或欢迎语没了');
+    assertTrue('欢迎语有副文案', /class="welcome-text">[^<]{4,}</.test(wx86), '副文案空了');
+    assertTrue('🔴 首页不再有分类圆格（已整块换成欢迎语）',
+      !/category-grid/.test(wx86) && !/onCategoryTap/.test(wx86), '分类格还在');
+    assertTrue('首页 js 不再取 categories / 不再有 onCategoryTap',
+      !/categories/.test(js86) && !/onCategoryTap/.test(js86), 'index.js 还留着分类逻辑');
+    assertTrue('首页样式里没有 .category-* 死样式', !/\.category-/.test(css86), 'wxss 还留着分类样式');
+    assertTrue('欢迎语有自己的样式（别删完没样式裸奔）',
+      /\.welcome-shop\s*\{/.test(css86) && /\.welcome-text\s*\{/.test(css86), '缺 welcome 样式');
+
+    // 分类入口不能真的没了 —— 顾客还得有路进分类
+    assertTrue('🔴 「按分类看 ›」仍在（分类格删了，这是进分类的唯一首页入口）',
+      /viewAllServices/.test(wx86), '首页再也进不去分类了');
+
+    // --- 首页「立即预约」主 CTA 删除（用户 2026-09-20）---
+    assertTrue('🔴 首页不再有「立即预约」主 CTA',
+      !/main-cta/.test(wx86) && !/立即预约/.test(wx86), '主 CTA 还在');
+    assertTrue('首页 js 不再有 goBooking', !/goBooking/.test(js86), 'index.js 还留着 goBooking');
+    assertTrue('首页样式里没有 .main-cta 死样式', !/\.main-cta/.test(css86), 'wxss 还留着主 CTA 样式');
+    // 顾客仍要能下单：首页 → 项目卡 / 化妆师卡 两条路都还在
+    assertTrue('🔴 首页仍有进预约的路（项目卡 onServiceTap + 化妆师卡 onArtistBook）',
+      /onServiceTap/.test(wx86) && /onArtistBook/.test(wx86), '首页再也约不了了');
+  }
+  console.log('');
+
+  // ===== 测试87: 详情页精简（用户 2026-09-20「当前界面不需要评分 已约 分类」「还不需要划线原价 都去掉」）=====
+  console.log('\n测试87: 详情页精简');
+  {
+    const wx87 = readCode('pages/detail/detail.wxml');
+    const js87 = readCode('pages/detail/detail.js');
+    const css87 = readCode('pages/detail/detail.wxss');
+
+    assertTrue('🔴 详情页不展示评分', !/service\.rating/.test(wx87), '评分还在');
+    assertTrue('🔴 详情页不展示已约人数', !/service\.sales/.test(wx87), '已约还在');
+    assertTrue('🔴 详情页不展示分类', !/categoryName/.test(wx87), '分类还在');
+    assertTrue('🔴 详情页不展示划线原价',
+      !/price-original/.test(wx87) && !/originalPrice/.test(wx87), '划线原价还在');
+    assertTrue('.price-original 死样式也清掉了', !/price-original/.test(css87), 'wxss 还留着');
+
+    // 留下的那一项要还在，别把整行删空
+    assertTrue('「时长」保留', /meta-label">时长</.test(wx87), '时长被误删');
+    assertTrue('只剩一项后不再 space-around 居中（孤零零一个会很怪）',
+      /justify-content: flex-start/.test(css87), '布局没跟着调');
+
+    // 🔴 别删过界：categoryName 仍是推荐化妆师的入参，只是不进 data
+    assertTrue('🔴 推荐化妆师仍按分类匹配（categoryName 只是不展示，不是不要了）',
+      /this\.matchArtists\(service, categoryName\)/.test(js87), '推荐化妆师被削了');
+    assertTrue('categoryName 不再进 data（页面不展示它）',
+      !/categoryName: ''/.test(js87) && !/^\s*categoryName,$/m.test(js87), 'categoryName 还在 data 里');
+
+    // 数据层不动：列表页排序、化妆师卡都还要用 rating/sales
+    assertTrue('数据层仍保留 rating/sales（只是详情页不展示）',
+      /rating/.test(readCode('data/mock.js')), '把数据层一起删了');
+  }
+  console.log('');
+
+  // ===== 测试88: 项目名按门店价目表写，加号/斜杠两边不留空格（用户 2026-09-20「半披 或盘发 怎么改错了」）=====
+  // 依据是仓里的 doc/门店价目表.jpeg（标题「熙美社价目表」），原文写的是
+  //   直发/男生发型 · 编发/盘发 · 淡妆+拉直/卷发 · 精致妆+睫毛+半披/盘发 …
+  // 代码里被写成「半披 / 盘发」，空格一撑读起来像两个并列项目，而价目表的意思是二选一。
+  console.log('\n测试88: 项目名按价目表');
+  {
+    const all88 = mock.getServices(true);
+    const spaced = all88.filter((x) => / \+ /.test(x.name) || / \/ /.test(x.name));
+    assertTrue('🔴 项目名里加号/斜杠两边不留空格（按 doc/门店价目表.jpeg）',
+      spaced.length === 0,
+      '这些名字和价目表对不上：' + spaced.map((x) => x.id + ':' + x.name).join(' | '));
+
+    // 几条定点钉住（价目表原文）
+    const byId88 = {};
+    all88.forEach((x) => { byId88[x.id] = x.name; });
+    [[4, '直发/男生发型'], [6, '编发/盘发'], [12, '淡妆+拉直/卷发'],
+     [13, '淡妆+睫毛+半披/盘发'], [16, '精致妆+睫毛+半披/盘发']].forEach(([id, want]) => {
+      assertEqual('价目表原文：id ' + id, byId88[id], want);
+    });
+
+    // 🔴 云端那份是生成出来的，名字改了必须一起重生成
+    const srvTable88 = require('../cloudfunctions/createBooking/services-data.js');
+    assertTrue('云函数价目表的名字也跟着改了（跑过 tools/sync-services.js）',
+      !srvTable88.some((r) => / \+ /.test(r.name || '') || / \/ /.test(r.name || '')),
+      '云端那份还留着带空格的旧名字');
+  }
+  console.log('');
+
+  // ===== 测试89: 任意分钟档期（用户 2026-09-20「排班不要按照半个小时的格子，要支持的是任意分钟」）=====
+  // 配套口径：「不需要缓冲时间，可以无缝衔接」——两单之间不留任何空档。
+  //
+  // 🔴 为什么光改「占用按真实时长」不够（我 2026-09-20 的方案一度写错）：
+  //    开工时刻若仍限整 30 分，45 分钟的单占到 10:45，下一单最早也只能 11:00，
+  //    那 15 分钟照样浪费。**必须同时放开开工时刻**，收益才落得下来。
+  console.log('\n测试89: 任意分钟档期');
+  {
+    const daySlots89 = [];
+    for (let h = 9; h < 18; h++) {
+      daySlots89.push(String(h).padStart(2, '0') + ':00');
+      daySlots89.push(String(h).padStart(2, '0') + ':30');
+    }
+    const date89 = '2099-01-02';
+    const wd89 = new Date(date89.replace(/-/g, '/')).getDay();
+    const artists89 = [{ id: 1, name: '涵涵' }];
+    const sched89 = { 1: { [wd89]: daySlots89 } };
+    // 一张 45 分钟的单，10:00 开工 → 占到 10:45
+    const book89 = [{ artistId: 1, date: date89, status: 'confirmed',
+      startTime: '10:00', totalDuration: 45, totalSlotCount: 2 }];
+    const g89 = mock.buildDayGrid({ artists: artists89, schedules: sched89, bookings: book89,
+      date: date89, durationMin: 45, isToday: false });
+    const c89 = g89.columns[0].cells;
+
+    assertEqual('10:00 已被占', c89['10:00'], 'booked');
+    assertEqual('10:30 仍在那一单里（占到 10:45）', c89['10:30'], 'booked');
+    assertTrue('🔴 10:45 可以无缝接上（这条就是本次改动的全部意义）',
+      c89['10:45'] === 'ok', '10:45 是 ' + c89['10:45'] + '，没能无缝衔接');
+    assertEqual('09:45 排不下（45 分钟会压到 10:00 那单）', c89['09:45'], 'nofit');
+    assertEqual('09:00 可约', c89['09:00'], 'ok');
+
+    // 排班边界：17:30 那一格排班到 18:00，45 分钟的单排不下
+    assertEqual('17:30 排不下（排班 18:00 结束）', c89['17:30'], 'nofit');
+    assertEqual('17:15 排不下（到 18:00 只剩 45 分钟，刚好卡边界）', c89['17:15'], 'ok');
+
+    // 结束时刻按分钟算
+    assertEqual('10:15 + 45 分钟 = 11:00', mock.calcEndTimeByMinutes('10:15', 45), '11:00');
+    assertEqual('10:00 + 90 分钟 = 11:30', mock.calcEndTimeByMinutes('10:00', 90), '11:30');
+
+    // 🔴 老订单没有 totalDuration 时必须回退到格数×30，否则历史档期全算错
+    const legacy89 = mock.bookedRangesOf(
+      [{ artistId: 1, date: date89, startTime: '14:00', totalSlotCount: 2 }], 1, date89);
+    assertEqual('老订单回退到格数×30', JSON.stringify(legacy89), JSON.stringify([{ s: 840, e: 900 }]));
+
+    // --- 端云三处步进必须同口径 ---
+    assertEqual('config.js 的步进', config.booking.startStepMinutes, 15);
+    assertEqual('mock 的步进', mock.START_STEP_MINUTES, config.booking.startStepMinutes);
+    const cbSrc89 = readCode('cloudfunctions/createBooking/index.js');
+    const ubSrc89 = readCode('cloudfunctions/updateBooking/index.js');
+    assertTrue('createBooking 按步进校验开工时刻，不再要求整 30 分',
+      /startMin % START_STEP_MINUTES !== 0/.test(cbSrc89), '还在按 SLOT_MINUTES 拦');
+    assertTrue('updateBooking 同口径', /startMin % START_STEP_MINUTES !== 0/.test(ubSrc89), '改约还在按整格拦');
+    assertTrue('🔴 撞单端点用真实时长（两个云函数都要）',
+      /e = s \+ bookedMinutes\(b\)/.test(cbSrc89) && /e = s \+ bookedMinutes\(b\)/.test(ubSrc89),
+      '还在用 totalSlotCount × 30 算占用');
+    assertTrue('🔴 老单回退口径两个云函数逐字一致（独立打包没法共享模块）',
+      /return \(Number\(b && b\.totalSlotCount\) \|\| 1\) \* SLOT_MINUTES/.test(cbSrc89)
+      && /return \(Number\(b && b\.totalSlotCount\) \|\| 1\) \* SLOT_MINUTES/.test(ubSrc89),
+      '两处回退口径不一致');
+    assertTrue('occupancy 把 totalDuration 发给端上',
+      /totalDuration: b\.totalDuration/.test(readCode('cloudfunctions/listBookings/index.js')),
+      '端上拿不到真实时长，档期会按格数画');
   }
   console.log('');
 

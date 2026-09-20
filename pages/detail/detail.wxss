@@ -76,7 +76,8 @@
 
 .detail-meta {
   display: flex;
-  justify-content: space-around;
+  /* 只剩「时长」一项了（评分/已约/分类 2026-09-20 删），space-around 会把它孤零零居中 */
+  justify-content: flex-start;
   padding: 24rpx 0;
   border-top: 1rpx solid #EFE7D9;
   border-bottom: 1rpx solid #EFE7D9;
@@ -123,13 +124,6 @@
   font-size: 52rpx;
   color: #A2664A;
   font-weight: 700;
-}
-
-.price-original {
-  font-size: 28rpx;
-  color: #bbb;
-  text-decoration: line-through;
-  margin-left: 12rpx;
 }
 
 .detail-desc-inline {

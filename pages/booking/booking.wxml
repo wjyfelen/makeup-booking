@@ -31,7 +31,7 @@
           <view class="svc-meta">
             <text class="svc-price">¥{{item.price}}</text>
             <text class="svc-origin" wx:if="{{item.originalPrice > item.price}}">¥{{item.originalPrice}}</text>
-            <text class="svc-dur">{{item.duration}}分钟 · 占{{item.slotCount}}格</text>
+            <text class="svc-dur">{{item.duration}} 分钟</text>
             <text class="svc-sales">已约{{item.sales}}</text>
           </view>
         </view>
@@ -42,7 +42,7 @@
 
   <!-- 步骤2：选化妆师 -->
   <view class="sel-summary" wx:if="{{step === 1 && selectedServiceIds.length > 0}}">
-    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟（{{totalSlotCount}} 格）｜ 合计 ¥{{surcharge > 0 ? payableTotal : totalAmount}} ｜ {{noPrepay ? '不用交定金' : (fullPrepay ? '全额预付 ¥' + deposit : '定金 ¥' + deposit)}}
+    已选 {{selectedServiceIds.length}} 项 ｜ 共 {{totalDuration}} 分钟｜ 合计 ¥{{surcharge > 0 ? payableTotal : totalAmount}} ｜ {{noPrepay ? '不用交定金' : (fullPrepay ? '全额预付 ¥' + deposit : '定金 ¥' + deposit)}}
   </view>
 
   <!-- 步骤2：选时间（日期条 + 档期网格同屏，点完日期直接在下方点时段） -->
@@ -57,7 +57,7 @@
 
     <view class="grid-head-info">
       <text class="info-main">{{selectedDateLabel}}</text>
-      <text class="info-sub">已选 {{selectedServiceIds.length}} 项 · 共 {{totalDuration}} 分钟 · 需连续 {{totalSlotCount}} 格</text>
+      <text class="info-sub">已选 {{selectedServiceIds.length}} 项 · 共 {{totalDuration}} 分钟</text>
     </view>
 
     <!-- 路径 B（预约 TA 进来）：人已定，只显示 TA 的档期 + 「换人」入口 -->
@@ -83,7 +83,7 @@
     <view class="grid-loading" wx:if="{{gridLoading}}">正在读取最新档期…</view>
 
     <view class="grid-empty" wx:if="{{gridEmpty && !gridLoading}}">
-      {{pickerId > 0 ? 'TA 当天排不下所选项目' : '当天排不下所选项目'}}（需连续 {{totalSlotCount}} 格），换一天、换个人或减少项目试试
+      {{pickerId > 0 ? 'TA 当天排不下所选项目' : '当天排不下所选项目'}}（需连续 {{totalDuration}} 分钟），换一天、换个人或减少项目试试
     </view>
 
     <block wx:else>

@@ -1,38 +1,12 @@
 <!-- pages/index/index.wxml - 首页（PRD 3.1 纯顾客版） -->
 <view class="page-index anim-in">
 
-  <!-- ===== 轮播 Banner（3 张，点击跳对应服务）===== -->
-  <swiper class="banner-swiper" indicator-dots circular autoplay interval="4000" duration="500" indicator-active-color="#A2664A">
-    <swiper-item wx:for="{{banners}}" wx:key="id">
-      <view class="banner-item" style="background: {{item.bgColor}};" data-id="{{item.targetServiceId}}" bindtap="onBannerTap">
-        <image wx:if="{{item.image}}" class="banner-img" src="{{item.image}}" mode="aspectFill" />
-        <view class="banner-scrim"></view>
-        <view class="banner-text">
-          <view class="banner-title">{{item.title}}</view>
-          <view class="banner-subtitle">{{item.subtitle}}</view>
-          <view class="banner-discount">{{item.discount}}</view>
-        </view>
-      </view>
-    </swiper-item>
-  </swiper>
-
-  <!-- ===== 服务分类入口（6 大分类）===== -->
-  <view class="section">
-    <view class="category-grid">
-      <view wx:for="{{categories}}" wx:key="id" class="category-item" data-id="{{item.id}}" data-name="{{item.name}}" bindtap="onCategoryTap">
-        <view class="category-icon">
-          <image wx:if="{{item.photo}}" class="category-photo" src="{{item.photo}}" mode="aspectFill" />
-          <image wx:elif="{{item.iconImage}}" class="category-icon-img" src="{{item.iconImage}}" mode="aspectFit" />
-          <text wx:else>{{item.icon}}</text>
-        </view>
-        <text class="category-name">{{item.name}}</text>
-      </view>
-    </view>
-  </view>
-
-  <!-- ===== 主 CTA：预约直达（首页不用绕服务详情才能约） ===== -->
-  <view class="section">
-    <view class="main-cta" hover-class="press" hover-stay-time="80" bindtap="goBooking">立即预约</view>
+  <!-- ===== 欢迎语（2026-09-20 用户拍板：分类格整块换成欢迎语）=====
+       分类入口没有消失：右边「按分类看 ›」和底部「服务」tab 都进得去，
+       所以首页第一屏不用再放一排圆格子。 -->
+  <view class="welcome">
+    <view class="welcome-shop">熙美社</view>
+    <view class="welcome-text">欢迎光临，今天想怎么美？</view>
   </view>
 
   <!-- ===== 两块可换顺序（用户 2026-09-02：「可以把首页的化妆师提到项目上面」）=====

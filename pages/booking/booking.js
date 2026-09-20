@@ -310,7 +310,9 @@ Page({
   toOccupancy(r) {
     return (r.occupancy || []).map(o => ({
       artistId: o.artistId, date: o.date, status: 'confirmed',
-      startTime: o.startTime, totalSlotCount: o.totalSlotCount
+      // 🔴 totalDuration 必须透传：少了它 bookedRangesOf 会按 totalSlotCount×30 算，
+      //    别人 45 分钟的单会被画成占 60 分钟，10:45 这个空位就看不见了
+      startTime: o.startTime, totalDuration: o.totalDuration, totalSlotCount: o.totalSlotCount
     }));
   },
 
@@ -331,6 +333,9 @@ Page({
       schedules: schedules,
       bookings: bookings,
       date: date.date,
+      // 🔴 按真实总时长排档期（2026-09-20「任意分钟」）。
+      //    以前传 slotCount，45 分钟的项目会按 60 分钟占位，下一单只能等整点。
+      durationMin: this.data.totalDuration || 0,
       slotCount: this.data.totalSlotCount || 1,
       isToday: date.isToday,
       now: new Date()
@@ -362,8 +367,10 @@ Page({
   buildSlotSections(pickerId) {
     const cells = pickerId > 0 ? this._cellsByArtist[pickerId] : null;
     const sections = GRID_GROUPS.map(g => {
-      const slotList = g.key === 'dawn' ? mock.SLOT_DAWN
-        : (g.key === 'am' ? mock.SLOT_AM : (g.key === 'pm' ? mock.SLOT_PM : mock.SLOT_EVE));
+      // 🔴 用 START_*（15 分钟步进），不是 SLOT_*（30 分钟排班格）——
+      //    2026-09-20「任意分钟」后两者不再相等，用错了顾客就选不到 10:45
+      const slotList = g.key === 'dawn' ? mock.START_DAWN
+        : (g.key === 'am' ? mock.START_AM : (g.key === 'pm' ? mock.START_PM : mock.START_EVE));
       const slots = slotList.map(t => ({
         time: t,
         ok: cells ? cells[t] === CELL_OK : this._rowByTime[t].okCount > 0
@@ -371,7 +378,7 @@ Page({
       const okCount = slots.reduce((n, x) => n + (x.ok ? 1 : 0), 0);
       return { key: g.key, label: g.label, okCount: okCount, open: false, slots: slots };
     });
-    // 默认展开「有可约时段」的第一段，避免 48 格全摊开
+    // 默认展开「有可约时段」的第一段，避免 96 个时刻全摊开
     const firstOpen = sections.find(x => x.okCount > 0);
     if (firstOpen) firstOpen.open = true;
     return { slotSections: sections, gridEmpty: sections.every(x => x.okCount === 0) };
@@ -422,13 +429,16 @@ Page({
     util.showToast('已为你安排 ' + (artist ? artist.name : ''), 'success');
   },
 
+  // 🔴 结束时刻按真实时长算，不再按格数 —— 10:15 + 45 分钟要显示 11:00，
+  //    按格数会显示 11:15（多算 15 分钟，顾客以为占用更久）。
+  //    ⚠️ 注释放在函数外：测试有条断言盯着「applyPick 之后 400 字符内要出现 moneyForTime」
   applyPick(artistId, time, auto) {
-    const slotCount = this.data.totalSlotCount || 1;
+    const durationMin = this.data.totalDuration || (this.data.totalSlotCount || 1) * 30;
     this.setData(Object.assign({
       selectedArtistId: artistId,
       selectedArtist: mock.getArtists().find(a => a.id === artistId) || null,
       selectedTime: time,
-      endTime: mock.calcEndTime(time, slotCount),
+      endTime: mock.calcEndTimeByMinutes(time, durationMin),
       autoAssigned: !!auto
     }, this.moneyForTime(time)));
   },
@@ -608,9 +618,21 @@ Page({
    * 同意/拒绝/未配置模板都不影响后续流程：通知是增值，不是门槛。
    */
   askSubscribe() {
-    const tmpl = config.subscribeTmpl && config.subscribeTmpl.confirm;
-    if (!tmpl || !wx.requestSubscribeMessage) return;
-    wx.requestSubscribeMessage({ tmplIds: [tmpl], complete: () => {} });
+    if (!wx.requestSubscribeMessage) return;
+    const tmpls = config.subscribeTmpl || {};
+    // 🔴 微信一次性订阅：**一次授权只能发一条**，单次最多请求 3 个模板。
+    //    所以顾客侧 5 条通知里，只有 config.subscribePriority 那 3 个在下单时占额度
+    //    （用户 2026-09-07 拍板「钱的事优先」：接单结果 / 退款结果 / 24h 提醒）。
+    //    剩下两条（超时取消、化妆师已调整）靠她之后进小程序时补授权 ——
+    //    发不出去时站内仍看得到，不是丢信息。
+    // 🔴 空串要过滤掉：还没在公众平台申请的模板传进去会让整次请求失败，
+    //    连已申请的那几个也一起授权不上。
+    const ids = (config.subscribePriority || ['confirm'])
+      .map((k) => tmpls[k])
+      .filter(Boolean)
+      .slice(0, 3);
+    if (!ids.length) return;
+    wx.requestSubscribeMessage({ tmplIds: ids, complete: () => {} });
   },
 
   /**

@@ -35,6 +35,15 @@ const _ = db.command
 // 环境变量可覆盖模板 ID（换模板不必改代码）。
 const TMPL_NEW_ORDER = process.env.TMPL_NEW_ORDER || 'Ty2X-qPczxu2ZuQdhTPKoP7Ga2cGBAkfstnkjNIACw0'
 const TMPL_CONFIRM = process.env.TMPL_CONFIRM || 'DpsmSvotOqW1DjxSQWmdHFfxmT9X6weizkRrSWiwfmw'
+// PRD §3.15.1 剩下 7 条。🔴 **默认空**：还没在公众平台申请的，sendNotify 会直接跳过，
+//    不报错也不影响订单流转。申请完把 template_id 配成环境变量即可，不用改代码。
+//    与 config.js subscribeTmpl 一一对应（端上靠那份决定请求哪些授权）。
+const TMPL_REFUND = process.env.TMPL_REFUND || ''              // 取消与退款结果 → 顾客
+const TMPL_EXPIRED = process.env.TMPL_EXPIRED || ''            // 支付超时取消 → 顾客
+const TMPL_REASSIGNED = process.env.TMPL_REASSIGNED || ''      // 化妆师已调整 → 顾客
+const TMPL_BOSS_RESCHEDULED = process.env.TMPL_BOSS_RESCHEDULED || ''  // 订单已改约 → 老板
+const TMPL_ARTIST_ASSIGNED = process.env.TMPL_ARTIST_ASSIGNED || ''    // 新订单指派给我 → 化妆师
+const TMPL_ARTIST_CHANGED = process.env.TMPL_ARTIST_CHANGED || ''      // 我的订单有变动 → 化妆师
 // 正式发布后改 'formal'；体验版/开发版分别 'trial' / 'developer'
 const MP_STATE = process.env.MP_STATE || 'trial'
 const SHOP_NAME = '拾妆'
@@ -48,6 +57,18 @@ const AUTO_CONFIRM = process.env.AUTO_CONFIRM === '1'
 // thing 类型限 20 字符、phrase 限 5 个汉字，超长会被微信判参数错误（47003）
 // ===== 改派用的校验（口径与 createBooking 保持一致，改一处要同步另一处）=====
 const SLOT_MINUTES = 30
+// 开工时刻步进（分钟）。🔴 与 createBooking / config.js booking.startStepMinutes 同口径
+const START_STEP_MINUTES = Number(process.env.START_STEP_MINUTES) || 15
+
+/**
+ * 一张订单占多少分钟。🔴 与 cloudfunctions/createBooking/index.js 的同名函数逐字一致。
+ * 老订单（2026-09-20 之前）没存 totalDuration，回退到格数×30，不用刷历史数据。
+ */
+function bookedMinutes(b) {
+  const d = Number(b && b.totalDuration)
+  if (d > 0) return d
+  return (Number(b && b.totalSlotCount) || 1) * SLOT_MINUTES
+}
 const UNPAID_EXPIRE_MINUTES = 3
 // 占用档期的订单状态。🔴 必须与 cloudfunctions/createBooking/index.js 的
 // ACTIVE_STATUSES 逐字一致——云函数独立打包没法共享模块，靠测试守护断言盯着
@@ -74,7 +95,7 @@ const DEADLINE_HOURS = 2          // 临期界线，与 config.js 的 deposit.ca
  * 改约的日期与时段校验。口径与 createBooking 一致（那边是下单时校验，这边是改约时）。
  * @returns {string|null} 不通过时返回给用户看的话
  */
-function checkDateTime(date, startTime, slotCount) {
+function checkDateTime(date, startTime, durationMin) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '日期格式不对'
   const dayStart = new Date(date + 'T00:00:00+08:00')
   if (isNaN(dayStart.getTime())) return '日期不存在'
@@ -84,11 +105,12 @@ function checkDateTime(date, startTime, slotCount) {
   if (diffDays >= FUTURE_DAYS) return '只能改到未来 ' + FUTURE_DAYS + ' 天内的日期'
 
   const startMin = slotToMinutes(startTime)
-  if (isNaN(startMin) || startMin % SLOT_MINUTES !== 0
+  // 🔴 2026-09-20「任意分钟」：开工时刻按步进校验，不再要求整 30 分
+  if (isNaN(startMin) || startMin % START_STEP_MINUTES !== 0
       || startMin < OPEN_MINUTES || startMin >= CLOSE_MINUTES) {
     return '时间不是有效的可约时段'
   }
-  if (startMin + (Number(slotCount) || 1) * SLOT_MINUTES > CLOSE_MINUTES) {
+  if (startMin + (Number(durationMin) || SLOT_MINUTES) > CLOSE_MINUTES) {
     return '所选项目在当天时间内排不下'
   }
   return null
@@ -143,8 +165,7 @@ async function artistOf (artistId) {
 
 async function checkArtistFree(artistId, order) {
   const startMin = slotToMinutes(order.startTime)
-  const slots = Number(order.totalSlotCount) || 1
-  const endMin = startMin + slots * SLOT_MINUTES
+  const endMin = startMin + bookedMinutes(order)
   if (isNaN(startMin)) return 'bad_time'
 
   const readSchedule = async () => {
@@ -195,7 +216,9 @@ async function checkArtistFree(artistId, order) {
     const dayStart = new Date(order.date + 'T00:00:00+08:00')
     const weekday = new Date(dayStart.getTime() + 8 * 3600000).getUTCDay()
     const daySlots = (schedDoc.data[0].week || {})[String(weekday)] || []
-    for (let m = startMin; m < endMin; m += SLOT_MINUTES) {
+    // 🔴 开工时刻可能落在格中间，要从它所在那一格的起点开始扫（同 createBooking）
+    const firstSlot = Math.floor(startMin / SLOT_MINUTES) * SLOT_MINUTES
+    for (let m = firstSlot; m < endMin; m += SLOT_MINUTES) {
       if (daySlots.indexOf(minutesToSlot(m)) < 0) return 'no_schedule'
     }
   }
@@ -210,7 +233,7 @@ async function checkArtistFree(artistId, order) {
       if (created > 0 && nowMs - created >= UNPAID_EXPIRE_MINUTES * 60000) return false
     }
     const s = slotToMinutes(b.startTime)
-    const e = s + (Number(b.totalSlotCount) || 1) * SLOT_MINUTES
+    const e = s + bookedMinutes(b)
     return startMin < e && s < endMin
   })
   if (clash) return 'occupied'
@@ -257,11 +280,105 @@ function dataConfirm(order) {
 }
 
 /**
+ * ===== PRD §3.15.1 剩下 7 条的字段 =====
+ *
+ * 🔴 字段名（thing3 / amount5 / time2 …）由**申请到的模板决定**，不是我定的。
+ *    下面这些是按 PRD 的「内容要点」拟的，申请模板时要照着选同名字段；
+ *    对不上的话微信报 47003（参数不符合模板规则），sendNotify 会记日志跳过。
+ *    模板申请清单见 doc/订阅消息模板清单.md。
+ */
+
+/** ③ 取消与退款结果 → 顾客。涉资金，必须写清退了多少 */
+function dataRefund (order, refundText) {
+  return {
+    character_string1: { value: clip(order.id, 32) },
+    thing2: { value: clip(servicesText(order), 20) },
+    time3: { value: order.date + ' ' + order.startTime },
+    amount4: { value: String(Number(order.deposit) || 0) + '元' },
+    thing5: { value: clip(refundText || '已取消', 20) }
+  }
+}
+
+/** ② 支付超时取消 → 顾客 */
+function dataExpired (order, minutes) {
+  return {
+    character_string1: { value: clip(order.id, 32) },
+    thing2: { value: clip(servicesText(order), 20) },
+    time3: { value: order.date + ' ' + order.startTime },
+    thing4: { value: clip('超过 ' + minutes + ' 分钟未付定金，档期已释放', 20) }
+  }
+}
+
+/** ⑤ 化妆师已调整 → 顾客。要写明「时间金额都不变」，否则她以为整单变了 */
+function dataReassigned (order, fromName) {
+  return {
+    character_string1: { value: clip(order.id, 32) },
+    thing2: { value: clip(fromName || '原化妆师', 20) },
+    thing3: { value: clip(order.artistName || '新化妆师', 20) },
+    time4: { value: order.date + ' ' + order.startTime },
+    thing5: { value: clip('时间与金额不变', 20) }
+  }
+}
+
+/** ⑦ 订单已改约 → 老板。她要知道旧时间，否则按旧时间排了人力 */
+function dataBossRescheduled (order, fromText) {
+  return {
+    character_string1: { value: clip(order.id, 32) },
+    thing2: { value: clip(order.customerName || '顾客', 20) },
+    time3: { value: clip(fromText || '原时间', 20) },
+    time4: { value: order.date + ' ' + order.startTime },
+    thing5: { value: clip(order.artistName || SHOP_NAME, 20) }
+  }
+}
+
+/** ⑧ 新订单指派给我 → 化妆师。带顾客联系方式，她要能联系上人 */
+function dataArtistAssigned (order) {
+  return {
+    time1: { value: order.date + ' ' + order.startTime + '~' + (order.endTime || '') },
+    thing2: { value: clip(servicesText(order), 20) },
+    thing3: { value: clip(order.customerName || '顾客', 20) },
+    phone_number4: { value: clip(order.customerPhone || '未留', 17) },
+    thing5: { value: clip(order.remark || '无', 20) }
+  }
+}
+
+/** ⑨ 我的订单有变动 → 化妆师 */
+function dataArtistChanged (order, changeText) {
+  return {
+    time1: { value: order.date + ' ' + order.startTime },
+    thing2: { value: clip(servicesText(order), 20) },
+    thing3: { value: clip(changeText || '有变动', 20) },
+    thing4: { value: clip(order.customerName || '顾客', 20) }
+  }
+}
+
+/**
+ * 这一单的化妆师绑了哪个微信。没绑返回 ''（发不出去，但订单照常）。
+ * 🔴 绑定关系是化妆师视图的唯一事实来源（cloudfunctions/staff），这里只读不猜。
+ */
+async function artistOpenid (artistId) {
+  const id = Number(artistId)
+  if (!id) return ''
+  try {
+    const r = await db.collection('users').where({ role: 'artist', artistId: id }).limit(1).get()
+    return (r.data[0] && r.data[0].openid) || ''
+  } catch (e) {
+    return ''
+  }
+}
+
+/**
  * 发订阅消息。失败只记日志不抛错——通知发不出去不能影响订单流转
  * （常见：43101 用户没授权/次数用尽、47003 字段格式不符，都属预期内）。
  */
 async function sendNotify(templateId, toOpenid, data) {
-  if (!templateId || !toOpenid) return
+  // 🔴 模板还没申请（空串）就直接跳过：省掉一次注定失败的云调用，
+  //    也让「哪些通知还没上线」在日志里看得见（下面那行 log）。
+  if (!templateId) {
+    console.log('模板未配置，跳过通知（不影响订单）')
+    return
+  }
+  if (!toOpenid) return
   try {
     await cloud.openapi.subscribeMessage.send({
       touser: toOpenid,
@@ -466,9 +583,17 @@ exports.main = async (event) => {
     if (!boss) return { code: -1, msg: '仅老板可接单' }
     if (order.status !== 'pending') return { code: -1, msg: '仅待确认订单可接单' }
     patch.status = 'confirmed'
-    // 预约确认 → 顾客（AUTO_CONFIRM 开启时正常流程走不到这里，
-    // 保留是为了兼容历史待确认单与手动接单模式）
-    await sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(Object.assign({}, order, patch)))
+    // ① 预约确认 → 顾客（AUTO_CONFIRM 开启时正常流程走不到这里，
+    //    保留是为了兼容历史待确认单与手动接单模式）
+    // ⑧ 新订单指派给我 → 化妆师。🔴 挂在**接单**而不是下单：
+    //    下单时还没确认，通知了她可能白准备；接单才是「这活儿定了」。
+    {
+      const after = Object.assign({}, order, patch)
+      const aid = await artistOpenid(order.artistId)
+      const jobs = [sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(after))]
+      if (aid) jobs.push(sendNotify(TMPL_ARTIST_ASSIGNED, aid, dataArtistAssigned(after)))
+      await Promise.all(jobs)
+    }
 
   } else if (action === 'complete') {
     // 顾客本人、店长、**或这单的化妆师**都能标完成（PRD §2.5 的三项写权限之一）
@@ -496,6 +621,19 @@ exports.main = async (event) => {
     patch.cancelBy = by
     patch.cancelReason = String(reason || (by === 'boss' ? '老板取消' : '顾客取消')).slice(0, 100)
 
+    // ③ 退款结果 → 顾客（涉资金，她要凭据）；⑨ 档期释放 → 化妆师（否则她白等）
+    {
+      const after = Object.assign({}, order, patch)
+      const refundText = patch.depositStatus === 'refunded'
+        ? '定金 ¥' + (Number(order.deposit) || 0) + ' 已全额退还'
+        : (patch.depositStatus === 'unrefunded' ? '临期取消，定金不退' : '本单未收定金，无需退款')
+      const aid = await artistOpenid(order.artistId)
+      await Promise.all([
+        sendNotify(TMPL_REFUND, order._openid, dataRefund(after, refundText)),
+        aid ? sendNotify(TMPL_ARTIST_CHANGED, aid, dataArtistChanged(after, '这单取消了')) : null
+      ].filter(Boolean))
+    }
+
   } else if (action === 'reschedule') {
     // 改约：只改时间，不换人（换人走改派）。定金不动，还是同一单。
     if (!owner && !boss) return { code: -1, msg: '无权操作该订单' }
@@ -516,12 +654,15 @@ exports.main = async (event) => {
 
     const newDate = String(event.date || '')
     const newStart = String(event.startTime || '')
-    const err = checkDateTime(newDate, newStart, Number(order.totalSlotCount) || 1)
+    const err = checkDateTime(newDate, newStart, bookedMinutes(order))
     if (err) return { code: -1, msg: err }
 
     // 新时段对**原化妆师**要可用（改约不换人）；排除这一单自己
     const why = await checkArtistFree(Number(order.artistId), {
-      id: order.id, date: newDate, startTime: newStart, totalSlotCount: order.totalSlotCount
+      id: order.id, date: newDate, startTime: newStart,
+      // 🔴 totalDuration 必须一起传：checkArtistFree 优先按它算占用区间，
+      //    漏传就退回格数口径，改约会按 ceil 后的时长占档期
+      totalDuration: order.totalDuration, totalSlotCount: order.totalSlotCount
     })
     if (why) {
       return { code: -1, msg: {
@@ -542,6 +683,22 @@ exports.main = async (event) => {
     // 🔴 顾客改「已确认」的单要退回待接单——换了时间等于新的约，
     //    涵涵得重新看那天有没有空（用户拍板 B）。老板自己改的不用，她改就等于她确认了。
     if (!boss && order.status === 'confirmed') patch.status = 'pending'
+
+    // ⑦ 改约 → 老板（她要知道旧时间，否则按旧时间排了人力）
+    // ⑨ 改约 → 化妆师（不换人也要告诉她新时间，否则按旧时段到场）
+    {
+      const after = Object.assign({}, order, patch)
+      const fromText = patch.rescheduledFrom
+      const aid = await artistOpenid(order.artistId)
+      const jobs = []
+      // 顾客自己改的才通知老板；老板自己改的不用通知她自己
+      if (!boss) {
+        const bosses = await bossOpenids()
+        bosses.forEach(o => jobs.push(sendNotify(TMPL_BOSS_RESCHEDULED, o, dataBossRescheduled(after, fromText))))
+      }
+      if (aid) jobs.push(sendNotify(TMPL_ARTIST_CHANGED, aid, dataArtistChanged(after, '时间改到 ' + after.startTime)))
+      await Promise.all(jobs)
+    }
 
   } else if (action === 'reassign') {
     // 改派：老板把这一单换给别的化妆师。**只换人，不动时间**（改时间走改约）。
@@ -578,6 +735,21 @@ exports.main = async (event) => {
     patch.reassignedBy = OPENID
     patch.reassignedAt = new Date().toISOString()
 
+    // ⑤ 换人了 → 顾客（不通知的话她到店发现换人，容易起纠纷）
+    // ⑧ 这单归你了 → 新化妆师（不通知她不知道要上班）
+    // ⑨ 这单不归你了 → 原化妆师（不通知她白等一场）
+    {
+      const after = Object.assign({}, order, patch)
+      const fromName = order.artistName || '原化妆师'
+      const [toOpen, fromOpen] = await Promise.all([
+        artistOpenid(toId), artistOpenid(order.artistId)
+      ])
+      const jobs = [sendNotify(TMPL_REASSIGNED, order._openid, dataReassigned(after, fromName))]
+      if (toOpen) jobs.push(sendNotify(TMPL_ARTIST_ASSIGNED, toOpen, dataArtistAssigned(after)))
+      if (fromOpen) jobs.push(sendNotify(TMPL_ARTIST_CHANGED, fromOpen, dataArtistChanged(order, '这单改派给了 ' + after.artistName)))
+      await Promise.all(jobs)
+    }
+
   } else if (action === 'arrived') {
     // 标记顾客已到店：化妆师的三项写权限之一（PRD §2.5）。
     // 🔴 状态不变——到店不等于做完，做完要另外点「完成」。
@@ -605,6 +777,22 @@ exports.main = async (event) => {
     patch.cancelBy = 'boss'
     patch.rejectedBy = OPENID          // 与「顾客自己取消」「老板取消」区分开，事后能查
     patch.cancelReason = String(reason || '店家无法接单').slice(0, 100)
+
+    // ① 拒单结果 → 顾客（PRD：拒单时要说明定金全额退还）
+    // ⑨ 档期释放 → 化妆师
+    {
+      const after = Object.assign({}, order, patch)
+      const aid = await artistOpenid(order.artistId)
+      const jobs = [
+        sendNotify(TMPL_CONFIRM, order._openid, dataConfirm(after)),
+        sendNotify(TMPL_REFUND, order._openid, dataRefund(after,
+          patch.depositStatus === 'refunded'
+            ? '店家无法接单，定金 ¥' + (Number(order.deposit) || 0) + ' 已全额退还'
+            : '店家无法接单，本单未收定金'))
+      ]
+      if (aid) jobs.push(sendNotify(TMPL_ARTIST_CHANGED, aid, dataArtistChanged(after, '这单被拒了，档期已释放')))
+      await Promise.all(jobs)
+    }
 
   } else if (action === 'noShow') {
     // 标记未到店：顾客没来。
